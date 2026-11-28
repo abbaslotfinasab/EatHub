@@ -5,7 +5,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import TenantAPIView
+from accounts.views import ApplicationTenantAPIView
 from core.enums import PermissionCode
 from purchase.application.dto.accounts_payable import ListAccountsPayablesQuery
 from purchase.application.dto.accounts_payable_payment_eligibility import (
@@ -55,7 +55,7 @@ def _optional_date(value: str | None, name: str) -> date | None:
         raise ValidationError({name: error.detail}) from error
 
 
-class AccountsPayableListAPIView(TenantAPIView):
+class AccountsPayableListAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -68,7 +68,7 @@ class AccountsPayableListAPIView(TenantAPIView):
         try:
             payables = list_accounts_payables_use_case().execute(
                 ListAccountsPayablesQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     status=payable_status,
                     supplier_id=_optional_id(request.query_params.get("supplier_id"), "supplier_id"),
                     due_date_from=_optional_date(request.query_params.get("due_date_from"), "due_date_from"),
@@ -80,7 +80,7 @@ class AccountsPayableListAPIView(TenantAPIView):
         return Response(AccountsPayableListSerializer(payables, many=True).data)
 
 
-class AccountsPayableDetailAPIView(TenantAPIView):
+class AccountsPayableDetailAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
@@ -88,14 +88,14 @@ class AccountsPayableDetailAPIView(TenantAPIView):
         try:
             payable = get_accounts_payable_use_case().execute(
                 pk,
-                request.business.id,
+                request.business_id,
             )
         except ValueError as error:
             _handle(error)
         return Response(AccountsPayableSerializer(payable).data)
 
 
-class AccountsPayablePaymentEligibilityAPIView(TenantAPIView):
+class AccountsPayablePaymentEligibilityAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
@@ -103,7 +103,7 @@ class AccountsPayablePaymentEligibilityAPIView(TenantAPIView):
         try:
             result = accounts_payable_payment_eligibility_use_case().execute(
                 GetAccountsPayablePaymentEligibilityQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     accounts_payable_id=pk,
                 ),
             )
