@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from django.utils import timezone
 
-from accounts.views import TenantAPIView
+from accounts.views import ApplicationTenantAPIView
 from core.enums import PermissionCode
 from purchase.application.dto.payment_allocation import (
     CreatePaymentAllocationCommand,
@@ -29,14 +29,14 @@ def _handle(error: ValueError) -> None:
     raise ValidationError({"detail": detail})
 
 
-class PaymentAllocationListCreateAPIView(TenantAPIView):
+class PaymentAllocationListCreateAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
             allocations = list_payment_allocations_use_case().execute(ListPaymentAllocationsQuery(
-                business_id=request.business.id,
+                business_id=request.business_id,
                 accounts_payable_id=self._optional_id(request.query_params.get("accounts_payable_id")),
                 supplier_payment_id=self._optional_id(request.query_params.get("supplier_payment_id")),
             ))
@@ -51,7 +51,7 @@ class PaymentAllocationListCreateAPIView(TenantAPIView):
         data = serializer.validated_data
         try:
             result = create_payment_allocation_use_case().execute(CreatePaymentAllocationCommand(
-                business_id=request.business.id,
+                business_id=request.business_id,
                 accounts_payable_id=data["accounts_payable_id"],
                 supplier_payment_id=data["supplier_payment_id"],
                 amount=data["amount"],
@@ -80,13 +80,13 @@ class PaymentAllocationListCreateAPIView(TenantAPIView):
         return result
 
 
-class PaymentAllocationDetailAPIView(TenantAPIView):
+class PaymentAllocationDetailAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
-            allocation = get_payment_allocation_use_case().execute(pk, request.business.id)
+            allocation = get_payment_allocation_use_case().execute(pk, request.business_id)
         except ValueError as error:
             _handle(error)
         return Response(PaymentAllocationSerializer(allocation).data)
