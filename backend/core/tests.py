@@ -454,7 +454,7 @@ class DashboardRecentOrdersPaginationTests(APITestCase):
         dashboard_source = view_source.split("class DashboardAPIView", 1)[1]
         self.assertNotRegex(
             dashboard_source,
-            r"request\\.(business|membership|role)\\b",
+            r"request\.(business|membership|role)\b",
         )
 
 class SharedImageUploadApiTests(APITestCase):
