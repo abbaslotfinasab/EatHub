@@ -2281,3 +2281,21 @@ class AccountsPayableTenantContextArchitectureTests(TestCase):
         self.assertNotRegex(source, r"request\.business\b")
         self.assertNotRegex(source, r"request\.membership\b")
         self.assertNotRegex(source, r"request\.role\b")
+
+class PaymentAllocationTenantContextArchitectureTests(TestCase):
+    def test_payment_allocation_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView, TenantAPIView
+        from purchase.presentation.api.views import payment_allocation as allocation_views
+
+        endpoint_classes = (
+            allocation_views.PaymentAllocationListCreateAPIView,
+            allocation_views.PaymentAllocationDetailAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+            self.assertFalse(issubclass(endpoint_class, TenantAPIView))
+
+        source = inspect.getsource(allocation_views)
+        self.assertNotRegex(source, r"request\\.business\\b")
+        self.assertNotRegex(source, r"request\\.membership\\b")
+        self.assertNotRegex(source, r"request\\.role\\b")
