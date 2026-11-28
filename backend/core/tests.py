@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from inspect import signature
+from pathlib import Path
 from unittest.mock import patch
 
 from django.core.files.storage import default_storage
@@ -440,16 +442,15 @@ class DashboardRecentOrdersPaginationTests(APITestCase):
             "get_stats",
             "get_sales_chart",
             "get_recent_orders",
+            "get_inventory_alerts",
             "get_top_products",
             "get_activities",
         ):
-            parameters = __import__("inspect").signature(
-                getattr(DashboardService, method_name)
-            ).parameters
+            parameters = signature(getattr(DashboardService, method_name)).parameters
             self.assertIn("business_id", parameters)
             self.assertNotIn("business", parameters)
 
-        view_source = __import__("pathlib").Path(__file__).with_name("views.py").read_text()
+        view_source = Path(__file__).with_name("views.py").read_text()
         dashboard_source = view_source.split("class DashboardAPIView", 1)[1]
         self.assertNotRegex(
             dashboard_source,
