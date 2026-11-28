@@ -2278,6 +2278,6 @@ class AccountsPayableTenantContextArchitectureTests(TestCase):
             self.assertFalse(issubclass(endpoint_class, TenantAPIView))
 
         source = inspect.getsource(accounts_payable_views)
-        self.assertNotRegex(source, r"request\\.business\\b")
-        self.assertNotRegex(source, r"request\\.membership\\b")
-        self.assertNotRegex(source, r"request\\.role\\b")
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")
