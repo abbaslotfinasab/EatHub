@@ -6,7 +6,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import TenantAPIView
+from accounts.views import ApplicationTenantAPIView
 from core.enums import PermissionCode
 from purchase.application.dto.supplier_payment import (
     CreateSupplierPaymentDTO,
@@ -57,7 +57,7 @@ def _optional_date(value: str | None, name: str) -> date | None:
         raise ValidationError({name: error.detail}) from error
 
 
-class SupplierPaymentListCreateAPIView(TenantAPIView):
+class SupplierPaymentListCreateAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -71,7 +71,7 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
         try:
             payments = list_supplier_payments_use_case().execute(
                 ListSupplierPaymentsQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     supplier_id=_optional_id(
                         request.query_params.get("supplier_id"),
                         "supplier_id",
@@ -94,7 +94,7 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
         allocated_by_payment = (
             list_supplier_payment_allocation_totals_use_case().execute(
                 ListSupplierPaymentAllocationTotalsQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     supplier_payment_ids=payment_ids,
                 )
             )
@@ -121,7 +121,7 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
         try:
             payment_result = create_supplier_payment_use_case().execute(
                 CreateSupplierPaymentDTO(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     supplier_id=data["supplier_id"],
                     amount=data["amount"],
                     payment_date=data["payment_date"],
@@ -138,7 +138,7 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
         )
 
 
-class SupplierPaymentDetailAPIView(TenantAPIView):
+class SupplierPaymentDetailAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
@@ -146,7 +146,7 @@ class SupplierPaymentDetailAPIView(TenantAPIView):
         try:
             payment = get_supplier_payment_use_case().execute(
                 pk,
-                request.business.id,
+                request.business_id,
             )
         except ValueError as error:
             _handle_payment_error(error)
