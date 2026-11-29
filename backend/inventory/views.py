@@ -3,7 +3,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from inventory.application.dto.stock_balance import ListStockBalancesQuery
 from inventory.application.use_cases.list_stock_balances import (
@@ -47,7 +47,7 @@ class StockBalancePageSerializer(serializers.Serializer):
     results = StockBalanceSerializer(many=True)
 
 
-class StockBalanceListAPIView(ExplicitTenantAPIView):
+class StockBalanceListAPIView(ExplicitApplicationTenantAPIView):
     """GET /api/inventory/balances/.
 
     Query parameters are ``page`` (default 1), ``page_size`` (default 20,
@@ -76,7 +76,7 @@ class StockBalanceListAPIView(ExplicitTenantAPIView):
         try:
             page = use_case.execute(
                 ListStockBalancesQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     page=values["page"],
                     page_size=values["page_size"],
                     ingredient_id=values.get("ingredient_id"),
