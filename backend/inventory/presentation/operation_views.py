@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.views import ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from inventory.application.exceptions import OperationConflict, ResourceNotFound
 from inventory.domain.exceptions import InventoryDomainError
@@ -170,7 +170,7 @@ def _run(call):
         raise serializers.ValidationError({"detail": str(error)}) from error
 
 
-class OperationCollectionAPIView(ExplicitTenantAPIView):
+class OperationCollectionAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
     operation_type = None
 
@@ -179,7 +179,7 @@ class OperationCollectionAPIView(ExplicitTenantAPIView):
         query = OperationQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         params = query.validated_data
-        count, documents = operations.list_operations(request.business.id, self.operation_type, **params)
+        count, documents = operations.list_operations(request.business_id, self.operation_type, **params)
         return Response({"count": count, "page": params["page"], "page_size": params["page_size"], "results": [_operation_data(row) for row in documents]})
 
     def post(self, request):
@@ -187,7 +187,7 @@ class OperationCollectionAPIView(ExplicitTenantAPIView):
         serializer = OperationCreateSerializer(data=request.data, context={"operation_type": self.operation_type})
         serializer.is_valid(raise_exception=True)
         document = _run(lambda: operations.create_operation(
-            business_id=request.business.id, actor_id=request.user.pk,
+            business_id=request.business_id, actor_id=request.user.pk,
             operation_type=self.operation_type, **serializer.validated_data,
         ))
         return Response(_operation_data(document), status=status.HTTP_201_CREATED)
@@ -205,25 +205,25 @@ class StocktakeListCreateAPIView(OperationCollectionAPIView):
     operation_type = InventoryOperation.Type.STOCKTAKE
 
 
-class OperationDetailAPIView(ExplicitTenantAPIView):
+class OperationDetailAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
     operation_type = None
 
     def get(self, request, pk):
         _permission(request, PermissionCode.INVENTORY_VIEW)
-        return Response(_operation_data(_run(lambda: operations.get_operation(request.business.id, self.operation_type, pk))))
+        return Response(_operation_data(_run(lambda: operations.get_operation(request.business_id, self.operation_type, pk))))
 
     def post(self, request, pk, action=None):
         if action is None:
             raise MethodNotAllowed("POST")
         _permission(request, PermissionCode.INVENTORY_ADJUST)
         actions = {
-            (InventoryOperation.Type.ISSUE, "post"): lambda: operations.post_issue(business_id=request.business.id, actor_id=request.user.pk, operation_id=pk),
-            (InventoryOperation.Type.ISSUE, "reverse"): lambda: operations.reverse_issue(business_id=request.business.id, actor_id=request.user.pk, operation_id=pk),
-            (InventoryOperation.Type.TRANSFER, "dispatch"): lambda: operations.dispatch_transfer(business_id=request.business.id, actor_id=request.user.pk, operation_id=pk),
-            (InventoryOperation.Type.TRANSFER, "receive"): lambda: operations.receive_transfer(business_id=request.business.id, actor_id=request.user.pk, operation_id=pk),
-            (InventoryOperation.Type.STOCKTAKE, "approve"): lambda: operations.approve_stocktake(business_id=request.business.id, actor_id=request.user.pk, operation_id=pk),
-            (self.operation_type, "cancel"): lambda: operations.cancel_operation(business_id=request.business.id, operation_type=self.operation_type, operation_id=pk),
+            (InventoryOperation.Type.ISSUE, "post"): lambda: operations.post_issue(business_id=request.business_id, actor_id=request.user.pk, operation_id=pk),
+            (InventoryOperation.Type.ISSUE, "reverse"): lambda: operations.reverse_issue(business_id=request.business_id, actor_id=request.user.pk, operation_id=pk),
+            (InventoryOperation.Type.TRANSFER, "dispatch"): lambda: operations.dispatch_transfer(business_id=request.business_id, actor_id=request.user.pk, operation_id=pk),
+            (InventoryOperation.Type.TRANSFER, "receive"): lambda: operations.receive_transfer(business_id=request.business_id, actor_id=request.user.pk, operation_id=pk),
+            (InventoryOperation.Type.STOCKTAKE, "approve"): lambda: operations.approve_stocktake(business_id=request.business_id, actor_id=request.user.pk, operation_id=pk),
+            (self.operation_type, "cancel"): lambda: operations.cancel_operation(business_id=request.business_id, operation_type=self.operation_type, operation_id=pk),
         }
         call = actions.get((self.operation_type, action))
         if call is None:
@@ -239,7 +239,7 @@ class OperationDetailAPIView(ExplicitTenantAPIView):
         counts = {}
         for entry in serializer.validated_data["lines"]:
             counts[entry["id"]] = entry
-        document = _run(lambda: operations.update_stocktake_counts(business_id=request.business.id, actor_id=request.user.pk, operation_id=pk, counts=counts))
+        document = _run(lambda: operations.update_stocktake_counts(business_id=request.business_id, actor_id=request.user.pk, operation_id=pk, counts=counts))
         return Response(_operation_data(document))
 
 
@@ -255,7 +255,7 @@ class StocktakeDetailAPIView(OperationDetailAPIView):
     operation_type = InventoryOperation.Type.STOCKTAKE
 
 
-class OpeningStockCreateAPIView(ExplicitTenantAPIView):
+class OpeningStockCreateAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -263,7 +263,7 @@ class OpeningStockCreateAPIView(ExplicitTenantAPIView):
         serializer = OpeningStockCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         document = _run(lambda: operations.create_opening_stock(
-            business_id=request.business.id,
+            business_id=request.business_id,
             actor_id=request.user.pk,
             **serializer.validated_data,
         ))
@@ -274,7 +274,7 @@ class OpeningStockDetailAPIView(OperationDetailAPIView):
     operation_type = InventoryOperation.Type.OPENING_STOCK
 
 
-class MovementHistoryAPIView(ExplicitTenantAPIView):
+class MovementHistoryAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -299,7 +299,7 @@ class MovementHistoryAPIView(ExplicitTenantAPIView):
         query = Query(data=request.query_params)
         query.is_valid(raise_exception=True)
         params = query.validated_data
-        count, rows = operations.movement_history(business_id=request.business.id, **params)
+        count, rows = operations.movement_history(business_id=request.business_id, **params)
         results = [{
             "id": row.pk, "type": row.movement_type, "direction": row.direction,
             "quantity": str(row.quantity), "unit": row.unit, "unit_cost": str(row.unit_cost),
