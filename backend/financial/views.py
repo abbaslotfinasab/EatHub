@@ -19,7 +19,7 @@ FINANCIAL_ROLE_CODES = {"OWNER", "MANAGER", "ACCOUNTANT"}
 
 
 def _require_financial_access(request, message):
-    role_code = getattr(request, "role_code", None)
+    role_code = request.role_code
     if (
         role_code not in FINANCIAL_ROLE_CODES
         or PermissionCode.PAYMENTS_MANAGE not in request.permissions
