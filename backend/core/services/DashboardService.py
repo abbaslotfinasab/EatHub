@@ -22,22 +22,22 @@ from products.models import Order, OrderItem
 class DashboardService:
 
     @classmethod
-    def get_dashboard(cls, business, sales_period="weekly"):
+    def get_dashboard(cls, business_id, sales_period="weekly"):
         return {
-            "stats": cls.get_stats(business),
-            "sales_chart": cls.get_sales_chart(business, period=sales_period),
-            "recent_orders": cls.get_recent_orders(business),
-            "inventory_alerts": cls.get_inventory_alerts(business),
-            "top_products": cls.get_top_products(business),
-            "activities": cls.get_activities(business),
+            "stats": cls.get_stats(business_id),
+            "sales_chart": cls.get_sales_chart(business_id, period=sales_period),
+            "recent_orders": cls.get_recent_orders(business_id),
+            "inventory_alerts": cls.get_inventory_alerts(business_id),
+            "top_products": cls.get_top_products(business_id),
+            "activities": cls.get_activities(business_id),
         }
 
     @classmethod
-    def get_stats(cls, business):
+    def get_stats(cls, business_id):
         today = timezone.localdate()
 
         today_orders = Order.objects.filter(
-            business=business,
+            business_id=business_id,
             created_at__date=today,
             status=Order.Status.COMPLETED,
         )
@@ -57,7 +57,7 @@ class DashboardService:
         )
 
         active_orders = Order.objects.filter(
-            business=business,
+            business_id=business_id,
             status__in=[
                 Order.Status.PENDING,
                 Order.Status.PREPARING,
@@ -74,14 +74,14 @@ class DashboardService:
         }
 
     @classmethod
-    def get_sales_chart(cls, business, period="weekly"):
+    def get_sales_chart(cls, business_id, period="weekly"):
         today = timezone.localdate()
 
         if period == "monthly":
             month_start = today.replace(day=1)
             daily_sales = (
                 Order.objects.filter(
-                    business=business,
+                    business_id=business_id,
                     created_at__date__gte=month_start,
                     created_at__date__lte=today,
                     status=Order.Status.COMPLETED,
@@ -127,7 +127,7 @@ class DashboardService:
 
             total = (
                 Order.objects.filter(
-                    business=business,
+                    business_id=business_id,
                     created_at__date=date,
                     status=Order.Status.COMPLETED,
                     payment_status=Order.PaymentStatus.PAID,
@@ -148,12 +148,12 @@ class DashboardService:
         return data
 
     @classmethod
-    def get_recent_orders(cls, business):
+    def get_recent_orders(cls, business_id):
         today = timezone.localdate()
 
         orders = (
             Order.objects.filter(
-                business=business,
+                business_id=business_id,
                 created_at__date=today,
 
             )
@@ -164,16 +164,16 @@ class DashboardService:
         return orders
 
     @classmethod
-    def get_inventory_alerts(cls, business):
+    def get_inventory_alerts(cls, business_id):
         # بعداً از Ingredient پر می‌شود
         return []
 
     @classmethod
-    def get_top_products(cls, business):
+    def get_top_products(cls, business_id):
         products = list(
             OrderItem.objects
             .filter(
-                order__business=business,
+                order__business_id=business_id,
                 order__status=Order.Status.COMPLETED,
                 order__payment_status=Order.PaymentStatus.PAID,
             )
@@ -214,7 +214,7 @@ class DashboardService:
                 OrderItem.objects
                 .filter(
                     menu_item_id__in=menu_item_ids,
-                    order__business=business,
+                    order__business_id=business_id,
                     order__status=Order.Status.COMPLETED,
                     order__payment_status=Order.PaymentStatus.PAID,
                 )
@@ -234,11 +234,11 @@ class DashboardService:
         return products
 
     @classmethod
-    def get_activities(cls, business):
+    def get_activities(cls, business_id):
         activities = (
             ActivityLog.objects
             .filter(
-                business=business,
+                business_id=business_id,
             )
             .select_related("user")
             .order_by("-created_at")[:10]

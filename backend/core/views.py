@@ -3,7 +3,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 
-from accounts.views import ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.pagination import DashboardRecentOrdersPagination
 from core.serializers.DashboardSerializer import DashboardSerializer
 from core.serializers.UploadSerializer import UploadSerializer
@@ -25,7 +25,7 @@ class UploadAPIView(APIView):
         return Response(result, status=status.HTTP_201_CREATED)
 
 
-class DashboardAPIView(ExplicitTenantAPIView):
+class DashboardAPIView(ExplicitApplicationTenantAPIView):
 
     def get(self, request):
         sales_period = request.query_params.get("sales_period", "weekly")
@@ -36,7 +36,7 @@ class DashboardAPIView(ExplicitTenantAPIView):
             )
 
         data = DashboardService.get_dashboard(
-            business=request.business,
+            business_id=request.business_id,
             sales_period=sales_period,
         )
 
