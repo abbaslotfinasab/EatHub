@@ -211,7 +211,7 @@ class FinancialTenantDTOArchitectureTests(SimpleTestCase):
         source = source_path.read_text(encoding="utf-8")
         import re
 
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
         self.assertIn("request.business_id", source)
         self.assertIn("request.role_code", source)
 
