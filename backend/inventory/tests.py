@@ -15,4 +15,4 @@ class StockBalanceTenantDtoArchitectureTests(SimpleTestCase):
     def test_inventory_views_do_not_read_legacy_request_tenant_models(self):
         source = Path(__file__).with_name("views.py").read_text(encoding="utf-8")
 
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
