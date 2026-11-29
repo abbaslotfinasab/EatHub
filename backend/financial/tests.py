@@ -188,3 +188,35 @@ class FinancialSalesDependencyBoundaryTests(SimpleTestCase):
             set(parameters),
             {"business", "order_id", "customer_id"},
         )
+
+
+class FinancialTenantDTOArchitectureTests(SimpleTestCase):
+    def test_financial_wallet_views_use_application_tenant_dto_base(self):
+        from financial import views
+        from accounts.views import ExplicitApplicationTenantAPIView
+
+        view_classes = (
+            views.CustomerAccountDetailAPIView,
+            views.CustomerCreditAPIView,
+            views.CustomerTransactionListAPIView,
+            views.CustomerDebitAPIView,
+            views.CustomerAdjustAPIView,
+        )
+        for view_class in view_classes:
+            with self.subTest(view=view_class.__name__):
+                self.assertTrue(issubclass(view_class, ExplicitApplicationTenantAPIView))
+
+    def test_financial_wallet_views_do_not_read_legacy_request_orm_context(self):
+        source_path = Path(inspect.getsourcefile(__import__("financial.views", fromlist=["views"])))
+        source = source_path.read_text(encoding="utf-8")
+        import re
+
+        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertIn("request.business_id", source)
+        self.assertIn("request.role_code", source)
+
+    def test_wallet_service_scopes_business_relations_by_scalar_id(self):
+        source_path = Path(inspect.getsourcefile(WalletService))
+        source = source_path.read_text(encoding="utf-8")
+        self.assertIn('"business_id": business.id', source)
+        self.assertIn("business_id=business.id", source)
