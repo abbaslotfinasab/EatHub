@@ -25,7 +25,7 @@ class WalletService:
         account, _ = CustomerAccount.objects.get_or_create(
             customer=customer,
             defaults={
-                "business": business,
+                "business_id": business.id,
                 "ledger_opening_balance": Decimal("0"),
                 # Accounts created through this service begin at the model's
                 # known zero balance. Migrated/pre-existing rows stay unverified.
@@ -99,7 +99,7 @@ class WalletService:
             raise ValidationError("A persisted refund record is required.")
         refund = OrderRefund.objects.select_for_update().get(
             pk=refund.pk,
-            business=business,
+            business_id=business.id,
         )
         if (
             expected_settled_amount is None
@@ -121,7 +121,7 @@ class WalletService:
                 "Refund amount does not match the validated outstanding settlement."
             )
 
-        customer = Customer.objects.get(pk=refund.customer_id, business=business)
+        customer = Customer.objects.get(pk=refund.customer_id, business_id=business.id)
         account = WalletService.get_or_create_account(
             business=business,
             customer=customer,
@@ -354,7 +354,7 @@ class WalletService:
             )
             return Decimal("0"), transactions
 
-        customer = Customer.objects.filter(pk=customer_id, business=business).first()
+        customer = Customer.objects.filter(pk=customer_id, business_id=business.id).first()
         if customer is None:
             raise ValidationError("A customer belonging to this business is required.")
 
