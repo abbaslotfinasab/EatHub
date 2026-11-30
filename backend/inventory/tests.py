@@ -82,4 +82,4 @@ class InventoryMasterDataTenantDtoArchitectureTests(SimpleTestCase):
             .joinpath("presentation", "master_data_views.py")
             .read_text(encoding="utf-8")
         )
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
