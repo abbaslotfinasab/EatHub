@@ -7,7 +7,6 @@ from rest_framework import status
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from inventory.application.exceptions import OperationConflict, ResourceNotFound
-from inventory.models import Ingredient
 from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
 from products.serializers.order_serializer import OrderActualConsumptionSerializer
 from products.services.order_inventory_service import OrderInventoryService
