@@ -9,6 +9,9 @@ from products.presentation.order_read_views import (
     OrderDetailAPIView as DtoOrderDetailAPIView,
     OrderListAPIView as DtoOrderListAPIView,
 )
+from products.presentation.order_status_history_read_views import (
+    OrderStatusHistoryAPIView as DtoOrderStatusHistoryAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -115,7 +118,7 @@ urlpatterns = [
     ),
     path(
         "orders/<int:order_id>/history/",
-        OrderStatusHistoryAPIView.as_view(),
+        DtoOrderStatusHistoryAPIView.as_view(),
         name="order-status-history",
     ),
     path(
