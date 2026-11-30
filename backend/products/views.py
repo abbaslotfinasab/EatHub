@@ -4,7 +4,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 
-from accounts.views import ExplicitTenantAPIView, TenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView, ExplicitTenantAPIView, TenantAPIView
 from products.serializers.order_serializer import *
 from products.services.order_service import *
 from rest_framework.views import APIView
@@ -116,12 +116,13 @@ class MenuDetailAPIView(ExplicitTenantAPIView):
 
 
 
-class MenuUpdateAPIView(ExplicitTenantAPIView):
+class MenuUpdateAPIView(ExplicitApplicationTenantAPIView):
 
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, pk):
-        menu = DjangoMenuWriteRepository().get_menu_for_business(request.business.id, pk)
+        repository = DjangoMenuWriteRepository()
+        menu = repository.get_menu_for_business(request.business_id, pk)
         if menu is None:
             raise Http404
 
@@ -129,7 +130,6 @@ class MenuUpdateAPIView(ExplicitTenantAPIView):
             menu,
             data=request.data,
             partial=True,
-            context={"business": request.business},
         )
         serializer.is_valid(raise_exception=True)
 
@@ -138,8 +138,8 @@ class MenuUpdateAPIView(ExplicitTenantAPIView):
                 menu,
                 serializer.validated_data
             )
-            menu = DjangoMenuWriteRepository().get_menu_with_items_for_business(
-                request.business.id, menu.pk,
+            menu = repository.get_menu_with_items_for_business(
+                request.business_id, menu.pk,
             )
         except IntegrityError as error:
             raise ValidationError({

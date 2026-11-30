@@ -7,6 +7,7 @@ from products.presentation.menu_read_views import (
     MenuDetailAPIView,
     MenuListAPIView,
 )
+from products.views import MenuUpdateAPIView
 
 
 class MenuReadTenantDtoArchitectureTests(SimpleTestCase):
@@ -20,3 +21,26 @@ class MenuReadTenantDtoArchitectureTests(SimpleTestCase):
             "presentation", "menu_read_views.py"
         ).read_text(encoding="utf-8")
         self.assertNotRegex(source, r"request\.(business|membership|role)\b")
+
+
+
+class MenuUpdateTenantDtoArchitectureTests(SimpleTestCase):
+    def test_menu_update_uses_application_tenant_base(self):
+        self.assertTrue(
+            issubclass(MenuUpdateAPIView, ExplicitApplicationTenantAPIView)
+        )
+
+    def test_menu_update_presentation_uses_only_scalar_tenant_context(self):
+        source = Path(__file__).parent.joinpath("views.py").read_text(
+            encoding="utf-8"
+        )
+        start = source.index("class MenuUpdateAPIView(")
+        end = source.index("\nclass MenuDeleteAPIView(", start)
+        menu_update_source = source[start:end]
+
+        self.assertIn("request.business_id", menu_update_source)
+        self.assertNotRegex(
+            menu_update_source,
+            r"request\.(business|membership|role)\b",
+        )
+        self.assertNotIn('"business": request.business', menu_update_source)
