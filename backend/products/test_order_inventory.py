@@ -719,8 +719,8 @@ class OrderConsumptionRequirementsReadTests(TestCase):
         self.confirm()
         self.start_preparation()
         self.request = SimpleNamespace(
-            business=self.business,
-            permissions={PermissionCode.ORDERS_VIEW.value, PermissionCode.ORDERS_UPDATE.value, PermissionCode.INVENTORY_ORDER_FULFILL.value},
+            business_id=self.business.pk,
+            permissions={PermissionCode.ORDERS_VIEW, PermissionCode.ORDERS_UPDATE, PermissionCode.INVENTORY_ORDER_FULFILL},
         )
 
     def test_read_contract_returns_snapshot_and_accumulated_actual_consumption(self):
