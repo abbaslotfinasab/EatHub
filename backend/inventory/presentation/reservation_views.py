@@ -3,7 +3,7 @@ from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from inventory.application.context import InventoryExecutionContext
 from inventory.application.exceptions import InvalidApplicationInput, OperationConflict, ResourceNotFound
@@ -160,7 +160,7 @@ def _reservation_data(reservation):
     }
 
 
-class ReservationListCreateAPIView(ExplicitTenantAPIView):
+class ReservationListCreateAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -168,7 +168,7 @@ class ReservationListCreateAPIView(ExplicitTenantAPIView):
         query = ReservationListQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         count, rows = _use_case().list(
-            InventoryExecutionContext(request.business.id, request.user.pk),
+            InventoryExecutionContext(request.business_id, request.user.pk),
             **query.validated_data,
         )
         return Response({
@@ -183,13 +183,13 @@ class ReservationListCreateAPIView(ExplicitTenantAPIView):
         serializer = ReservationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         reservation = _run(lambda: _use_case().create(
-            InventoryExecutionContext(request.business.id, request.user.pk),
+            InventoryExecutionContext(request.business_id, request.user.pk),
             **serializer.validated_data,
         ))
         return Response(_reservation_data(reservation), status=status.HTTP_201_CREATED)
 
 
-class ReservationDetailAPIView(ExplicitTenantAPIView):
+class ReservationDetailAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk, action=None):
@@ -197,7 +197,7 @@ class ReservationDetailAPIView(ExplicitTenantAPIView):
         if action is not None:
             raise NotFound("Reservation action was not found.")
         result = _run(lambda: _use_case().get(
-            InventoryExecutionContext(request.business.id, request.user.pk), pk
+            InventoryExecutionContext(request.business_id, request.user.pk), pk
         ))
         return Response(_reservation_data(result))
 
@@ -208,14 +208,14 @@ class ReservationDetailAPIView(ExplicitTenantAPIView):
         serializer = ReservationReleaseSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         result = _run(lambda: _use_case().release(
-            InventoryExecutionContext(request.business.id, request.user.pk),
+            InventoryExecutionContext(request.business_id, request.user.pk),
             pk,
             **serializer.validated_data,
         ))
         return Response(_reservation_data(result))
 
 
-class ReservationAvailabilityAPIView(ExplicitTenantAPIView):
+class ReservationAvailabilityAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -223,7 +223,7 @@ class ReservationAvailabilityAPIView(ExplicitTenantAPIView):
         query = AvailabilityQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         result = _run(lambda: _use_case().availability(
-            InventoryExecutionContext(request.business.id, request.user.pk),
+            InventoryExecutionContext(request.business_id, request.user.pk),
             **query.validated_data,
         ))
         return Response({
