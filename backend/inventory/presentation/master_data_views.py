@@ -3,7 +3,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from inventory.application.exceptions import MasterDataConflict
 from inventory.infrastructure.django.master_data_repository import DjangoMasterDataRepository
@@ -31,7 +31,7 @@ def _save_or_validate(call):
         raise ValidationError({error.field: str(error)}) from error
 
 
-class ItemListCreateAPIView(ExplicitTenantAPIView):
+class ItemListCreateAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -40,7 +40,7 @@ class ItemListCreateAPIView(ExplicitTenantAPIView):
         query.is_valid(raise_exception=True)
         params = query.validated_data
         count, results = DjangoMasterDataRepository.list_items(
-            request.business.id,
+            request.business_id,
             page=params["page"],
             page_size=params["page_size"],
             search=params.get("search"),
@@ -61,18 +61,18 @@ class ItemListCreateAPIView(ExplicitTenantAPIView):
         serializer.is_valid(raise_exception=True)
         item = _save_or_validate(
             lambda: DjangoMasterDataRepository().save_item(
-                request.business.id, None, serializer.validated_data
+                request.business_id, None, serializer.validated_data
             )
         )
         return Response(ItemSerializer(item).data, status=status.HTTP_201_CREATED)
 
 
-class ItemDetailAPIView(ExplicitTenantAPIView):
+class ItemDetailAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         _require_permission(request, PermissionCode.INVENTORY_VIEW)
-        item = DjangoMasterDataRepository.get_item(request.business.id, pk)
+        item = DjangoMasterDataRepository.get_item(request.business_id, pk)
         if item is None:
             raise NotFound("Item does not exist in this business.")
         return Response(ItemSerializer(item).data)
@@ -83,7 +83,7 @@ class ItemDetailAPIView(ExplicitTenantAPIView):
         serializer.is_valid(raise_exception=True)
         item = _save_or_validate(
             lambda: DjangoMasterDataRepository().save_item(
-                request.business.id, pk, serializer.validated_data
+                request.business_id, pk, serializer.validated_data
             )
         )
         if item is None:
@@ -91,7 +91,7 @@ class ItemDetailAPIView(ExplicitTenantAPIView):
         return Response(ItemSerializer(item).data)
 
 
-class WarehouseListCreateAPIView(ExplicitTenantAPIView):
+class WarehouseListCreateAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -100,7 +100,7 @@ class WarehouseListCreateAPIView(ExplicitTenantAPIView):
         query.is_valid(raise_exception=True)
         params = query.validated_data
         count, results = DjangoMasterDataRepository.list_warehouses(
-            request.business.id,
+            request.business_id,
             page=params["page"],
             page_size=params["page_size"],
             search=params.get("search"),
@@ -120,25 +120,25 @@ class WarehouseListCreateAPIView(ExplicitTenantAPIView):
         serializer.is_valid(raise_exception=True)
         warehouse = _save_or_validate(
             lambda: DjangoMasterDataRepository().save_warehouse(
-                request.business.id, None, serializer.validated_data
+                request.business_id, None, serializer.validated_data
             )
         )
         return Response(WarehouseSerializer(warehouse).data, status=status.HTTP_201_CREATED)
 
 
-class WarehouseDetailAPIView(ExplicitTenantAPIView):
+class WarehouseDetailAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         _require_permission(request, PermissionCode.INVENTORY_VIEW)
-        warehouse = DjangoMasterDataRepository.get_warehouse(request.business.id, pk)
+        warehouse = DjangoMasterDataRepository.get_warehouse(request.business_id, pk)
         if warehouse is None:
             raise NotFound("Warehouse does not exist in this business.")
         return Response(WarehouseSerializer(warehouse).data)
 
     def patch(self, request, pk):
         _require_permission(request, PermissionCode.INVENTORY_WAREHOUSE_MANAGE)
-        current = DjangoMasterDataRepository.get_warehouse(request.business.id, pk)
+        current = DjangoMasterDataRepository.get_warehouse(request.business_id, pk)
         if current is None:
             raise NotFound("Warehouse does not exist in this business.")
         serializer = WarehouseUpdateSerializer(
@@ -147,7 +147,7 @@ class WarehouseDetailAPIView(ExplicitTenantAPIView):
         serializer.is_valid(raise_exception=True)
         warehouse = _save_or_validate(
             lambda: DjangoMasterDataRepository().save_warehouse(
-                request.business.id, pk, serializer.validated_data
+                request.business_id, pk, serializer.validated_data
             )
         )
         if warehouse is None:

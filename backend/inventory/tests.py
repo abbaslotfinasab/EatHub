@@ -54,3 +54,32 @@ class InventoryOperationsTenantDtoArchitectureTests(SimpleTestCase):
             .read_text(encoding="utf-8")
         )
         self.assertNotRegex(source, r"request\.(business|membership|role)\b")
+
+
+
+class InventoryMasterDataTenantDtoArchitectureTests(SimpleTestCase):
+    def test_inventory_master_data_views_use_application_tenant_base(self):
+        from inventory.presentation.master_data_views import (
+            ItemListCreateAPIView,
+            ItemDetailAPIView,
+            WarehouseListCreateAPIView,
+            WarehouseDetailAPIView,
+        )
+
+        views = (
+            ItemListCreateAPIView,
+            ItemDetailAPIView,
+            WarehouseListCreateAPIView,
+            WarehouseDetailAPIView,
+        )
+        for view in views:
+            with self.subTest(view=view.__name__):
+                self.assertTrue(issubclass(view, ExplicitApplicationTenantAPIView))
+
+    def test_inventory_master_data_presentation_has_no_legacy_tenant_model_access(self):
+        source = (
+            Path(__file__).parent
+            .joinpath("presentation", "master_data_views.py")
+            .read_text(encoding="utf-8")
+        )
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
