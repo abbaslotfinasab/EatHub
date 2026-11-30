@@ -65,5 +65,5 @@ class MenuDeleteTenantDtoArchitectureTests(SimpleTestCase):
         self.assertIn("request.business_id", menu_delete_source)
         self.assertNotRegex(
             menu_delete_source,
-            r"request\\.(business|membership|role)\\b",
+            r"request\.(business|membership|role)\b",
         )
