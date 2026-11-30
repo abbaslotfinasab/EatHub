@@ -21,6 +21,9 @@ from products.presentation.order_status_update_views import (
 from products.presentation.order_actual_consumption_views import (
     OrderActualConsumptionAPIView as DtoOrderActualConsumptionAPIView,
 )
+from products.presentation.order_delete_views import (
+    OrderDeleteAPIView as DtoOrderDeleteAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -149,7 +152,7 @@ urlpatterns = [
 
     path(
         "orders/<int:pk>/delete/",
-        OrderDeleteAPIView.as_view(),
+        DtoOrderDeleteAPIView.as_view(),
         name="order-delete",
     ),
 
