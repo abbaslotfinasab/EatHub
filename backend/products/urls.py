@@ -91,12 +91,12 @@ urlpatterns = [
     ),
     path(
         "orders/list/",
-        OrderListAPIView.as_view(),
+        DtoOrderListAPIView.as_view(),
         name="order-list",
     ),
     path(
         "orders/<int:pk>/",
-        OrderDetailAPIView.as_view(),
+        DtoOrderDetailAPIView.as_view(),
         name="order-detail",
     ),
     path(
