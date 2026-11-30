@@ -129,7 +129,7 @@ urlpatterns = [
     ),
     path(
         "orders/<int:order_id>/consumption/",
-        OrderActualConsumptionAPIView.as_view(),
+        DtoOrderActualConsumptionAPIView.as_view(),
         name="order-actual-consumption",
     ),
     path(
