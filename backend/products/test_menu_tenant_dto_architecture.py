@@ -41,6 +41,6 @@ class MenuUpdateTenantDtoArchitectureTests(SimpleTestCase):
         self.assertIn("request.business_id", menu_update_source)
         self.assertNotRegex(
             menu_update_source,
-            r"request\\.(business|membership|role)\\b",
+            r"request\.(business|membership|role)\b",
         )
         self.assertNotIn('"business": request.business', menu_update_source)
