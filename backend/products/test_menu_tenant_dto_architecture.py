@@ -59,7 +59,7 @@ class MenuDeleteTenantDtoArchitectureTests(SimpleTestCase):
             encoding="utf-8"
         )
         start = source.index("class MenuDeleteAPIView(")
-        end = source.index("\\n\\nclass PublicRestaurantMenuAPIView(", start)
+        end = source.index("\n\nclass PublicRestaurantMenuAPIView(", start)
         menu_delete_source = source[start:end]
 
         self.assertIn("request.business_id", menu_delete_source)
