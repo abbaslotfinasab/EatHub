@@ -149,21 +149,19 @@ class MenuUpdateAPIView(ExplicitApplicationTenantAPIView):
         return Response(MenuSerializer(menu).data)
 
 
-class MenuDeleteAPIView(ExplicitTenantAPIView):
+class MenuDeleteAPIView(ExplicitApplicationTenantAPIView):
 
     permission_classes = [IsAuthenticated]
 
     def delete(self, request, pk):
-
-        menu = DjangoMenuWriteRepository().get_menu_for_business(request.business.id, pk)
+        repository = DjangoMenuWriteRepository()
+        menu = repository.get_menu_for_business(request.business_id, pk)
         if menu is None:
             raise Http404
 
         MenuService.delete_menu(menu)
 
-        return Response(
-            status=204
-        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 
