@@ -20,7 +20,7 @@ class OrderReadTenantDtoArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath(
             "presentation", "order_read_views.py"
         ).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
 
     def test_existing_order_read_routes_resolve_to_dto_views(self):
         route_views = {
