@@ -12,6 +12,9 @@ from products.presentation.order_read_views import (
 from products.presentation.order_status_history_read_views import (
     OrderStatusHistoryAPIView as DtoOrderStatusHistoryAPIView,
 )
+from products.presentation.order_payment_event_read_views import (
+    OrderPaymentEventListAPIView as DtoOrderPaymentEventListAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -113,7 +116,7 @@ urlpatterns = [
     ),
     path(
         "orders/<int:order_id>/payment-events/",
-        OrderPaymentEventListAPIView.as_view(),
+        DtoOrderPaymentEventListAPIView.as_view(),
         name="order-payment-events",
     ),
     path(
