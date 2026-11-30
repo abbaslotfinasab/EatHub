@@ -45,7 +45,7 @@ from products.models import (
 )
 from products.services.order_inventory_service import OrderInventoryService
 from products.services.order_service import OrderService
-from products.views import OrderActualConsumptionAPIView
+from products.presentation.order_actual_consumption_views import OrderActualConsumptionAPIView
 
 
 class OrderInventoryLifecycleTests(TestCase):
@@ -719,8 +719,8 @@ class OrderConsumptionRequirementsReadTests(TestCase):
         self.confirm()
         self.start_preparation()
         self.request = SimpleNamespace(
-            business=self.business,
-            permissions={PermissionCode.ORDERS_VIEW.value, PermissionCode.ORDERS_UPDATE.value, PermissionCode.INVENTORY_ORDER_FULFILL.value},
+            business_id=self.business.pk,
+            permissions={PermissionCode.ORDERS_VIEW, PermissionCode.ORDERS_UPDATE, PermissionCode.INVENTORY_ORDER_FULFILL},
         )
 
     def test_read_contract_returns_snapshot_and_accumulated_actual_consumption(self):
