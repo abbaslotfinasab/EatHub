@@ -685,27 +685,7 @@ class OrderUpdateAPIView(ExplicitTenantAPIView):
         return Response(OrderSerializer(order).data)
 
 
-class OrderDeleteAPIView(ExplicitTenantAPIView):
-    permission_classes = [IsAuthenticated]
 
-    def delete(self, request, pk):
-        _require_permission(
-            request,
-            PermissionCode.ORDERS_DELETE,
-            "You do not have permission to delete orders.",
-        )
-
-        order = get_object_or_404(
-            Order,
-            pk=pk,
-            business=request.business,
-        )
-
-        OrderService.delete_order(order, user=request.user)
-
-        return Response(
-            status=status.HTTP_204_NO_CONTENT
-        )
 
 
 
