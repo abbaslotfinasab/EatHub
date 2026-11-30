@@ -19,7 +19,7 @@ class OrderPaymentEventReadTenantDtoArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath(
             "presentation", "order_payment_event_read_views.py"
         ).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
 
     def test_existing_payment_event_route_resolves_to_dto_view(self):
         route_views = {
