@@ -88,7 +88,7 @@ class OrderActualConsumptionAPIView(ExplicitApplicationTenantAPIView):
                 ],
             )
         except ResourceNotFound as error:
-            raise Http404(str(error)) from error
+            raise Http404("Order consumption resource was not found in this business.") from error
         except OperationConflict as error:
             raise ValidationError({"detail": str(error)}) from error
         return Response({
