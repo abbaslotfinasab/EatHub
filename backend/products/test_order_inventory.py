@@ -45,7 +45,7 @@ from products.models import (
 )
 from products.services.order_inventory_service import OrderInventoryService
 from products.services.order_service import OrderService
-from products.views import OrderActualConsumptionAPIView
+from products.presentation.order_actual_consumption_views import OrderActualConsumptionAPIView
 
 
 class OrderInventoryLifecycleTests(TestCase):
