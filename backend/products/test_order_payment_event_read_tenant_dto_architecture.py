@@ -1,5 +1,5 @@
+import inspect
 import re
-from pathlib import Path
 
 from django.test import SimpleTestCase
 from django.urls import resolve
@@ -17,9 +17,7 @@ class OrderPaymentEventReadTenantDtoArchitectureTests(SimpleTestCase):
         )
 
     def test_view_does_not_access_legacy_request_tenant_models(self):
-        source = Path(
-            "products/presentation/order_payment_event_read_views.py"
-        ).read_text()
+        source = inspect.getsource(OrderPaymentEventListAPIView)
         self.assertIsNone(
             re.search(r"request\.(business|membership|role)\b", source)
         )
