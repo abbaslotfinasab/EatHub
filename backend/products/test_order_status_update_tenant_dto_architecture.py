@@ -1,3 +1,4 @@
+from inspect import signature
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,8 +33,9 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
         self.assertIs(route_views["order-status-update"], OrderStatusUpdateAPIView)
 
     def test_application_use_case_accepts_scalar_business_id(self):
-        self.assertIn("business_id", UpdateOrderStatus.execute.__annotations__ or {})
-        self.assertNotIn("business", UpdateOrderStatus.execute.__annotations__ or {})
+        parameters = signature(UpdateOrderStatus.execute).parameters
+        self.assertIn("business_id", parameters)
+        self.assertNotIn("business", parameters)
 
     @patch.object(OrderService, "update_status")
     @patch("products.application.update_order_status.Business.objects.get")
