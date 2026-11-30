@@ -17,7 +17,7 @@ class OrderDeleteTenantDtoArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath(
             "presentation", "order_delete_views.py"
         ).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
         self.assertIn("request.business_id", source)
         self.assertIn("DjangoOrderReadRepository().get_for_business", source)
 
