@@ -1,6 +1,10 @@
 from django.urls import path
 
 from products.views import *
+from products.presentation.menu_read_views import (
+    MenuDetailAPIView as DtoMenuDetailAPIView,
+    MenuListAPIView as DtoMenuListAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -34,7 +38,7 @@ urlpatterns = [
     # ==========================
     path(
         "menus/",
-        MenuListAPIView.as_view(),
+        DtoMenuListAPIView.as_view(),
         name="menu-list",
     ),
     path(
@@ -44,7 +48,7 @@ urlpatterns = [
     ),
     path(
         "menus/<int:pk>/",
-        MenuDetailAPIView.as_view(),
+        DtoMenuDetailAPIView.as_view(),
         name="menu-detail",
     ),
     path(
