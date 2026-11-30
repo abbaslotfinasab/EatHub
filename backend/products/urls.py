@@ -5,6 +5,10 @@ from products.presentation.menu_read_views import (
     MenuDetailAPIView as DtoMenuDetailAPIView,
     MenuListAPIView as DtoMenuListAPIView,
 )
+from products.presentation.order_read_views import (
+    OrderDetailAPIView as DtoOrderDetailAPIView,
+    OrderListAPIView as DtoOrderListAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -91,12 +95,12 @@ urlpatterns = [
     ),
     path(
         "orders/list/",
-        OrderListAPIView.as_view(),
+        DtoOrderListAPIView.as_view(),
         name="order-list",
     ),
     path(
         "orders/<int:pk>/",
-        OrderDetailAPIView.as_view(),
+        DtoOrderDetailAPIView.as_view(),
         name="order-detail",
     ),
     path(
