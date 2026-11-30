@@ -258,20 +258,19 @@ class MenuItemUpdateAPIView(ExplicitTenantAPIView):
         )
 
 
-class MenuItemDeleteAPIView(ExplicitTenantAPIView):
+class MenuItemDeleteAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def delete(self, request, pk):
-
-        item = DjangoMenuWriteRepository().get_menu_item_for_menu_business(request.business.id, pk)
+        item = DjangoMenuWriteRepository().get_menu_item_for_menu_business(
+            request.business_id, pk,
+        )
         if item is None:
             raise Http404
 
         MenuService.delete_item(item)
 
-        return Response(
-            status=status.HTTP_204_NO_CONTENT
-        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 class OrderCreateAPIView(ExplicitTenantAPIView):
     permission_classes = [IsAuthenticated]
