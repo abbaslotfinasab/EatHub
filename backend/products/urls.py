@@ -15,6 +15,9 @@ from products.presentation.order_status_history_read_views import (
 from products.presentation.order_payment_event_read_views import (
     OrderPaymentEventListAPIView as DtoOrderPaymentEventListAPIView,
 )
+from products.presentation.order_status_update_views import (
+    OrderStatusUpdateAPIView as DtoOrderStatusUpdateAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -111,7 +114,7 @@ urlpatterns = [
     ),
     path(
         "orders/<int:order_id>/status/",
-        OrderStatusUpdateAPIView.as_view(),
+        DtoOrderStatusUpdateAPIView.as_view(),
         name="order-status-update",
     ),
     path(
