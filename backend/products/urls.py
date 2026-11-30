@@ -5,6 +5,10 @@ from products.presentation.menu_read_views import (
     MenuDetailAPIView as DtoMenuDetailAPIView,
     MenuListAPIView as DtoMenuListAPIView,
 )
+from products.presentation.order_read_views import (
+    OrderDetailAPIView as DtoOrderDetailAPIView,
+    OrderListAPIView as DtoOrderListAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
