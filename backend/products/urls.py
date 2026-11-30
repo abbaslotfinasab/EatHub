@@ -18,6 +18,9 @@ from products.presentation.order_payment_event_read_views import (
 from products.presentation.order_status_update_views import (
     OrderStatusUpdateAPIView as DtoOrderStatusUpdateAPIView,
 )
+from products.presentation.order_actual_consumption_views import (
+    OrderActualConsumptionAPIView as DtoOrderActualConsumptionAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
