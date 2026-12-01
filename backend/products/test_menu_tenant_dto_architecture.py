@@ -107,7 +107,7 @@ class MenuCreateTenantDtoArchitectureTests(SimpleTestCase):
         self.assertIn("request.business_id", source)
         self.assertNotRegex(
             source,
-            r"request\\.(business|membership|role)\\b",
+            r"request\.(business|membership|role)\b",
         )
 
     def test_menu_create_route_uses_dto_view(self):
