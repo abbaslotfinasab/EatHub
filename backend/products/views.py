@@ -1,4 +1,4 @@
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.http import Http404
 from rest_framework import status
 
@@ -8,10 +8,9 @@ from products.application.create_order import CreateOrder
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import PermissionDenied
 from core.enums import PermissionCode
-from products.serializers.menu_serializer import MenuSerializer, \
-    PublicRestaurantSerializer, PublicMenuSerializer, UpdateMenuSerializer
+from products.serializers.menu_serializer import PublicRestaurantSerializer, PublicMenuSerializer
 from products.services.menu_service import MenuService
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
@@ -20,39 +19,6 @@ from products.infrastructure.django.menu_write_repository import DjangoMenuWrite
 def _require_permission(request, permission, message):
     if permission not in request.permissions:
         raise PermissionDenied(message)
-
-
-class MenuUpdateAPIView(ExplicitApplicationTenantAPIView):
-
-    permission_classes = [IsAuthenticated]
-
-    def patch(self, request, pk):
-        repository = DjangoMenuWriteRepository()
-        menu = repository.get_menu_for_business(request.business_id, pk)
-        if menu is None:
-            raise Http404
-
-        serializer = UpdateMenuSerializer(
-            menu,
-            data=request.data,
-            partial=True,
-        )
-        serializer.is_valid(raise_exception=True)
-
-        try:
-            menu = MenuService.update_menu(
-                menu,
-                serializer.validated_data
-            )
-            menu = repository.get_menu_with_items_for_business(
-                request.business_id, menu.pk,
-            )
-        except IntegrityError as error:
-            raise ValidationError({
-                "recipe_id": "A recipe can only be assigned to one menu item."
-            }) from error
-
-        return Response(MenuSerializer(menu).data)
 
 
 class MenuDeleteAPIView(ExplicitApplicationTenantAPIView):
