@@ -1,21 +1,10 @@
-from django.db import transaction
 from django.http import Http404
 
-from accounts.views import ExplicitApplicationTenantAPIView
-from products.serializers.order_serializer import *
-from products.application.create_order import CreateOrder
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, AllowAny
-from rest_framework.exceptions import PermissionDenied
-from core.enums import PermissionCode
+from rest_framework.permissions import AllowAny
 from products.serializers.menu_serializer import PublicRestaurantSerializer, PublicMenuSerializer
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
-
-
-def _require_permission(request, permission, message):
-    if permission not in request.permissions:
-        raise PermissionDenied(message)
 
 
 class PublicRestaurantMenuAPIView(APIView):
@@ -42,36 +31,3 @@ class PublicRestaurantMenuAPIView(APIView):
                     many=True
                 ).data,
         })
-
-
-
-
-class OrderCreateAPIView(ExplicitApplicationTenantAPIView):
-    permission_classes = [IsAuthenticated]
-
-    @transaction.atomic
-    def post(self, request):
-        _require_permission(
-            request,
-            PermissionCode.ORDERS_CREATE,
-            "You do not have permission to create orders.",
-        )
-
-        serializer = CreateOrderInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-
-        order = CreateOrder().execute(
-            business_id=request.business_id,
-            validated_data=serializer.validated_data,
-            user=request.user,
-            idempotency_key=serializer.validated_data["idempotency_key"],
-        )
-
-        return Response(
-            OrderSerializer(order).data,
-            status=201
-        )
-
-
-
