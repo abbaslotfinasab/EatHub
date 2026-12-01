@@ -18,6 +18,10 @@ class BusinessInventorySettingsTenantDTOArchitectureTests(SimpleTestCase):
         source = Path(
             "accounts/infrastructure/django/business_inventory_settings_repository.py"
         ).read_text()
+        normalized_source = " ".join(source.split())
 
         self.assertIn("def get_inventory_enabled(self, *, business_id: int)", source)
-        self.assertIn('values_list("inventory_enabled", flat=True)', source)
+        self.assertIn(
+            'values_list("inventory_enabled", flat=True)',
+            normalized_source,
+        )
