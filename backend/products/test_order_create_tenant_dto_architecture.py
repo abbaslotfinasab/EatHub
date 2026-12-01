@@ -1,5 +1,4 @@
-from inspect import signature
-from pathlib import Path
+from inspect import getsource, signature
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
@@ -18,12 +17,7 @@ class OrderCreateTenantDtoArchitectureTests(SimpleTestCase):
         )
 
     def test_order_create_presentation_uses_scalar_tenant_context(self):
-        source = Path(__file__).parent.joinpath("views.py").read_text(
-            encoding="utf-8"
-        )
-        start = source.index("class OrderCreateAPIView(")
-        end = source.index("\n\nclass OrderListAPIView(", start)
-        view_source = source[start:end]
+        view_source = getsource(OrderCreateAPIView)
 
         self.assertIn("request.business_id", view_source)
         self.assertNotRegex(
