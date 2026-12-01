@@ -21,22 +21,6 @@ def _require_permission(request, permission, message):
         raise PermissionDenied(message)
 
 
-class MenuDeleteAPIView(ExplicitApplicationTenantAPIView):
-
-    permission_classes = [IsAuthenticated]
-
-    def delete(self, request, pk):
-        repository = DjangoMenuWriteRepository()
-        menu = repository.get_menu_for_business(request.business_id, pk)
-        if menu is None:
-            raise Http404
-
-        MenuService.delete_menu(menu)
-
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-
 class PublicRestaurantMenuAPIView(APIView):
 
     permission_classes = [AllowAny]
