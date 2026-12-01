@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from django.test import SimpleTestCase
@@ -18,10 +19,10 @@ class BusinessInventorySettingsTenantDTOArchitectureTests(SimpleTestCase):
         source = Path(
             "accounts/infrastructure/django/business_inventory_settings_repository.py"
         ).read_text()
-        normalized_source = " ".join(source.split())
+        compact_source = re.sub(r"\\s+", "", source)
 
-        self.assertIn("def get_inventory_enabled(self, *, business_id: int)", source)
+        self.assertIn("defget_inventory_enabled(self,*,business_id:int)", compact_source)
         self.assertIn(
-            'values_list("inventory_enabled", flat=True)',
-            normalized_source,
+            'values_list("inventory_enabled",flat=True)',
+            compact_source,
         )
