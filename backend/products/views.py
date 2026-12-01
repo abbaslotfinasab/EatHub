@@ -14,7 +14,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from core.enums import PermissionCode
 from inventory.application.exceptions import OperationConflict, ResourceNotFound
-from products.serializers.menu_serializer import CreateMenuWithItemsSerializer, MenuSerializer, \
+from products.serializers.menu_serializer import MenuSerializer, \
     PublicRestaurantSerializer, PublicMenuSerializer, UpdateMenuSerializer, MenuItemSerializer, \
     MenuItemCreateSerializer, MenuItemUpdateSerializer
 from products.services.menu_service import MenuService
