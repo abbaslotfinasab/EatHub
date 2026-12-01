@@ -7,6 +7,7 @@ from accounts.application.business_inventory_settings import (
 )
 from accounts.application.business_onboarding import CreateBusiness
 from accounts.application.get_me_read_model import GetMeReadModel
+from accounts.application.get_business_profile import GetBusinessProfile
 from accounts.application.list_login_memberships import ListLoginMemberships
 from accounts.application.login_user import LoginUser
 from accounts.application.select_business import SelectBusiness
@@ -18,6 +19,7 @@ from accounts.infrastructure.django.business_inventory_settings_repository impor
 from accounts.infrastructure.django.business_logo_storage import DjangoBusinessLogoStorage
 from accounts.infrastructure.django.business_onboarding_repository import DjangoBusinessOnboardingRepository
 from accounts.infrastructure.django.business_profile_update_repository import DjangoBusinessProfileUpdateRepository
+from accounts.infrastructure.django.business_profile_read_repository import DjangoBusinessProfileReadRepository
 from accounts.infrastructure.django.legacy_tenant_context_adapter import DjangoLegacyTenantContextAdapter
 from accounts.infrastructure.django.login_token_issuer import DjangoLoginTokenIssuer
 from accounts.infrastructure.django.membership_read_repository import DjangoMembershipReadRepository
@@ -74,6 +76,10 @@ def update_user_profile() -> UpdateUserProfile:
         DjangoUserProfileUpdateRepository(),
         DjangoUserAvatarStorage(),
     )
+
+
+def get_business_profile() -> GetBusinessProfile:
+    return GetBusinessProfile(DjangoBusinessProfileReadRepository())
 
 
 def update_business_profile() -> UpdateBusinessProfile:
