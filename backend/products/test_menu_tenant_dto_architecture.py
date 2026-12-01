@@ -109,3 +109,9 @@ class MenuCreateTenantDtoArchitectureTests(SimpleTestCase):
             encoding="utf-8"
         )
         self.assertIn("DtoMenuCreateAPIView.as_view()", source)
+
+    def test_menu_delete_route_uses_dto_view(self):
+        source = Path(__file__).parent.joinpath("urls.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("DtoMenuDeleteAPIView.as_view()", source)
