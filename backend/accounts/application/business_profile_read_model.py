@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class BusinessProfileReadModel:
-    business_id: int
+    id: int
     name: str
     slug: str
     logo_url: str | None
