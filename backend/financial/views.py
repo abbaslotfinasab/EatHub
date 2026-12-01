@@ -54,7 +54,7 @@ class CustomerCreditAPIView(ExplicitApplicationTenantAPIView):
         if customer is None:
             raise NotFound()
         WalletService.credit(
-            business=request.tenant_context.business,
+            business_id=request.business_id,
             customer=customer,
             amount=serializer.validated_data["amount"],
             description=serializer.validated_data.get("description", ""),
@@ -93,7 +93,7 @@ class CustomerDebitAPIView(ExplicitApplicationTenantAPIView):
         if customer is None:
             raise NotFound()
         WalletService.debit(
-            business=request.tenant_context.business,
+            business_id=request.business_id,
             customer=customer,
             amount=serializer.validated_data["amount"],
             description=serializer.validated_data.get("description", ""),
@@ -116,7 +116,7 @@ class CustomerAdjustAPIView(ExplicitApplicationTenantAPIView):
         if customer is None:
             raise NotFound()
         WalletService.adjust(
-            business=request.tenant_context.business,
+            business_id=request.business_id,
             customer=customer,
             amount=serializer.validated_data["amount"],
             description=serializer.validated_data.get("description", ""),
