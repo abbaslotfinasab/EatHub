@@ -8,7 +8,7 @@ from products.presentation.menu_read_views import (
     MenuDetailAPIView,
     MenuListAPIView,
 )
-from products.views import MenuUpdateAPIView
+from products.presentation.menu_update_views import MenuUpdateAPIView
 
 
 class MenuReadTenantDtoArchitectureTests(SimpleTestCase):
@@ -32,12 +32,9 @@ class MenuUpdateTenantDtoArchitectureTests(SimpleTestCase):
         )
 
     def test_menu_update_presentation_uses_only_scalar_tenant_context(self):
-        source = Path(__file__).parent.joinpath("views.py").read_text(
-            encoding="utf-8"
-        )
-        start = source.index("class MenuUpdateAPIView(")
-        end = source.index("\nclass MenuDeleteAPIView(", start)
-        menu_update_source = source[start:end]
+        menu_update_source = Path(__file__).parent.joinpath(
+            "presentation", "menu_update_views.py"
+        ).read_text(encoding="utf-8")
 
         self.assertIn("request.business_id", menu_update_source)
         self.assertNotRegex(
