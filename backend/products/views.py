@@ -7,6 +7,7 @@ from rest_framework import status
 from accounts.views import ExplicitApplicationTenantAPIView, ExplicitTenantAPIView, TenantAPIView
 from products.serializers.order_serializer import *
 from products.services.order_service import *
+from products.application.create_order import CreateOrder
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -272,7 +273,7 @@ class MenuItemDeleteAPIView(ExplicitApplicationTenantAPIView):
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-class OrderCreateAPIView(ExplicitTenantAPIView):
+class OrderCreateAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     @transaction.atomic
@@ -287,8 +288,8 @@ class OrderCreateAPIView(ExplicitTenantAPIView):
         serializer.is_valid(raise_exception=True)
 
 
-        order = OrderService.create_order(
-            business=request.business,
+        order = CreateOrder().execute(
+            business_id=request.business_id,
             validated_data=serializer.validated_data,
             user=request.user,
             idempotency_key=serializer.validated_data["idempotency_key"],
