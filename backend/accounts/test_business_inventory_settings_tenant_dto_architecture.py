@@ -19,7 +19,7 @@ class BusinessInventorySettingsTenantDTOArchitectureTests(SimpleTestCase):
         source = Path(
             "accounts/infrastructure/django/business_inventory_settings_repository.py"
         ).read_text()
-        compact_source = re.sub(r"\\s+", "", source)
+        compact_source = re.sub(r"\s+", "", source)
 
         self.assertIn("defget_inventory_enabled(self,*,business_id:int)", compact_source)
         self.assertIn(
