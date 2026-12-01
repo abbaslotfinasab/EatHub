@@ -12,7 +12,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase
 
 from accounts.models import Business, Membership, Role, User
-from accounts.views import ExplicitApplicationTenantAPIView, ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.models import ActivityLog
 from core.services.DashboardService import DashboardService
 from core.views import DashboardAPIView
@@ -435,7 +435,7 @@ class DashboardRecentOrdersPaginationTests(APITestCase):
 
     def test_dashboard_uses_dto_only_tenant_context_and_scalar_service_contract(self):
         self.assertTrue(issubclass(DashboardAPIView, ExplicitApplicationTenantAPIView))
-        self.assertFalse(issubclass(DashboardAPIView, ExplicitTenantAPIView))
+        self.assertFalse(issubclass(DashboardAPIView))
 
         for method_name in (
             "get_dashboard",
