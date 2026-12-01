@@ -162,39 +162,6 @@ class PublicRestaurantMenuAPIView(APIView):
 
 
 
-class MenuItemUpdateAPIView(ExplicitTenantAPIView):
-
-    permission_classes = [IsAuthenticated]
-
-    def patch(self, request, pk):
-        item = DjangoMenuWriteRepository().get_menu_item_for_business(request.business.id, pk)
-        if item is None:
-            raise Http404
-        serializer = MenuItemUpdateSerializer(
-            data=request.data,
-            partial=True,
-            context={"business": request.business},
-        )
-
-        serializer.is_valid(
-            raise_exception=True
-        )
-
-        try:
-            item = MenuService.update_item(
-                item,
-                serializer.validated_data,
-            )
-        except IntegrityError as error:
-            raise ValidationError({
-                "recipe_id": "A recipe can only be assigned to one menu item."
-            }) from error
-
-        return Response(
-            MenuItemSerializer(item).data
-        )
-
-
 class MenuItemDeleteAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
