@@ -310,7 +310,6 @@ class RecipeTenantContextArchitectureTests(APITestCase):
         for endpoint in endpoint_bases:
             with self.subTest(endpoint=endpoint.__name__):
                 self.assertTrue(issubclass(endpoint, ExplicitApplicationTenantAPIView))
-                self.assertFalse(issubclass(endpoint))
 
         source = inspect.getsource(recipe_views)
         self.assertNotRegex(source, r"request\.business\b")
