@@ -531,3 +531,39 @@ class BusinessSwitchingAndProfileAPITests(TestCase):
         self.assertEqual(changed.status_code, 200, changed.data)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password("new-password-123"))
+
+
+class BusinessProfileReadDtoAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(
+            email="business-read-owner@example.test",
+            password="test-password",
+            name="Business Read Owner",
+            number="business-read-owner",
+        )
+        self.business = BusinessService.create_business(self.owner, "DTO Profile Cafe")
+        self.client.force_authenticate(user=self.owner)
+        self.client.credentials(HTTP_X_BUSINESS_ID=str(self.business.id))
+        self.url = "/api/accounts/business/profile/"
+
+    def test_business_profile_read_returns_existing_api_shape_from_selected_tenant(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["id"], self.business.id)
+        self.assertEqual(response.data["name"], "DTO Profile Cafe")
+        self.assertEqual(response.data["slug"], self.business.slug)
+        self.assertEqual(response.data["number"], self.business.number)
+        self.assertEqual(response.data["address"], self.business.address)
+
+    def test_business_profile_read_uses_scalar_tenant_context_not_legacy_request_orm(self):
+        from pathlib import Path
+        import inspect
+        from accounts import views
+
+        source = Path(inspect.getsourcefile(views)).read_text(encoding="utf-8")
+        view_source = source.split("class BusinessProfileAPIView", 1)[1].split(
+            "class BusinessInventorySettingsAPIView", 1
+        )[0]
+        self.assertNotIn("request.tenant_context.business", view_source)
+        self.assertIn("business_id=request.business_id", view_source)
