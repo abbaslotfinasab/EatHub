@@ -28,7 +28,7 @@ class OrderCreateTenantDtoArchitectureTests(SimpleTestCase):
         self.assertIn("request.business_id", view_source)
         self.assertNotRegex(
             view_source,
-            r"request\\.(business|membership|role)\\b",
+            r"request\.(business|membership|role)\b",
         )
 
     def test_create_order_use_case_accepts_business_id_not_business(self):
