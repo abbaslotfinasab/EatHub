@@ -3,6 +3,7 @@ from pathlib import Path
 from django.test import SimpleTestCase
 
 from accounts.views import ExplicitApplicationTenantAPIView
+from products.presentation.menu_create_views import MenuCreateAPIView as DtoMenuCreateAPIView
 from products.presentation.menu_read_views import (
     MenuDetailAPIView,
     MenuListAPIView,
@@ -90,3 +91,27 @@ class MenuItemDeleteTenantDtoArchitectureTests(SimpleTestCase):
             menu_item_delete_source,
             r"request\.(business|membership|role)\b",
         )
+
+
+
+class MenuCreateTenantDtoArchitectureTests(SimpleTestCase):
+    def test_menu_create_uses_application_tenant_base(self):
+        self.assertTrue(
+            issubclass(DtoMenuCreateAPIView, ExplicitApplicationTenantAPIView)
+        )
+
+    def test_menu_create_presentation_uses_only_scalar_tenant_context(self):
+        source = Path(__file__).parent.joinpath(
+            "presentation", "menu_create_views.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("request.business_id", source)
+        self.assertNotRegex(
+            source,
+            r"request\.(business|membership|role)\b",
+        )
+
+    def test_menu_create_route_uses_dto_view(self):
+        source = Path(__file__).parent.joinpath("urls.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("DtoMenuCreateAPIView.as_view()", source)

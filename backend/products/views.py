@@ -14,7 +14,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from core.enums import PermissionCode
 from inventory.application.exceptions import OperationConflict, ResourceNotFound
-from products.serializers.menu_serializer import CreateMenuWithItemsSerializer, MenuSerializer, \
+from products.serializers.menu_serializer import MenuSerializer, \
     PublicRestaurantSerializer, PublicMenuSerializer, UpdateMenuSerializer, MenuItemSerializer, \
     MenuItemCreateSerializer, MenuItemUpdateSerializer
 from products.services.menu_service import MenuService
@@ -55,38 +55,6 @@ def _require_financial_access(request, message):
     ):
         raise PermissionDenied(message)
 
-
-
-class MenuCreateAPIView(ExplicitTenantAPIView):
-
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-
-        serializer = CreateMenuWithItemsSerializer(
-            data=request.data, context={"business": request.business}
-        )
-
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=400)
-
-        try:
-            menu = MenuService.create_menu_with_items(
-                business=request.business,
-                validated_data=serializer.validated_data
-            )
-            menu = DjangoMenuWriteRepository().get_menu_with_items_for_business(
-                request.business.id, menu.pk,
-            )
-        except IntegrityError as error:
-            raise ValidationError({
-                "recipe_id": "A recipe can only be assigned to one menu item."
-            }) from error
-
-        return Response(
-            MenuSerializer(menu).data,
-            status=status.HTTP_201_CREATED
-        )
 
 
 class MenuListAPIView(ExplicitTenantAPIView):
