@@ -19,7 +19,7 @@ class MenuItemCreateTenantDtoArchitectureTests(SimpleTestCase):
         self.assertIn("request.business_id", source)
         self.assertNotRegex(
             source,
-            r"request\\.(business|membership|role)\\b",
+            r"request\.(business|membership|role)\b",
         )
         self.assertNotIn('"business": request.business', source)
 
