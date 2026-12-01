@@ -30,6 +30,9 @@ from products.presentation.order_delete_views import (
 from products.presentation.order_update_views import (
     OrderUpdateAPIView as DtoOrderUpdateAPIView,
 )
+from products.presentation.order_refund_views import (
+    OrderRefundAPIView as DtoOrderRefundAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -146,7 +149,7 @@ urlpatterns = [
     ),
     path(
         "orders/<int:order_id>/refund/",
-        OrderRefundAPIView.as_view(),
+        DtoOrderRefundAPIView.as_view(),
         name="order-refund",
     ),
 
