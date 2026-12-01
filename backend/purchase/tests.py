@@ -744,7 +744,6 @@ class SupplierTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(supplier_views)
         self.assertNotIn("request.business.", source)
@@ -803,7 +802,6 @@ class PurchaseOrderTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(purchase_order_views)
         self.assertNotRegex(source, r"request\.business\b")
@@ -828,7 +826,6 @@ class RequisitionTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(requisition_views)
         self.assertNotRegex(source, r"request\.business\b")
@@ -2231,7 +2228,6 @@ class GoodsReceiptTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(goods_receipt_views)
         self.assertNotRegex(source, r"request\.business\b")
@@ -2255,7 +2251,6 @@ class PurchaseInvoiceTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(invoice_views)
         self.assertNotRegex(source, r"request\.business\b")
@@ -2275,7 +2270,6 @@ class AccountsPayableTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(accounts_payable_views)
         self.assertNotRegex(source, r"request\.business\b")
@@ -2293,7 +2287,6 @@ class PaymentAllocationTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(allocation_views)
         self.assertNotRegex(source, r"request\.business\b")
@@ -2312,7 +2305,6 @@ class SupplierPaymentTenantContextArchitectureTests(TestCase):
         )
         for endpoint_class in endpoint_classes:
             self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
-            self.assertFalse(issubclass(endpoint_class))
 
         source = inspect.getsource(supplier_payment_views)
         self.assertNotRegex(source, r"request\.business\b")
