@@ -30,6 +30,9 @@ from products.presentation.order_actual_consumption_views import (
 from products.presentation.order_delete_views import (
     OrderDeleteAPIView as DtoOrderDeleteAPIView,
 )
+from products.presentation.order_create_views import (
+    OrderCreateAPIView as DtoOrderCreateAPIView,
+)
 from products.presentation.order_update_views import (
     OrderUpdateAPIView as DtoOrderUpdateAPIView,
 )
@@ -117,7 +120,7 @@ urlpatterns = [
     # ==========================
     path(
         "orders/",
-        OrderCreateAPIView.as_view(),
+        DtoOrderCreateAPIView.as_view(),
         name="order-create",
     ),
     path(
