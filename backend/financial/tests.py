@@ -215,8 +215,22 @@ class FinancialTenantDTOArchitectureTests(SimpleTestCase):
         self.assertIn("request.business_id", source)
         self.assertIn("request.role_code", source)
 
-    def test_wallet_service_scopes_business_relations_by_scalar_id(self):
+    def test_financial_wallet_views_pass_only_the_scalar_tenant_identifier(self):
+        source_path = Path(inspect.getsourcefile(__import__("financial.views", fromlist=["views"])))
+        source = source_path.read_text(encoding="utf-8")
+
+        self.assertNotIn("request.tenant_context.business", source)
+        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertEqual(source.count("business_id=request.business_id"), 3)
+
+    def test_wallet_write_contracts_accept_scalar_business_identifiers(self):
+        for method_name in ("credit", "debit", "adjust"):
+            with self.subTest(method=method_name):
+                parameters = inspect.signature(getattr(WalletService, method_name)).parameters
+                self.assertIn("business_id", parameters)
+
+    def test_wallet_service_scopes_business_relations_by_resolved_scalar_id(self):
         source_path = Path(inspect.getsourcefile(WalletService))
         source = source_path.read_text(encoding="utf-8")
-        self.assertIn('"business_id": business.id', source)
-        self.assertIn("business_id=business.id", source)
+        self.assertIn('"business_id": resolved_business_id', source)
+        self.assertIn("business_id=resolved_business_id", source)
