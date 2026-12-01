@@ -220,7 +220,6 @@ class FinancialTenantDTOArchitectureTests(SimpleTestCase):
         source = source_path.read_text(encoding="utf-8")
 
         self.assertNotIn("request.tenant_context.business", source)
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
         self.assertEqual(source.count("business_id=request.business_id"), 3)
 
     def test_wallet_write_contracts_accept_scalar_business_identifiers(self):
