@@ -10,6 +10,7 @@ from products.presentation.menu_read_views import (
 )
 from products.presentation.menu_update_views import MenuUpdateAPIView
 from products.presentation.menu_delete_views import MenuDeleteAPIView
+from products.presentation.menu_item_delete_views import MenuItemDeleteAPIView
 
 
 class MenuReadTenantDtoArchitectureTests(SimpleTestCase):
@@ -71,25 +72,26 @@ class MenuDeleteTenantDtoArchitectureTests(SimpleTestCase):
 
 class MenuItemDeleteTenantDtoArchitectureTests(SimpleTestCase):
     def test_menu_item_delete_uses_application_tenant_base(self):
-        from products.views import MenuItemDeleteAPIView
-
         self.assertTrue(
             issubclass(MenuItemDeleteAPIView, ExplicitApplicationTenantAPIView)
         )
 
     def test_menu_item_delete_uses_only_scalar_tenant_context(self):
-        source = Path(__file__).parent.joinpath("views.py").read_text(
-            encoding="utf-8"
-        )
-        start = source.index("class MenuItemDeleteAPIView(")
-        end = source.index("\nclass OrderCreateAPIView(", start)
-        menu_item_delete_source = source[start:end]
+        source = Path(__file__).parent.joinpath(
+            "presentation", "menu_item_delete_views.py"
+        ).read_text(encoding="utf-8")
 
-        self.assertIn("request.business_id", menu_item_delete_source)
+        self.assertIn("request.business_id", source)
         self.assertNotRegex(
-            menu_item_delete_source,
+            source,
             r"request\.(business|membership|role)\b",
         )
+
+    def test_menu_item_delete_route_uses_dto_view(self):
+        source = Path(__file__).parent.joinpath("urls.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("DtoMenuItemDeleteAPIView.as_view()", source)
 
 
 
