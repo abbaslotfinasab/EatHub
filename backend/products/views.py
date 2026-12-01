@@ -16,7 +16,7 @@ from core.enums import PermissionCode
 from inventory.application.exceptions import OperationConflict, ResourceNotFound
 from products.serializers.menu_serializer import MenuSerializer, \
     PublicRestaurantSerializer, PublicMenuSerializer, UpdateMenuSerializer, MenuItemSerializer, \
-    MenuItemCreateSerializer, MenuItemUpdateSerializer
+    MenuItemUpdateSerializer
 from products.services.menu_service import MenuService
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
@@ -161,38 +161,6 @@ class PublicRestaurantMenuAPIView(APIView):
 
 
 
-class MenuItemCreateAPIView(ExplicitTenantAPIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, menu_id):
-
-        menu = DjangoMenuWriteRepository().get_menu_for_business(request.business.id, menu_id)
-        if menu is None:
-            raise Http404
-        serializer = MenuItemCreateSerializer(
-            data=request.data,
-            context={"business": request.business},
-        )
-
-        serializer.is_valid(
-            raise_exception=True
-        )
-
-        try:
-            item = MenuService.create_item(
-                business=request.business,
-                menu=menu,
-                data=serializer.validated_data
-            )
-        except IntegrityError as error:
-            raise ValidationError({
-                "recipe_id": "A recipe can only be assigned to one menu item."
-            }) from error
-
-        return Response(
-            MenuItemSerializer(item).data,
-            status=status.HTTP_201_CREATED
-        )
 
 class MenuItemUpdateAPIView(ExplicitTenantAPIView):
 
