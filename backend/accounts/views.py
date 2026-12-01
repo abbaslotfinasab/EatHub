@@ -35,6 +35,7 @@ from accounts.composition import (
     login_token_pair,
     registration_token_pair,
     select_business,
+    get_business_inventory_settings,
     update_business_inventory_settings,
     update_business_profile,
     update_user_profile,
@@ -363,9 +364,13 @@ class BusinessInventorySettingsAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response({
-            "inventory_enabled": request.tenant_context.business.inventory_enabled
-        })
+        try:
+            inventory_enabled = get_business_inventory_settings().execute(
+                business_id=request.business_id,
+            )
+        except BusinessInventoryBusinessNotFoundError:
+            raise NotFound("Business not found.")
+        return Response({"inventory_enabled": inventory_enabled})
 
     def patch(self, request):
         if request.role_code != "OWNER":
@@ -373,12 +378,14 @@ class BusinessInventorySettingsAPIView(ExplicitApplicationTenantAPIView):
         serializer = BusinessInventorySettingsSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         try:
+            inventory_enabled = serializer.validated_data.get("inventory_enabled")
+            if inventory_enabled is None:
+                inventory_enabled = get_business_inventory_settings().execute(
+                    business_id=request.business_id,
+                )
             inventory_enabled = update_business_inventory_settings().execute(
                 business_id=request.business_id,
-                inventory_enabled=serializer.validated_data.get(
-                    "inventory_enabled",
-                    request.tenant_context.business.inventory_enabled,
-                ),
+                inventory_enabled=inventory_enabled,
             )
         except BusinessInventoryBusinessNotFoundError:
             raise NotFound("Business not found.")
