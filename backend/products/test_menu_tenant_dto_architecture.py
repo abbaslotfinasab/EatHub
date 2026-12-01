@@ -67,3 +67,26 @@ class MenuDeleteTenantDtoArchitectureTests(SimpleTestCase):
             menu_delete_source,
             r"request\.(business|membership|role)\b",
         )
+
+
+class MenuItemDeleteTenantDtoArchitectureTests(SimpleTestCase):
+    def test_menu_item_delete_uses_application_tenant_base(self):
+        from products.views import MenuItemDeleteAPIView
+
+        self.assertTrue(
+            issubclass(MenuItemDeleteAPIView, ExplicitApplicationTenantAPIView)
+        )
+
+    def test_menu_item_delete_uses_only_scalar_tenant_context(self):
+        source = Path(__file__).parent.joinpath("views.py").read_text(
+            encoding="utf-8"
+        )
+        start = source.index("class MenuItemDeleteAPIView(")
+        end = source.index("\nclass OrderCreateAPIView(", start)
+        menu_item_delete_source = source[start:end]
+
+        self.assertIn("request.business_id", menu_item_delete_source)
+        self.assertNotRegex(
+            menu_item_delete_source,
+            r"request\.(business|membership|role)\b",
+        )
