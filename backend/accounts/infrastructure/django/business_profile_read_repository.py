@@ -9,7 +9,7 @@ class DjangoBusinessProfileReadRepository:
             return None
         logo_url = business.logo.url if business.logo else None
         return BusinessProfileReadModel(
-            business_id=business.pk,
+            id=business.pk,
             name=business.name,
             slug=business.slug,
             logo_url=logo_url,
