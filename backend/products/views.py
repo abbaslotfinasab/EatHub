@@ -10,17 +10,11 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from core.enums import PermissionCode
-from inventory.application.exceptions import OperationConflict, ResourceNotFound
 from products.serializers.menu_serializer import MenuSerializer, \
     PublicRestaurantSerializer, PublicMenuSerializer, UpdateMenuSerializer
 from products.services.menu_service import MenuService
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
-from products.models import (
-)
-
-
-FINANCIAL_ROLE_CODES = {"OWNER", "MANAGER", "ACCOUNTANT"}
 
 
 def _require_permission(request, permission, message):
