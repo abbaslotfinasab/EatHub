@@ -57,38 +57,6 @@ def _require_financial_access(request, message):
 
 
 
-class MenuCreateAPIView(ExplicitTenantAPIView):
-
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-
-        serializer = CreateMenuWithItemsSerializer(
-            data=request.data, context={"business": request.business}
-        )
-
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=400)
-
-        try:
-            menu = MenuService.create_menu_with_items(
-                business=request.business,
-                validated_data=serializer.validated_data
-            )
-            menu = DjangoMenuWriteRepository().get_menu_with_items_for_business(
-                request.business.id, menu.pk,
-            )
-        except IntegrityError as error:
-            raise ValidationError({
-                "recipe_id": "A recipe can only be assigned to one menu item."
-            }) from error
-
-        return Response(
-            MenuSerializer(menu).data,
-            status=status.HTTP_201_CREATED
-        )
-
-
 class MenuListAPIView(ExplicitTenantAPIView):
 
     permission_classes = [IsAuthenticated]
