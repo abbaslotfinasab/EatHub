@@ -21,7 +21,7 @@ class OrderUpdateTenantDtoArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath(
             "presentation", "order_update_views.py"
         ).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
         self.assertIn("request.role_code", source)
         self.assertIn("request.business_id", source)
 
