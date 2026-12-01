@@ -6,7 +6,6 @@ from django.test import SimpleTestCase
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.application.create_order import CreateOrder
-from products.presentation.order_status_update_views import OrderStatusUpdateAPIView
 from products.services.order_service import OrderService
 from products.views import OrderCreateAPIView
 from products.urls import urlpatterns
