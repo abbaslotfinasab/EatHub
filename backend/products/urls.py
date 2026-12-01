@@ -24,6 +24,9 @@ from products.presentation.order_actual_consumption_views import (
 from products.presentation.order_delete_views import (
     OrderDeleteAPIView as DtoOrderDeleteAPIView,
 )
+from products.presentation.order_update_views import (
+    OrderUpdateAPIView as DtoOrderUpdateAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -146,7 +149,7 @@ urlpatterns = [
 
     path(
         "orders/<int:pk>/update/",
-        OrderUpdateAPIView.as_view(),
+        DtoOrderUpdateAPIView.as_view(),
         name="order-update",
     ),
 

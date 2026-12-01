@@ -658,33 +658,3 @@ class OrderRefundAPIView(ExplicitTenantAPIView):
         )
         response["Cache-Control"] = "no-store"
         return response
-
-class OrderUpdateAPIView(ExplicitTenantAPIView):
-    permission_classes = [IsAuthenticated]
-
-    def patch(self, request, pk):
-        if PermissionCode.ORDERS_UPDATE not in request.permissions:
-            raise PermissionDenied("You do not have permission to update orders.")
-
-        serializer = UpdateOrderInputSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        if {"customer", "items", "discount", "tax"}.intersection(serializer.validated_data):
-            _require_financial_access(
-                request, "You do not have permission to change order financials."
-            )
-
-        order = OrderService.update_order(
-            business=request.business,
-            order_id=pk,
-            validated_data=serializer.validated_data,
-            user=request.user,
-        )
-
-        return Response(OrderSerializer(order).data)
-
-
-
-
-
-
-
