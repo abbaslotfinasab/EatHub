@@ -1,7 +1,10 @@
 """Composition root for Accounts application services."""
 
 from accounts.application.change_password import ChangePassword
-from accounts.application.business_inventory_settings import UpdateBusinessInventorySettings
+from accounts.application.business_inventory_settings import (
+    GetBusinessInventorySettings,
+    UpdateBusinessInventorySettings,
+)
 from accounts.application.business_onboarding import CreateBusiness
 from accounts.application.get_me_read_model import GetMeReadModel
 from accounts.application.list_login_memberships import ListLoginMemberships
@@ -32,6 +35,10 @@ def tenant_context_resolver() -> TenantContextResolver:
 
 def legacy_tenant_context_adapter() -> DjangoLegacyTenantContextAdapter:
     return DjangoLegacyTenantContextAdapter()
+
+
+def get_business_inventory_settings() -> GetBusinessInventorySettings:
+    return GetBusinessInventorySettings(DjangoBusinessInventorySettingsRepository())
 
 
 def update_business_inventory_settings() -> UpdateBusinessInventorySettings:
