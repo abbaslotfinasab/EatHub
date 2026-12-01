@@ -3,6 +3,7 @@ from django.urls import path
 from products.views import *
 from products.presentation.menu_create_views import MenuCreateAPIView as DtoMenuCreateAPIView
 from products.presentation.menu_update_views import MenuUpdateAPIView as DtoMenuUpdateAPIView
+from products.presentation.menu_delete_views import MenuDeleteAPIView as DtoMenuDeleteAPIView
 from products.presentation.menu_item_create_views import MenuItemCreateAPIView as DtoMenuItemCreateAPIView
 from products.presentation.menu_item_update_views import MenuItemUpdateAPIView as DtoMenuItemUpdateAPIView
 from products.presentation.menu_read_views import (
@@ -87,7 +88,7 @@ urlpatterns = [
     ),
     path(
         "menus/<int:pk>/delete/",
-        MenuDeleteAPIView.as_view(),
+        DtoMenuDeleteAPIView.as_view(),
         name="menu-delete",
     ),
 
