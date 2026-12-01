@@ -2,6 +2,7 @@ from django.urls import path
 
 from products.views import *
 from products.presentation.menu_create_views import MenuCreateAPIView as DtoMenuCreateAPIView
+from products.presentation.menu_item_create_views import MenuItemCreateAPIView as DtoMenuItemCreateAPIView
 from products.presentation.menu_read_views import (
     MenuDetailAPIView as DtoMenuDetailAPIView,
     MenuListAPIView as DtoMenuListAPIView,
@@ -90,7 +91,7 @@ urlpatterns = [
     # ==========================
     path(
         "menus/<int:menu_id>/items/create/",
-        MenuItemCreateAPIView.as_view(),
+        DtoMenuItemCreateAPIView.as_view(),
         name="menu-item-create",
     ),
     path(
