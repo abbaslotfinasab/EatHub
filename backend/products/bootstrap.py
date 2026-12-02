@@ -11,6 +11,11 @@ from products.application.create_menu import (
 )
 from products.application.delete_menu_item import DeleteMenuItem
 from products.application.update_menu_item import UpdateMenuItem
+from products.application.update_menu import (
+    UpdateMenu,
+    MenuUpdateProductUnavailable,
+    MenuUpdateRecipeUnavailable,
+)
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 
 
@@ -86,4 +91,32 @@ def get_menu_item_for_business(*, business_id: int, item_id: int):
     """Reload a menu item through a tenant-scoped read."""
     return DjangoMenuWriteRepository().get_menu_item_for_business(
         business_id, item_id,
+    )
+
+
+def _resolve_update_menu_products(business_id: int, product_ids: set[int]) -> None:
+    try:
+        _resolve_menu_products(business_id, product_ids)
+    except MenuProductUnavailable as error:
+        raise MenuUpdateProductUnavailable from error
+
+
+def _validate_update_menu_recipe(business_id: int, recipe_id: int) -> None:
+    try:
+        _validate_menu_recipe(business_id, recipe_id)
+    except MenuRecipeUnavailable as error:
+        raise MenuUpdateRecipeUnavailable from error
+
+
+@transaction.atomic
+def update_menu(*, business_id: int, menu_id: int, validated_data: dict) -> int | None:
+    """Compose UpdateMenu with tenant-scoped persistence and Catalog/Inventory validation."""
+    return UpdateMenu(
+        DjangoMenuWriteRepository(),
+        resolve_products=_resolve_update_menu_products,
+        validate_recipe=_validate_update_menu_recipe,
+    ).execute(
+        business_id=business_id,
+        menu_id=menu_id,
+        validated_data=validated_data,
     )
