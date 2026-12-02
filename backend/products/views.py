@@ -1,22 +1,3 @@
-from django.http import Http404
+"""Compatibility import for the public menu presentation view."""
 
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.permissions import AllowAny
-from products.bootstrap import get_public_restaurant_menu
-from products.serializers.menu_serializer import PublicRestaurantSerializer, PublicMenuSerializer
-
-
-class PublicRestaurantMenuAPIView(APIView):
-
-    permission_classes = [AllowAny]
-
-    def get(self, request, slug):
-        result = get_public_restaurant_menu(slug=slug)
-        if result is None:
-            raise Http404
-
-        return Response({
-            "restaurant": PublicRestaurantSerializer(result.restaurant).data,
-            "menus": PublicMenuSerializer(result.menus, many=True).data,
-        })
+from products.presentation.public_menu_read_views import PublicRestaurantMenuAPIView
