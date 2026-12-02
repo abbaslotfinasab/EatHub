@@ -1,7 +1,5 @@
 from rest_framework import serializers
 
-from products.models import MenuItem
-
 
 class MenuItemCreateSerializer(serializers.Serializer):
     product_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
@@ -130,9 +128,8 @@ class UpdateMenuSerializer(serializers.Serializer):
             raise serializers.ValidationError("A menu item may only appear once.")
 
         existing_ids = set(
-            MenuItem.objects.filter(
-                menu=menu,
-                business=menu.business,
+            menu.items.filter(
+                business_id=menu.business_id,
                 id__in=item_ids,
             ).values_list("id", flat=True)
         )
