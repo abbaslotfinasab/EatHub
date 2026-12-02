@@ -4,19 +4,18 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
-from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
-from products.services.menu_service import MenuService
+from products.bootstrap import delete_menu
 
 
 class MenuDeleteAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def delete(self, request, pk):
-        repository = DjangoMenuWriteRepository()
-        menu = repository.get_menu_for_business(request.business_id, pk)
-        if menu is None:
+        deleted = delete_menu(
+            business_id=request.business_id,
+            menu_id=pk,
+        )
+        if not deleted:
             raise Http404
-
-        MenuService.delete_menu(menu)
 
         return Response(status=status.HTTP_204_NO_CONTENT)
