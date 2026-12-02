@@ -10,6 +10,7 @@ from products.application.update_menu import (
     MenuUpdateRecipeUnavailable,
 )
 from products.bootstrap import (
+    get_menu_for_business,
     get_menu_with_items_for_business,
     update_menu,
 )
@@ -23,7 +24,11 @@ class MenuUpdateAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, pk):
-        serializer = UpdateMenuSerializer(data=request.data)
+        menu = get_menu_for_business(business_id=request.business_id, menu_id=pk)
+        if menu is None:
+            raise Http404
+
+        serializer = UpdateMenuSerializer(menu, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
 
         try:
