@@ -77,6 +77,14 @@ class MenuReadArchitectureTests(SimpleTestCase):
                 self.assertIn("products.bootstrap", source)
                 self.assertNotIn("products.infrastructure", source)
 
+
+    def test_menu_serializers_do_not_import_orm_models_or_use_model_serializer(self):
+        source = (Path(__file__).parent / "serializers" / "menu_serializer.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("products.models", source)
+        self.assertNotIn("ModelSerializer", source)
+
     def test_public_menu_route_uses_presentation_view(self):
         source = (Path(__file__).parent / "urls.py").read_text(encoding="utf-8")
         self.assertIn("products.presentation.public_menu_read_views", source)
