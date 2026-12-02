@@ -5,8 +5,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
-from products.application.create_menu import CreateMenu
-from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
+from products.application.create_menu import MenuProductUnavailable, MenuRecipeUnavailable
+from products.bootstrap import create_menu, get_menu_with_items_for_business
 from products.serializers.menu_serializer import CreateMenuWithItemsSerializer, MenuSerializer
 
 
@@ -18,13 +18,22 @@ class MenuCreateAPIView(ExplicitApplicationTenantAPIView):
         serializer.is_valid(raise_exception=True)
 
         try:
-            menu = CreateMenu().execute(
+            menu_id = create_menu(
                 business_id=request.business_id,
                 validated_data=serializer.validated_data,
             )
-            menu = DjangoMenuWriteRepository().get_menu_with_items_for_business(
-                request.business_id, menu.pk,
+            menu = get_menu_with_items_for_business(
+                business_id=request.business_id,
+                menu_id=menu_id,
             )
+        except MenuProductUnavailable:
+            raise ValidationError({
+                "product_id": "Select an active product belonging to this business."
+            }) from None
+        except MenuRecipeUnavailable:
+            raise ValidationError({
+                "recipe_id": "Selected recipe is not available in this business."
+            }) from None
         except IntegrityError as error:
             raise ValidationError({
                 "recipe_id": "A recipe can only be assigned to one menu item."
