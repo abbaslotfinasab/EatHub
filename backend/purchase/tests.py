@@ -2221,8 +2221,8 @@ class PurchasePermissionTenantContextArchitectureTests(TestCase):
         from purchase.presentation.api import permissions as purchase_permissions
 
         source = inspect.getsource(purchase_permissions)
-        self.assertNotRegex(source, r"request\\.business\\b")
-        self.assertNotRegex(source, r"request\\.membership\\b")
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
         self.assertIn("context.business_id != business_id", source)
         self.assertIn("context.user_id != request.user.id", source)
 
