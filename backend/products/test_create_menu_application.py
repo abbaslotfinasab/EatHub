@@ -97,3 +97,10 @@ class DjangoMenuWriteRepositoryCreateTests(TestCase):
         )
         self.assertTrue(Menu.objects.filter(pk=menu_id, business=self.business).exists())
         self.assertFalse(Menu.objects.filter(pk=menu_id, business=self.other_business).exists())
+
+
+    def test_menu_create_presentation_uses_composition_boundary(self):
+        from pathlib import Path
+        source = Path(__file__).parent.joinpath("presentation", "menu_create_views.py").read_text(encoding="utf-8")
+        self.assertIn("from products.bootstrap import", source)
+        self.assertNotIn("products.infrastructure", source)
