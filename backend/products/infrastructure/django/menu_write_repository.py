@@ -158,13 +158,10 @@ class DjangoMenuWriteRepository:
             if not requested_ids.issubset(existing_items):
                 return None
 
-        changed_menu_fields = []
         for field in ("name", "category", "description", "sort_order", "is_active"):
             if field in menu_data:
                 setattr(menu, field, menu_data[field])
-                changed_menu_fields.append(field)
-        if changed_menu_fields:
-            menu.save(update_fields=changed_menu_fields + ["updated_at"])
+        menu.save()
 
         if items_data is None:
             return menu.pk
@@ -192,10 +189,7 @@ class DjangoMenuWriteRepository:
                 item.product_id = item_data["product_id"]
                 changed_fields.append("product")
 
-            if item_id is None:
-                item.save()
-            elif changed_fields:
-                item.save(update_fields=changed_fields + ["updated_at"])
+            item.save()
             incoming_ids.add(item.pk)
 
         MenuItem.objects.filter(
