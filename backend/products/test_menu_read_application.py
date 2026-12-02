@@ -62,7 +62,7 @@ class MenuReadArchitectureTests(SimpleTestCase):
             with self.subTest(path=path.name):
                 self.assertNotRegex(
                     source,
-                    r"(^|\\n)\\s*(from|import) (django|rest_framework|products\\.infrastructure)",
+                    r"(^|\n)\s*(from|import) (django|rest_framework|products\.infrastructure)",
                 )
 
     def test_menu_presentation_reads_only_through_bootstrap(self):
