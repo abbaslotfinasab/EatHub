@@ -116,10 +116,15 @@ class DjangoMenuWriteRepository:
 
     def delete_menu_item(self, *, business_id, item_id):
         """Delete only an item owned by the supplied business."""
-        item = MenuItem.objects.filter(
-            business_id=business_id,
-            pk=item_id,
-        ).first()
+        item = (
+            MenuItem.objects.select_for_update()
+            .filter(
+                business_id=business_id,
+                menu__business_id=business_id,
+                pk=item_id,
+            )
+            .first()
+        )
         if item is None:
             return False
         item.delete()
