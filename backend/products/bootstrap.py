@@ -40,3 +40,26 @@ def get_menu_with_items_for_business(*, business_id: int, menu_id: int):
     return DjangoMenuWriteRepository().get_menu_with_items_for_business(
         business_id, menu_id,
     )
+
+
+@transaction.atomic
+def create_menu_item(*, business_id: int, menu_id: int, validated_data: dict):
+    """Compose the CreateMenuItem use case and its Django/Catalog/Inventory adapters."""
+    from products.application.create_menu_item import CreateMenuItem
+
+    return CreateMenuItem(
+        DjangoMenuWriteRepository(),
+        resolve_products=_resolve_menu_products,
+        validate_recipe=_validate_menu_recipe,
+    ).execute(
+        business_id=business_id,
+        menu_id=menu_id,
+        validated_data=validated_data,
+    )
+
+
+def get_menu_item_for_business(*, business_id: int, item_id: int):
+    """Reload a created menu item through a tenant-scoped read."""
+    return DjangoMenuWriteRepository().get_menu_item_for_business(
+        business_id, item_id,
+    )
