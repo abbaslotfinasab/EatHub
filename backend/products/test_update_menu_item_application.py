@@ -1,6 +1,6 @@
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, TestCase
 
@@ -181,6 +181,31 @@ class DjangoMenuItemUpdateRepositoryTests(TestCase):
         self.assertIsNone(result)
         foreign_item.refresh_from_db()
         self.assertEqual(foreign_item.name, "Foreign item")
+
+
+    def test_bootstrap_update_rolls_back_repository_write_when_operation_fails(self):
+        from products.bootstrap import update_menu_item
+
+        original_update = DjangoMenuWriteRepository.update_menu_item
+
+        def update_then_fail(repository, **kwargs):
+            original_update(repository, **kwargs)
+            raise RuntimeError("simulated failure after persistence")
+
+        with patch.object(
+            DjangoMenuWriteRepository,
+            "update_menu_item",
+            update_then_fail,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "simulated failure"):
+                update_menu_item(
+                    business_id=self.business.pk,
+                    item_id=self.item.pk,
+                    validated_data={"name": "Must roll back"},
+                )
+
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.name, "Original")
 
     def test_missing_item_returns_none(self):
         result = self.repository.update_menu_item(
