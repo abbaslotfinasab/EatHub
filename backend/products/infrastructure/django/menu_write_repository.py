@@ -55,7 +55,6 @@ class DjangoMenuWriteRepository:
             .get()
         )
 
-
     def menu_exists_for_business(self, *, business_id, menu_id):
         """Lock and verify the parent menu without exposing its ORM model."""
         return (
@@ -84,4 +83,33 @@ class DjangoMenuWriteRepository:
             product_id=item_data.get("product_id"),
             recipe_id=item_data.get("recipe_id"),
         )
+        return item.pk
+
+    @transaction.atomic
+    def update_menu_item(self, *, business_id, item_id, item_data):
+        """Apply a partial update only to an item owned by the tenant."""
+        item = (
+            MenuItem.objects.select_for_update()
+            .filter(business_id=business_id, pk=item_id)
+            .first()
+        )
+        if item is None:
+            return None
+
+        changed_fields = []
+        for field in ("name", "description", "price", "image_url", "is_available"):
+            if field in item_data:
+                setattr(item, field, item_data[field])
+                changed_fields.append(field)
+
+        if "recipe_id" in item_data:
+            item.recipe_id = item_data["recipe_id"]
+            changed_fields.append("recipe")
+
+        if "product_id" in item_data:
+            item.product_id = item_data["product_id"]
+            changed_fields.append("product")
+
+        if changed_fields:
+            item.save(update_fields=changed_fields + ["updated_at"])
         return item.pk
