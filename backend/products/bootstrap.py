@@ -1,3 +1,5 @@
+from django.db import transaction
+
 from catalog.application.exceptions import ProductsUnavailable
 from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
@@ -23,8 +25,9 @@ def _validate_menu_recipe(business_id: int, recipe_id: int) -> None:
         raise MenuRecipeUnavailable from error
 
 
+@transaction.atomic
 def create_menu(*, business_id: int, validated_data: dict) -> int:
-    """Compose the CreateMenu use case with Django and cross-module adapters."""
+    """Compose CreateMenu adapters in one transaction, retaining product locks."""
     return CreateMenu(
         DjangoMenuWriteRepository(),
         resolve_products=_resolve_menu_products,
