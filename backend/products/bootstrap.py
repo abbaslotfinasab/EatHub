@@ -43,6 +43,11 @@ def create_menu(*, business_id: int, validated_data: dict) -> int:
     ).execute(business_id=business_id, validated_data=validated_data)
 
 
+def get_menu_for_business(*, business_id: int, menu_id: int):
+    """Resolve a menu through a tenant-scoped persistence lookup."""
+    return DjangoMenuWriteRepository().get_menu_for_business(business_id, menu_id)
+
+
 def get_menu_with_items_for_business(*, business_id: int, menu_id: int):
     """Reload the API response model through the tenant-scoped Django adapter."""
     return DjangoMenuWriteRepository().get_menu_with_items_for_business(
