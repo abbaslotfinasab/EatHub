@@ -3,6 +3,7 @@ from django.db import transaction
 from catalog.application.exceptions import ProductsUnavailable
 from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
+from products.application.create_menu_item import CreateMenuItem
 from products.application.create_menu import (
     CreateMenu,
     MenuProductUnavailable,
@@ -45,8 +46,6 @@ def get_menu_with_items_for_business(*, business_id: int, menu_id: int):
 @transaction.atomic
 def create_menu_item(*, business_id: int, menu_id: int, validated_data: dict):
     """Compose the CreateMenuItem use case and its Django/Catalog/Inventory adapters."""
-    from products.application.create_menu_item import CreateMenuItem
-
     return CreateMenuItem(
         DjangoMenuWriteRepository(),
         resolve_products=_resolve_menu_products,
