@@ -177,17 +177,13 @@ class DjangoMenuWriteRepository:
                     menu_id=menu_id,
                 )
 
-            changed_fields = []
             for field in ("name", "description", "price", "image_url", "is_available"):
                 if field in item_data:
                     setattr(item, field, item_data[field])
-                    changed_fields.append(field)
             if "recipe_id" in item_data:
                 item.recipe_id = item_data["recipe_id"]
-                changed_fields.append("recipe")
             if "product_id" in item_data:
                 item.product_id = item_data["product_id"]
-                changed_fields.append("product")
 
             item.save()
             incoming_ids.add(item.pk)
