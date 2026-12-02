@@ -222,5 +222,8 @@ class MenuItemDeletePresentationArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath("bootstrap.py").read_text(
             encoding="utf-8"
         )
-        self.assertIn(\n            "from products.application.delete_menu_item import DeleteMenuItem",\n            source,\n        )
+        self.assertIn(
+            "from products.application.delete_menu_item import DeleteMenuItem",
+            source,
+        )
         self.assertIn("@transaction.atomic\ndef delete_menu_item", source)
