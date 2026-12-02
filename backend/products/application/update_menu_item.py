@@ -1,9 +1,5 @@
 from collections.abc import Callable
 
-from products.application.create_menu import (
-    MenuProductUnavailable,
-    MenuRecipeUnavailable,
-)
 from products.application.ports.menu_item_update_repository import (
     MenuItemUpdateRepository,
 )
