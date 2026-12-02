@@ -1,6 +1,6 @@
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from django.test import SimpleTestCase, TestCase
 
@@ -43,7 +43,7 @@ class UpdateMenuUseCaseTests(SimpleTestCase):
 
         self.assertEqual(result, 31)
         self.resolve_products.assert_called_once_with(3, {7, 8})
-        self.validate_recipe.assert_has_calls([patch.call(3, 9), patch.call(3, 10)], any_order=True)
+        self.validate_recipe.assert_has_calls([call(3, 9), call(3, 10)], any_order=True)
         self.repository.update_menu.assert_called_once_with(
             business_id=3,
             menu_id=31,
