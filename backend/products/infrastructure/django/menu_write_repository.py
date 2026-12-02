@@ -54,3 +54,34 @@ class DjangoMenuWriteRepository:
             .prefetch_related("items__product")
             .get()
         )
+
+
+    def menu_exists_for_business(self, *, business_id, menu_id):
+        """Lock and verify the parent menu without exposing its ORM model."""
+        return (
+            Menu.objects.select_for_update()
+            .filter(business_id=business_id, pk=menu_id)
+            .values_list("pk", flat=True)
+            .first()
+            is not None
+        )
+
+    def create_menu_item(self, *, business_id, menu_id, item_data):
+        """Persist a menu item only when its parent menu belongs to the tenant."""
+        if not Menu.objects.filter(
+            business_id=business_id,
+            pk=menu_id,
+        ).exists():
+            return None
+        item = MenuItem.objects.create(
+            business_id=business_id,
+            menu_id=menu_id,
+            name=item_data["name"],
+            description=item_data.get("description"),
+            price=item_data["price"],
+            image_url=item_data.get("image_url"),
+            is_available=item_data.get("is_available", True),
+            product_id=item_data.get("product_id"),
+            recipe_id=item_data.get("recipe_id"),
+        )
+        return item.pk
