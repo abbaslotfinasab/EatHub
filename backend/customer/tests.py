@@ -97,6 +97,7 @@ class CustomerPresentationBoundaryTests(SimpleTestCase):
     def test_customer_read_serializer_is_not_model_serializer(self):
         from rest_framework.serializers import ModelSerializer
 
+        self.assertFalse(issubclass(CustomerReadSerializer, ModelSerializer))
 
 
 from rest_framework import status
