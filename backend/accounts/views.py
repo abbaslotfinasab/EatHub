@@ -44,58 +44,9 @@ from accounts.composition import (
 )
 from accounts.tenant_context import (
     BusinessAccessDenied,
-    get_legacy_membership,
     list_active_memberships,
     resolve_tenant_context,
 )
-
-
-class TenantAPIView(APIView):
-    """Legacy tenant base retained for domain endpoints not yet migrated to DTOs.
-
-    Existing single-business clients remain compatible. Multi-business users must
-    send X-Business-Id; all selection is validated by the application resolver.
-    The isolated legacy adapter supplies ORM models only to these unmigrated views.
-    """
-
-    def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
-        business_id = request.headers.get("X-Business-Id")
-        if not business_id:
-            memberships = list_active_memberships(user=request.user, limit=2)
-            if not memberships:
-                raise PermissionDenied("No active business.")
-            if len(memberships) > 1:
-                raise ValidationError({
-                    "code": "BUSINESS_CONTEXT_REQUIRED",
-                    "detail": "X-Business-Id is required when the user has multiple active businesses.",
-                })
-            business_id = memberships[0].business_id
-
-        context = resolve_tenant_context(user=request.user, business_id=business_id)
-        membership = get_legacy_membership(user=request.user, business_id=context.business_id)
-        request.tenant_context = context
-        request.business = membership.business
-        request.membership = membership
-        request.role = membership.role
-        request.permissions = list(context.permissions)
-
-
-class ExplicitTenantAPIView(APIView):
-    """Legacy explicit tenant base for domain endpoints awaiting DTO migration."""
-
-    def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
-        context = resolve_tenant_context(
-            user=request.user,
-            business_id=request.headers.get("X-Business-Id"),
-        )
-        membership = get_legacy_membership(user=request.user, business_id=context.business_id)
-        request.tenant_context = context
-        request.business = membership.business
-        request.membership = membership
-        request.role = membership.role
-        request.permissions = list(context.permissions)
 
 
 class ApplicationTenantAPIView(APIView):

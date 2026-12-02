@@ -105,7 +105,7 @@ from rest_framework.test import APITestCase
 
 from accounts.enums import RoleCode
 from accounts.models import Membership, Role, User
-from accounts.views import ExplicitApplicationTenantAPIView, ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from customer.presentation import views as customer_views
 from customer.services.customer_service import CustomerService
 
@@ -172,7 +172,6 @@ class CustomerTenantContextArchitectureTests(TestCase):
         for endpoint in endpoints:
             with self.subTest(endpoint=endpoint.__name__):
                 self.assertTrue(issubclass(endpoint, ExplicitApplicationTenantAPIView))
-                self.assertFalse(issubclass(endpoint, ExplicitTenantAPIView))
 
         import inspect
 

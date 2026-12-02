@@ -5,7 +5,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import Business, Membership, Permission, Role, RolePermission, User
-from accounts.views import ExplicitApplicationTenantAPIView, ExplicitTenantAPIView
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from inventory.infrastructure.django.models import InventoryV1StockMovement
 from inventory.models import CompoundMaterialComponent, Ingredient, IngredientAllergen, Recipe, RecipeInput, RecipeOutput
@@ -310,7 +310,6 @@ class RecipeTenantContextArchitectureTests(APITestCase):
         for endpoint in endpoint_bases:
             with self.subTest(endpoint=endpoint.__name__):
                 self.assertTrue(issubclass(endpoint, ExplicitApplicationTenantAPIView))
-                self.assertFalse(issubclass(endpoint, ExplicitTenantAPIView))
 
         source = inspect.getsource(recipe_views)
         self.assertNotRegex(source, r"request\.business\b")
