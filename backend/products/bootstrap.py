@@ -9,6 +9,7 @@ from products.application.create_menu import (
     MenuProductUnavailable,
     MenuRecipeUnavailable,
 )
+from products.application.delete_menu_item import DeleteMenuItem
 from products.application.update_menu_item import UpdateMenuItem
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 
@@ -69,6 +70,15 @@ def update_menu_item(*, business_id: int, item_id: int, validated_data: dict):
         business_id=business_id,
         item_id=item_id,
         validated_data=validated_data,
+    )
+
+
+@transaction.atomic
+def delete_menu_item(*, business_id: int, item_id: int) -> bool:
+    """Compose DeleteMenuItem with its tenant-scoped Django persistence adapter."""
+    return DeleteMenuItem(DjangoMenuWriteRepository()).execute(
+        business_id=business_id,
+        item_id=item_id,
     )
 
 
