@@ -212,7 +212,7 @@ class MenuDeletePresentationArchitectureTests(SimpleTestCase):
         self.assertIn("business_id=request.business_id", source)
         self.assertNotIn("DjangoMenuWriteRepository", source)
         self.assertNotIn("MenuService", source)
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
 
     def test_bootstrap_composes_application_use_case(self):
         source = Path(__file__).parent.joinpath("bootstrap.py").read_text(
