@@ -3,8 +3,8 @@ from django.http import Http404
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
+from products.bootstrap import get_public_restaurant_menu
 from products.serializers.menu_serializer import PublicRestaurantSerializer, PublicMenuSerializer
-from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 
 
 class PublicRestaurantMenuAPIView(APIView):
@@ -12,22 +12,11 @@ class PublicRestaurantMenuAPIView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, slug):
-        repository = DjangoMenuReadRepository()
-        business = repository.get_active_business_by_slug(slug)
-        if business is None:
+        result = get_public_restaurant_menu(slug=slug)
+        if result is None:
             raise Http404
 
-        menus = repository.list_public_for_business(business.id)
-
         return Response({
-            "restaurant":
-                PublicRestaurantSerializer(
-                    business
-                ).data,
-
-            "menus":
-                PublicMenuSerializer(
-                    menus,
-                    many=True
-                ).data,
+            "restaurant": PublicRestaurantSerializer(result.restaurant).data,
+            "menus": PublicMenuSerializer(result.menus, many=True).data,
         })
