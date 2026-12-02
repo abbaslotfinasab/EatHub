@@ -2216,6 +2216,17 @@ class RequisitionAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
 
+class PurchasePermissionTenantContextArchitectureTests(TestCase):
+    def test_purchase_permission_helper_rejects_legacy_orm_context(self) -> None:
+        from purchase.presentation.api import permissions as purchase_permissions
+
+        source = inspect.getsource(purchase_permissions)
+        self.assertNotRegex(source, r"request\\.business\\b")
+        self.assertNotRegex(source, r"request\\.membership\\b")
+        self.assertIn("context.business_id != business_id", source)
+        self.assertIn("context.user_id != request.user.id", source)
+
+
 class GoodsReceiptTenantContextArchitectureTests(TestCase):
     def test_goods_receipt_endpoints_use_dto_only_tenant_context(self) -> None:
         from accounts.views import ApplicationTenantAPIView
