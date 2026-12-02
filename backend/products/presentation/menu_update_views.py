@@ -5,33 +5,48 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
-from products.infrastructure.django.menu_write_repository import (
-    DjangoMenuWriteRepository,
+from products.application.update_menu import (
+    MenuUpdateProductUnavailable,
+    MenuUpdateRecipeUnavailable,
+)
+from products.bootstrap import (
+    get_menu_with_items_for_business,
+    update_menu,
 )
 from products.serializers.menu_serializer import (
     MenuSerializer,
     UpdateMenuSerializer,
 )
-from products.services.menu_service import MenuService
 
 
 class MenuUpdateAPIView(ExplicitApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, pk):
-        repository = DjangoMenuWriteRepository()
-        menu = repository.get_menu_for_business(request.business_id, pk)
-        if menu is None:
-            raise Http404
-
-        serializer = UpdateMenuSerializer(menu, data=request.data, partial=True)
+        serializer = UpdateMenuSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         try:
-            menu = MenuService.update_menu(menu, serializer.validated_data)
-            menu = repository.get_menu_with_items_for_business(
-                request.business_id, menu.pk,
+            menu_id = update_menu(
+                business_id=request.business_id,
+                menu_id=pk,
+                validated_data=serializer.validated_data,
             )
+            if menu_id is None:
+                raise Http404
+
+            menu = get_menu_with_items_for_business(
+                business_id=request.business_id,
+                menu_id=menu_id,
+            )
+        except MenuUpdateProductUnavailable:
+            raise ValidationError({
+                "product_id": "Select an active product belonging to this business."
+            }) from None
+        except MenuUpdateRecipeUnavailable:
+            raise ValidationError({
+                "recipe_id": "Selected recipe is not available in this business."
+            }) from None
         except IntegrityError as error:
             raise ValidationError({
                 "recipe_id": "A recipe can only be assigned to one menu item."
