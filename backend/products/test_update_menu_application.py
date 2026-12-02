@@ -250,3 +250,22 @@ class DjangoMenuAggregateUpdateRepositoryTests(TestCase):
         self.item.refresh_from_db()
         self.assertEqual(self.menu.name, "Lunch")
         self.assertEqual(self.item.name, "Burger")
+
+
+class UpdateMenuPresentationArchitectureTests(SimpleTestCase):
+    def test_patch_view_uses_application_composition_and_keeps_frameworks_out_of_use_case(self):
+        presentation = Path(__file__).parent.joinpath(
+            "presentation", "menu_update_views.py"
+        ).read_text(encoding="utf-8")
+        bootstrap = Path(__file__).parent.joinpath("bootstrap.py").read_text(encoding="utf-8")
+        application = Path(__file__).parent.joinpath(
+            "application", "update_menu.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("from products.bootstrap import", presentation)
+        self.assertIn("update_menu(", presentation)
+        self.assertNotIn("MenuService", presentation)
+        self.assertNotIn("products.infrastructure", presentation)
+        self.assertIn("UpdateMenu(", bootstrap)
+        for forbidden in ("django", "rest_framework", "products.infrastructure", "products.services"):
+            self.assertNotIn(forbidden, application)
