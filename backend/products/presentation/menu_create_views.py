@@ -6,8 +6,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.application.create_menu import MenuProductUnavailable, MenuRecipeUnavailable
-from products.bootstrap import create_menu
-from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
+from products.bootstrap import create_menu, get_menu_with_items_for_business
 from products.serializers.menu_serializer import CreateMenuWithItemsSerializer, MenuSerializer
 
 
@@ -23,8 +22,9 @@ class MenuCreateAPIView(ExplicitApplicationTenantAPIView):
                 business_id=request.business_id,
                 validated_data=serializer.validated_data,
             )
-            menu = DjangoMenuWriteRepository().get_menu_with_items_for_business(
-                request.business_id, menu_id,
+            menu = get_menu_with_items_for_business(
+                business_id=request.business_id,
+                menu_id=menu_id,
             )
         except MenuProductUnavailable:
             raise ValidationError({
