@@ -4,6 +4,7 @@ from catalog.application.exceptions import ProductsUnavailable
 from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
 from products.application.create_menu_item import CreateMenuItem
+from products.application.delete_menu import DeleteMenu
 from products.application.create_menu import (
     CreateMenu,
     MenuProductUnavailable,
@@ -41,6 +42,15 @@ def create_menu(*, business_id: int, validated_data: dict) -> int:
         resolve_products=_resolve_menu_products,
         validate_recipe=_validate_menu_recipe,
     ).execute(business_id=business_id, validated_data=validated_data)
+
+
+@transaction.atomic
+def delete_menu(*, business_id: int, menu_id: int) -> bool:
+    """Compose DeleteMenu with its tenant-scoped Django persistence adapter."""
+    return DeleteMenu(DjangoMenuWriteRepository()).execute(
+        business_id=business_id,
+        menu_id=menu_id,
+    )
 
 
 def get_menu_for_business(*, business_id: int, menu_id: int):

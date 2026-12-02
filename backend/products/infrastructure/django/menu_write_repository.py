@@ -131,6 +131,19 @@ class DjangoMenuWriteRepository:
         return True
 
     @transaction.atomic
+    def delete_menu(self, *, business_id, menu_id):
+        """Delete a menu only when it belongs to the supplied business."""
+        menu = (
+            Menu.objects.select_for_update()
+            .filter(business_id=business_id, pk=menu_id)
+            .first()
+        )
+        if menu is None:
+            return False
+        menu.delete()
+        return True
+
+    @transaction.atomic
     def update_menu(self, *, business_id, menu_id, menu_data, items_data):
         """Atomically update a tenant-owned menu and optionally synchronize its items."""
         menu = (
