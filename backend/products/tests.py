@@ -2933,6 +2933,38 @@ class MenuItemRecipeApiTests(APITestCase):
         self.assertEqual(other_item.name, "Other Burger")
 
 
+    def test_update_menu_item_returns_404_for_missing_item(self):
+        response = self.client.patch(
+            "/api/products/menu-items/99999999/update/",
+            {"name": "Missing item"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_update_menu_item_duplicate_recipe_assignment_returns_validation_error(self):
+        occupied_item = MenuItem.objects.create(
+            business=self.business,
+            menu=self.menu,
+            name="Recipe already assigned",
+            price=Decimal("18.00"),
+            recipe=self.recipe,
+        )
+
+        response = self.client.patch(
+            f"/api/products/menu-items/{self.item.id}/update/",
+            {"recipe_id": self.recipe.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("recipe_id", response.data)
+        self.item.refresh_from_db()
+        occupied_item.refresh_from_db()
+        self.assertIsNone(self.item.recipe_id)
+        self.assertEqual(occupied_item.recipe_id, self.recipe.id)
+
+
 class CustomerTenantContextApiTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(
