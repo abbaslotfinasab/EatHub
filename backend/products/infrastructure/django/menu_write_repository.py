@@ -129,3 +129,67 @@ class DjangoMenuWriteRepository:
             return False
         item.delete()
         return True
+
+    @transaction.atomic
+    def update_menu(self, *, business_id, menu_id, menu_data, items_data):
+        """Atomically update a tenant-owned menu and optionally synchronize its items."""
+        menu = (
+            Menu.objects.select_for_update()
+            .filter(business_id=business_id, pk=menu_id)
+            .first()
+        )
+        if menu is None:
+            return None
+
+        existing_items = None
+        if items_data is not None:
+            existing_items = {
+                item.pk: item
+                for item in MenuItem.objects.select_for_update().filter(
+                    business_id=business_id,
+                    menu_id=menu_id,
+                )
+            }
+            requested_ids = {
+                item_data["id"]
+                for item_data in items_data
+                if "id" in item_data
+            }
+            if not requested_ids.issubset(existing_items):
+                return None
+
+        for field in ("name", "category", "description", "sort_order", "is_active"):
+            if field in menu_data:
+                setattr(menu, field, menu_data[field])
+        menu.save()
+
+        if items_data is None:
+            return menu.pk
+
+        incoming_ids = set()
+        for item_data in items_data:
+            item_id = item_data.get("id")
+            if item_id is not None:
+                item = existing_items[item_id]
+            else:
+                item = MenuItem(
+                    business_id=business_id,
+                    menu_id=menu_id,
+                )
+
+            for field in ("name", "description", "price", "image_url", "is_available"):
+                if field in item_data:
+                    setattr(item, field, item_data[field])
+            if "recipe_id" in item_data:
+                item.recipe_id = item_data["recipe_id"]
+            if "product_id" in item_data:
+                item.product_id = item_data["product_id"]
+
+            item.save()
+            incoming_ids.add(item.pk)
+
+        MenuItem.objects.filter(
+            business_id=business_id,
+            menu_id=menu_id,
+        ).exclude(pk__in=incoming_ids).delete()
+        return menu.pk
