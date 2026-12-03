@@ -28,7 +28,9 @@ from products.application.get_public_restaurant_menu import GetPublicRestaurantM
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
-from products.infrastructure.django.order_status_update_repository import DjangoOrderStatusUpdateRepository
+from products.infrastructure.django.order_status_update_repository import (
+    DjangoOrderStatusUpdateRepository,
+)
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
 
 
@@ -202,7 +204,6 @@ def update_menu(*, business_id: int, menu_id: int, validated_data: dict) -> int 
         menu_id=menu_id,
         validated_data=validated_data,
     )
-
 
 
 def update_order_status(
