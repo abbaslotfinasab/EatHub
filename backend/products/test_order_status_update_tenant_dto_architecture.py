@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.test import SimpleTestCase
+from django.test import TestCase
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.application.order_status_update_result import OrderStatusUpdateResult
@@ -26,7 +26,7 @@ class FakeOrderStatusUpdateRepository:
         return self.result
 
 
-class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
+class OrderStatusUpdateTenantDtoArchitectureTests(TestCase):
     def test_status_update_view_uses_application_tenant_base(self):
         self.assertTrue(
             issubclass(OrderStatusUpdateAPIView, ExplicitApplicationTenantAPIView)
