@@ -71,7 +71,7 @@ class OrderStatusUpdateAPIView(ExplicitApplicationTenantAPIView):
         )
 
         return Response({
-            "id": order.id,
+            "id": order.order_id,
             "status": order.status,
             "payment_status": order.payment_status,
             "payment_method": order.payment_method,
