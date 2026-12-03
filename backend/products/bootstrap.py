@@ -12,6 +12,7 @@ from products.application.create_menu import (
 )
 from products.application.delete_menu_item import DeleteMenuItem
 from products.application.delete_order import DeleteOrder
+from products.application.order_deletion import OrderDeletionBlocked
 from products.application.update_menu_item import UpdateMenuItem
 from products.application.update_menu import (
     UpdateMenu,
@@ -69,7 +70,9 @@ def create_menu(*, business_id: int, validated_data: dict) -> int:
 
 
 @transaction.atomic
-def delete_order(*, business_id: int, order_id: int, actor_id: int | None = None) -> bool:
+def delete_order(
+    *, business_id: int, order_id: int, actor_id: int | None = None
+) -> bool | OrderDeletionBlocked:
     """Compose safe order deletion with its tenant-scoped Django adapter."""
     return DeleteOrder(DjangoOrderDeleteRepository()).execute(
         business_id=business_id,
