@@ -16,6 +16,7 @@ from products.application.delete_menu_item import DeleteMenuItem
 from products.application.delete_order import DeleteOrder
 from products.application.order_deletion import OrderDeletionBlocked
 from products.application.update_menu_item import UpdateMenuItem
+from products.application.update_order_status import UpdateOrderStatus
 from products.application.update_menu import (
     UpdateMenu,
     MenuUpdateProductUnavailable,
@@ -27,6 +28,7 @@ from products.application.get_public_restaurant_menu import GetPublicRestaurantM
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
+from products.infrastructure.django.order_status_update_repository import DjangoOrderStatusUpdateRepository
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
 
 
@@ -199,4 +201,25 @@ def update_menu(*, business_id: int, menu_id: int, validated_data: dict) -> int 
         business_id=business_id,
         menu_id=menu_id,
         validated_data=validated_data,
+    )
+
+
+
+def update_order_status(
+    *,
+    business_id: int,
+    order_id: int,
+    actor_id: int | None,
+    status: str | None = None,
+    payment_status: str | None = None,
+    payment_method: str | None = None,
+):
+    """Compose the order status use case with its Django persistence adapter."""
+    return UpdateOrderStatus(DjangoOrderStatusUpdateRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
+        actor_id=actor_id,
+        status=status,
+        payment_status=payment_status,
+        payment_method=payment_method,
     )
