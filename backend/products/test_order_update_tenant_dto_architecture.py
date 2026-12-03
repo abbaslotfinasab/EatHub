@@ -8,6 +8,7 @@ from django.test import SimpleTestCase
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.application.update_order import UpdateOrder
 from products.application.update_order_data import UpdateOrderData, UpdateOrderItemData
+from products.bootstrap import _build_update_order_data
 from products.presentation.order_update_views import OrderUpdateAPIView
 from products.urls import urlpatterns
 
@@ -79,7 +80,7 @@ class OrderUpdateTenantDtoArchitectureTests(SimpleTestCase):
 
     def test_input_dto_converts_customer_and_items_to_scalar_values(self):
         customer = SimpleNamespace(pk=11)
-        data = UpdateOrderData.from_validated_data({
+        data = _build_update_order_data({
             "customer": customer,
             "notes": "updated",
             "items": [
