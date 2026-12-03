@@ -34,6 +34,8 @@ from products.infrastructure.django.order_status_update_repository import (
     DjangoOrderStatusUpdateRepository,
 )
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
+from products.infrastructure.django.order_update_repository import DjangoOrderUpdateRepository
+from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
 
 
 def create_order(*, business_id: int, validated_data: dict, actor_id: int | None = None) -> int:
