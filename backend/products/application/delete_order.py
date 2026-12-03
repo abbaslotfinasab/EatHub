@@ -17,7 +17,7 @@ class DeleteOrder:
 
     def execute(
         self, *, business_id: int, order_id: int, actor_id: int | None = None
-    ) -> bool:
+    ) -> bool | OrderDeletionBlocked:
         snapshot = self._repository.get_deletion_snapshot(
             business_id=business_id,
             order_id=order_id,
@@ -29,13 +29,13 @@ class DeleteOrder:
             snapshot.status not in self._DELETABLE_STATUSES
             or snapshot.has_inventory_history
         ):
-            raise OrderDeletionBlocked(INVENTORY_HISTORY_MESSAGE)
+            return OrderDeletionBlocked(INVENTORY_HISTORY_MESSAGE)
 
         if (
             snapshot.payment_status not in self._DELETABLE_PAYMENT_STATUSES
             or snapshot.has_wallet_transactions
         ):
-            raise OrderDeletionBlocked(FINANCIAL_HISTORY_MESSAGE)
+            return OrderDeletionBlocked(FINANCIAL_HISTORY_MESSAGE)
 
         self._repository.record_delete_activity(
             business_id=business_id,
