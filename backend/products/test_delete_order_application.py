@@ -79,8 +79,8 @@ class DeleteOrderUseCaseTests(SimpleTestCase):
             OrderDeletionSnapshot("cancelled", "unpaid", True, False)
         )
 
-        with self.assertRaisesMessage(OrderDeletionBlocked, INVENTORY_HISTORY_MESSAGE):
-            DeleteOrder(repository).execute(business_id=17, order_id=23)
+        result = DeleteOrder(repository).execute(business_id=17, order_id=23)
+        self.assertEqual(result, OrderDeletionBlocked(INVENTORY_HISTORY_MESSAGE))
 
         self.assertEqual([call[0] for call in repository.calls], ["get"])
 
@@ -104,10 +104,8 @@ class DeleteOrderUseCaseTests(SimpleTestCase):
                         "pending", payment_status, False, has_transactions
                     )
                 )
-                with self.assertRaisesMessage(
-                    OrderDeletionBlocked, FINANCIAL_HISTORY_MESSAGE
-                ):
-                    DeleteOrder(repository).execute(business_id=17, order_id=23)
+                result = DeleteOrder(repository).execute(business_id=17, order_id=23)
+                self.assertEqual(result, OrderDeletionBlocked(FINANCIAL_HISTORY_MESSAGE))
                 self.assertEqual([call[0] for call in repository.calls], ["get"])
 
 
@@ -167,11 +165,11 @@ class DjangoOrderDeleteRepositoryTests(DjangoTestCase):
     def test_paid_order_is_preserved(self):
         order = self.create_order(payment_status=Order.PaymentStatus.PAID)
 
-        with self.assertRaises(OrderDeletionBlocked):
-            DeleteOrder(self.repository).execute(
-                business_id=self.business.pk,
-                order_id=order.pk,
-            )
+        result = DeleteOrder(self.repository).execute(
+            business_id=self.business.pk,
+            order_id=order.pk,
+        )
+        self.assertEqual(result, OrderDeletionBlocked(FINANCIAL_HISTORY_MESSAGE))
 
         self.assertTrue(Order.objects.filter(pk=order.pk).exists())
         self.assertFalse(ActivityLog.objects.filter(entity_type="order", entity_id=order.pk).exists())
@@ -222,7 +220,7 @@ class OrderDeletePresentationTests(SimpleTestCase):
 
     @patch(
         "products.presentation.order_delete_views.delete_order",
-        side_effect=OrderDeletionBlocked(INVENTORY_HISTORY_MESSAGE),
+        return_value=OrderDeletionBlocked(INVENTORY_HISTORY_MESSAGE),
     )
     def test_deletion_guard_remains_http_400_with_existing_message(self, delete_order):
         response = self.view(self.request(), pk=23)
