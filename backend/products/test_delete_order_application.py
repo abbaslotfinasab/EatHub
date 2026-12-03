@@ -1,6 +1,4 @@
-from unittest import TestCase
-
-from django.test import TestCase as DjangoTestCase
+from django.test import SimpleTestCase, TestCase as DjangoTestCase
 
 from accounts.models import Business, User
 from core.models import ActivityLog
@@ -34,7 +32,7 @@ class FakeOrderDeleteRepository:
         return True
 
 
-class DeleteOrderUseCaseTests(TestCase):
+class DeleteOrderUseCaseTests(SimpleTestCase):
     def setUp(self):
         self.snapshot = OrderDeletionSnapshot(
             status="pending",
