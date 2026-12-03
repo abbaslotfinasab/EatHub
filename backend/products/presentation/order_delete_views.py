@@ -6,8 +6,8 @@ from rest_framework import status
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
-from products.services.order_service import OrderService
+from products.application.order_deletion import OrderDeletionBlocked
+from products.bootstrap import delete_order
 
 
 class OrderDeleteAPIView(ExplicitApplicationTenantAPIView):
@@ -19,12 +19,17 @@ class OrderDeleteAPIView(ExplicitApplicationTenantAPIView):
         if PermissionCode.ORDERS_DELETE not in request.permissions:
             raise PermissionDenied("You do not have permission to delete orders.")
 
-        order = DjangoOrderReadRepository().get_for_business(
-            request.business_id,
-            pk,
+        result = delete_order(
+            business_id=request.business_id,
+            order_id=pk,
+            actor_id=request.user.pk,
         )
-        if order is None:
-            raise Http404
+        if isinstance(result, OrderDeletionBlocked):
+            return Response(
+                {"detail": result.message},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        OrderService.delete_order(order, user=request.user)
+        if not result:
+            raise Http404
         return Response(status=status.HTTP_204_NO_CONTENT)

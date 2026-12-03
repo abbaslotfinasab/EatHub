@@ -19,7 +19,8 @@ class OrderDeleteTenantDtoArchitectureTests(SimpleTestCase):
         ).read_text(encoding="utf-8")
         self.assertNotRegex(source, r"request\.(business|membership|role)\b")
         self.assertIn("request.business_id", source)
-        self.assertIn("DjangoOrderReadRepository().get_for_business", source)
+        self.assertNotIn("DjangoOrderReadRepository", source)
+        self.assertNotIn("OrderService", source)
 
     def test_existing_delete_route_resolves_to_dto_view(self):
         route_views = {
