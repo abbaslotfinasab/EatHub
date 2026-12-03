@@ -30,7 +30,6 @@ from products.infrastructure.django.order_delete_repository import DjangoOrderDe
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
 
 
-@transaction.atomic
 def create_order(*, business_id: int, validated_data: dict, actor_id: int | None = None) -> int:
     """Compose CreateOrder with a tenant-scoped Django persistence adapter."""
     customer = validated_data.get("customer")
