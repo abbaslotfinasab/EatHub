@@ -34,7 +34,7 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath(
             "presentation", "order_status_update_views.py"
         ).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
         self.assertIn("request.role_code", source)
         self.assertIn("request.business_id", source)
         self.assertIn("from products.bootstrap import update_order_status", source)
@@ -60,7 +60,7 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
         ).read_text(encoding="utf-8")
         self.assertNotRegex(
             source,
-            r"(^|\\n)\\s*(from|import) (django|rest_framework|accounts\\.models|products\\.models|products\\.services|products\\.infrastructure)",
+            r"(^|\n)\s*(from|import) (django|rest_framework|accounts\.models|products\.models|products\.services|products\.infrastructure)",
         )
 
     def test_use_case_delegates_scalar_contract_to_repository(self):
