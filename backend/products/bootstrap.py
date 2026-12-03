@@ -18,7 +18,7 @@ from products.application.order_deletion import OrderDeletionBlocked
 from products.application.update_menu_item import UpdateMenuItem
 from products.application.update_order_status import UpdateOrderStatus
 from products.application.update_order import UpdateOrder
-from products.application.update_order_data import UpdateOrderData
+from products.application.update_order_data import UpdateOrderData, UpdateOrderItemData
 from products.application.update_menu import (
     UpdateMenu,
     MenuUpdateProductUnavailable,
@@ -230,9 +230,28 @@ def update_order_status(
     )
 
 
+def _build_update_order_data(validated_data: dict) -> UpdateOrderData:
+    """Translate serializer values into an immutable ORM-free application DTO."""
+    changes = []
+    for field, value in validated_data.items():
+        if field == "customer":
+            value = value.pk if value is not None else None
+        elif field == "items":
+            value = tuple(
+                UpdateOrderItemData(
+                    menu_item_id=item["menu_item_id"],
+                    quantity=item["quantity"],
+                    notes=item.get("notes"),
+                )
+                for item in value
+            )
+        changes.append((field, value))
+    return UpdateOrderData(changes=tuple(changes))
+
+
 def update_order(*, business_id: int, order_id: int, actor_id: int | None, validated_data: dict) -> int:
     """Compose UpdateOrder with an ORM adapter and immutable scalar input DTO."""
-    data = UpdateOrderData.from_validated_data(validated_data)
+    data = _build_update_order_data(validated_data)
     return UpdateOrder(DjangoOrderUpdateRepository()).execute(
         business_id=business_id,
         order_id=order_id,
