@@ -4,7 +4,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.application.update_order_status import UpdateOrderStatus
+from products.bootstrap import update_order_status
 from products.models import Order
 from products.serializers.order_serializer import OrderStatusUpdateSerializer
 
@@ -63,10 +63,10 @@ class OrderStatusUpdateAPIView(ExplicitApplicationTenantAPIView):
                 request, "You do not have permission to manage order payments."
             )
 
-        order = UpdateOrderStatus().execute(
+        order = update_order_status(
             business_id=request.business_id,
             order_id=order_id,
-            user=request.user,
+            actor_id=request.user.pk,
             **changes,
         )
 
