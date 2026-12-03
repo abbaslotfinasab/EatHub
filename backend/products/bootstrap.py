@@ -11,6 +11,7 @@ from products.application.create_menu import (
     MenuRecipeUnavailable,
 )
 from products.application.delete_menu_item import DeleteMenuItem
+from products.application.delete_order import DeleteOrder
 from products.application.update_menu_item import UpdateMenuItem
 from products.application.update_menu import (
     UpdateMenu,
@@ -22,6 +23,7 @@ from products.application.get_menu import GetMenu
 from products.application.get_public_restaurant_menu import GetPublicRestaurantMenu
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
+from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
 
 
 def _resolve_menu_products(business_id: int, product_ids: set[int]) -> None:
@@ -64,6 +66,16 @@ def create_menu(*, business_id: int, validated_data: dict) -> int:
         resolve_products=_resolve_menu_products,
         validate_recipe=_validate_menu_recipe,
     ).execute(business_id=business_id, validated_data=validated_data)
+
+
+@transaction.atomic
+def delete_order(*, business_id: int, order_id: int, actor_id: int | None = None) -> bool:
+    """Compose safe order deletion with its tenant-scoped Django adapter."""
+    return DeleteOrder(DjangoOrderDeleteRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
+        actor_id=actor_id,
+    )
 
 
 @transaction.atomic
