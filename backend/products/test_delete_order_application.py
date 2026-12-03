@@ -1,6 +1,11 @@
 from django.test import SimpleTestCase, TestCase as DjangoTestCase
+from rest_framework import status
+from rest_framework.test import APIRequestFactory, force_authenticate
+from unittest.mock import patch
+from types import SimpleNamespace
 
 from accounts.models import Business, User
+from core.enums import PermissionCode
 from core.models import ActivityLog
 from products.application.delete_order import DeleteOrder
 from products.application.order_deletion import (
@@ -13,6 +18,7 @@ from products.infrastructure.django.order_delete_repository import (
     DjangoOrderDeleteRepository,
 )
 from products.models import Order
+from products.presentation.order_delete_views import OrderDeleteAPIView
 
 
 class FakeOrderDeleteRepository:
@@ -169,3 +175,47 @@ class DjangoOrderDeleteRepositoryTests(DjangoTestCase):
 
         self.assertTrue(Order.objects.filter(pk=order.pk).exists())
         self.assertFalse(ActivityLog.objects.filter(entity_type="order", entity_id=order.pk).exists())
+
+
+
+class OrderDeletePresentationTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.view = OrderDeleteAPIView.as_view()
+
+    def request(self):
+        request = self.factory.delete("/api/products/orders/23/delete/")
+        request.business_id = 17
+        request.permissions = {PermissionCode.ORDERS_DELETE}
+        force_authenticate(
+            request,
+            user=SimpleNamespace(pk=31, is_authenticated=True),
+        )
+        return request
+
+    @patch("products.presentation.order_delete_views.delete_order", return_value=True)
+    def test_success_preserves_http_204_and_scalar_context(self, delete_order):
+        response = self.view(self.request(), pk=23)
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        delete_order.assert_called_once_with(
+            business_id=17,
+            order_id=23,
+            actor_id=31,
+        )
+
+    @patch("products.presentation.order_delete_views.delete_order", return_value=False)
+    def test_missing_or_foreign_tenant_order_remains_404(self, delete_order):
+        response = self.view(self.request(), pk=23)
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    @patch(
+        "products.presentation.order_delete_views.delete_order",
+        side_effect=OrderDeletionBlocked(INVENTORY_HISTORY_MESSAGE),
+    )
+    def test_deletion_guard_remains_http_400_with_existing_message(self, delete_order):
+        response = self.view(self.request(), pk=23)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(INVENTORY_HISTORY_MESSAGE, str(response.data))
