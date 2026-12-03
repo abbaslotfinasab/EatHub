@@ -28,7 +28,6 @@ class DjangoOrderUpdateRepository:
                         "notes": item.notes,
                     }
                     for item in value
-                    if isinstance(item, UpdateOrderItemData)
                 ]
             else:
                 validated_data[field] = value
