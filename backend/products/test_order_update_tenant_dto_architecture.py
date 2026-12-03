@@ -8,6 +8,7 @@ from django.test import SimpleTestCase
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.application.update_order import UpdateOrder
 from products.application.update_order_data import UpdateOrderData, UpdateOrderItemData
+from products.infrastructure.django.order_update_repository import DjangoOrderUpdateRepository
 from products.bootstrap import _build_update_order_data
 from products.presentation.order_update_views import OrderUpdateAPIView
 from products.urls import urlpatterns
@@ -99,8 +100,28 @@ class OrderUpdateTenantDtoArchitectureTests(SimpleTestCase):
         self.assertFalse(any(hasattr(value, "_meta") for _, value in data.changes))
 
     def test_input_dto_preserves_explicit_null_customer_and_empty_items(self):
-        data = UpdateOrderData.from_validated_data({
+        data = _build_update_order_data({
             "customer": None,
             "items": [],
         })
         self.assertEqual(data.changes, (("customer", None), ("items", ())))
+
+    @patch("products.infrastructure.django.order_update_repository.Customer.objects.get")
+    def test_django_adapter_rehydrates_customer_and_item_payload(self, get_customer):
+        customer = SimpleNamespace(pk=11, business_id=42)
+        get_customer.return_value = customer
+        data = UpdateOrderData(changes=(
+            ("customer", 11),
+            ("items", (UpdateOrderItemData(5, 2, "no onion"),)),
+            ("notes", "updated"),
+        ))
+
+        validated_data = DjangoOrderUpdateRepository._to_validated_data(data)
+
+        get_customer.assert_called_once_with(pk=11)
+        self.assertIs(validated_data["customer"], customer)
+        self.assertEqual(
+            validated_data["items"],
+            [{"menu_item_id": 5, "quantity": 2, "notes": "no onion"}],
+        )
+        self.assertEqual(validated_data["notes"], "updated")
