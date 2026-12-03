@@ -26,7 +26,7 @@ class OrderDeleteAPIView(ExplicitApplicationTenantAPIView):
                 actor_id=request.user.pk,
             )
         except OrderDeletionBlocked as error:
-            raise ValidationError(str(error)) from error
+            raise ValidationError(str(error)) from None
 
         if not deleted:
             raise Http404
