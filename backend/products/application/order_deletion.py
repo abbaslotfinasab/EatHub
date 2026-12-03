@@ -11,8 +11,11 @@ class OrderDeletionSnapshot:
     has_wallet_transactions: bool
 
 
-class OrderDeletionBlocked(Exception):
-    """Raised when financial or inventory history makes deletion unsafe."""
+@dataclass(frozen=True)
+class OrderDeletionBlocked:
+    """Safe, user-displayable reason why an order cannot be deleted."""
+
+    message: str
 
 
 INVENTORY_HISTORY_MESSAGE = (
