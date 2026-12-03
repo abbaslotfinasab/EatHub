@@ -17,6 +17,10 @@ from products.application.update_menu import (
     MenuUpdateProductUnavailable,
     MenuUpdateRecipeUnavailable,
 )
+from products.application.list_menus import ListMenus
+from products.application.get_menu import GetMenu
+from products.application.get_public_restaurant_menu import GetPublicRestaurantMenu
+from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 
 
@@ -32,6 +36,24 @@ def _validate_menu_recipe(business_id: int, recipe_id: int) -> None:
         get_recipe_for_business(business_id=business_id, recipe_id=recipe_id)
     except RecipeUnavailable as error:
         raise MenuRecipeUnavailable from error
+
+
+def list_menus(*, business_id: int):
+    """Compose the tenant-scoped menu listing use case."""
+    return ListMenus(DjangoMenuReadRepository()).execute(business_id=business_id)
+
+
+def get_menu_read_model(*, business_id: int, menu_id: int):
+    """Compose the tenant-scoped menu detail read use case."""
+    return GetMenu(DjangoMenuReadRepository()).execute(
+        business_id=business_id,
+        menu_id=menu_id,
+    )
+
+
+def get_public_restaurant_menu(*, slug: str):
+    """Compose the public active-restaurant menu read use case."""
+    return GetPublicRestaurantMenu(DjangoMenuReadRepository()).execute(slug=slug)
 
 
 @transaction.atomic
@@ -54,7 +76,7 @@ def delete_menu(*, business_id: int, menu_id: int) -> bool:
 
 
 def get_menu_for_business(*, business_id: int, menu_id: int):
-    """Resolve a menu through a tenant-scoped persistence lookup."""
+    """Resolve a menu through a tenant-scoped write repository lookup."""
     return DjangoMenuWriteRepository().get_menu_for_business(business_id, menu_id)
 
 

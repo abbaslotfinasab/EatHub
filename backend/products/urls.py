@@ -7,6 +7,7 @@ from products.presentation.menu_delete_views import MenuDeleteAPIView as DtoMenu
 from products.presentation.menu_item_create_views import MenuItemCreateAPIView as DtoMenuItemCreateAPIView
 from products.presentation.menu_item_delete_views import MenuItemDeleteAPIView as DtoMenuItemDeleteAPIView
 from products.presentation.menu_item_update_views import MenuItemUpdateAPIView as DtoMenuItemUpdateAPIView
+from products.presentation.public_menu_read_views import PublicRestaurantMenuAPIView
 from products.presentation.menu_read_views import (
     MenuDetailAPIView as DtoMenuDetailAPIView,
     MenuListAPIView as DtoMenuListAPIView,
