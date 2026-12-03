@@ -182,6 +182,16 @@ class OrderDeletePresentationTests(SimpleTestCase):
     def setUp(self):
         self.factory = APIRequestFactory()
         self.view = OrderDeleteAPIView.as_view()
+        tenant_patcher = patch(
+            "accounts.views.resolve_tenant_context",
+            return_value=SimpleNamespace(
+                business_id=17,
+                role_code="OWNER",
+                permissions={PermissionCode.ORDERS_DELETE},
+            ),
+        )
+        tenant_patcher.start()
+        self.addCleanup(tenant_patcher.stop)
 
     def request(self):
         request = self.factory.delete("/api/products/orders/23/delete/")
