@@ -17,6 +17,8 @@ from products.application.delete_order import DeleteOrder
 from products.application.order_deletion import OrderDeletionBlocked
 from products.application.update_menu_item import UpdateMenuItem
 from products.application.update_order_status import UpdateOrderStatus
+from products.application.update_order import UpdateOrder
+from products.application.update_order_data import UpdateOrderData, UpdateOrderItemData
 from products.application.update_menu import (
     UpdateMenu,
     MenuUpdateProductUnavailable,
@@ -32,6 +34,8 @@ from products.infrastructure.django.order_status_update_repository import (
     DjangoOrderStatusUpdateRepository,
 )
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
+from products.infrastructure.django.order_update_repository import DjangoOrderUpdateRepository
+from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
 
 
 def create_order(*, business_id: int, validated_data: dict, actor_id: int | None = None) -> int:
@@ -223,4 +227,42 @@ def update_order_status(
         status=status,
         payment_status=payment_status,
         payment_method=payment_method,
+    )
+
+
+def _build_update_order_data(validated_data: dict) -> UpdateOrderData:
+    """Translate serializer values into an immutable ORM-free application DTO."""
+    changes = []
+    for field, value in validated_data.items():
+        if field == "customer":
+            value = value.pk if value is not None else None
+        elif field == "items":
+            value = tuple(
+                UpdateOrderItemData(
+                    menu_item_id=item["menu_item_id"],
+                    quantity=item["quantity"],
+                    notes=item.get("notes"),
+                )
+                for item in value
+            )
+        changes.append((field, value))
+    return UpdateOrderData(changes=tuple(changes))
+
+
+def update_order(*, business_id: int, order_id: int, actor_id: int | None, validated_data: dict) -> int:
+    """Compose UpdateOrder with an ORM adapter and immutable scalar input DTO."""
+    data = _build_update_order_data(validated_data)
+    return UpdateOrder(DjangoOrderUpdateRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
+        actor_id=actor_id,
+        data=data,
+    )
+
+
+def get_order_for_business(*, business_id: int, order_id: int):
+    """Reload the updated API read model through the tenant-scoped read adapter."""
+    return DjangoOrderReadRepository().get_for_business(
+        business_id=business_id,
+        order_id=order_id,
     )

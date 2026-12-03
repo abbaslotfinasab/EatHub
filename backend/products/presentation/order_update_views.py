@@ -4,7 +4,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.application.update_order import UpdateOrder
+from products.bootstrap import get_order_for_business, update_order
 from products.serializers.order_serializer import (
     OrderSerializer,
     UpdateOrderInputSerializer,
@@ -38,11 +38,15 @@ class OrderUpdateAPIView(ExplicitApplicationTenantAPIView):
                 request, "You do not have permission to change order financials."
             )
 
-        order = UpdateOrder().execute(
+        updated_order_id = update_order(
             business_id=request.business_id,
             order_id=pk,
+            actor_id=request.user.pk,
             validated_data=serializer.validated_data,
-            user=request.user,
+        )
+        order = get_order_for_business(
+            business_id=request.business_id,
+            order_id=updated_order_id,
         )
 
         return Response(OrderSerializer(order).data)
