@@ -3,6 +3,8 @@ from django.db import transaction
 from catalog.application.exceptions import ProductsUnavailable
 from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
+from products.application.create_order import CreateOrder
+from products.application.create_order_data import CreateOrderData, CreateOrderItemData
 from products.application.create_menu_item import CreateMenuItem
 from products.application.delete_menu import DeleteMenu
 from products.application.create_menu import (
@@ -25,6 +27,32 @@ from products.application.get_public_restaurant_menu import GetPublicRestaurantM
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
+from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
+
+
+def create_order(*, business_id: int, validated_data: dict, actor_id: int | None = None) -> int:
+    """Compose CreateOrder with a tenant-scoped Django persistence adapter."""
+    customer = validated_data.get("customer")
+    data = CreateOrderData(
+        idempotency_key=str(validated_data["idempotency_key"]) if validated_data.get("idempotency_key") else None,
+        customer_id=customer.pk if customer is not None else None,
+        table=validated_data.get("table"),
+        order_type=validated_data["order_type"],
+        notes=validated_data.get("notes"),
+        items=tuple(
+            CreateOrderItemData(
+                menu_item_id=item["menu_item_id"],
+                quantity=item["quantity"],
+                notes=item.get("notes"),
+            )
+            for item in validated_data["items"]
+        ),
+        discount=validated_data.get("discount") or 0,
+        tax=validated_data.get("tax") or 0,
+    )
+    return CreateOrder(DjangoCreateOrderRepository()).execute(
+        business_id=business_id, actor_id=actor_id, data=data,
+    )
 
 
 def _resolve_menu_products(business_id: int, product_ids: set[int]) -> None:

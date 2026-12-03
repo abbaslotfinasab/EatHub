@@ -1,22 +1,18 @@
-from accounts.models import Business
-from products.services.order_service import OrderService
+from products.application.create_order_data import CreateOrderData
+from products.application.ports.create_order_repository import CreateOrderRepository
 
 
 class CreateOrder:
-    """Application boundary for creating an order in an authorized business."""
+    """Create an order using scalar tenant identity and a persistence port."""
+
+    def __init__(self, repository: CreateOrderRepository):
+        self._repository = repository
 
     def execute(
-        self,
-        *,
-        business_id,
-        validated_data,
-        user=None,
-        idempotency_key=None,
-    ):
-        business = Business.objects.get(pk=business_id)
-        return OrderService.create_order(
-            business=business,
-            validated_data=validated_data,
-            user=user,
-            idempotency_key=idempotency_key,
+        self, *, business_id: int, actor_id: int | None, data: CreateOrderData
+    ) -> int:
+        return self._repository.create_order(
+            business_id=business_id,
+            actor_id=actor_id,
+            data=data,
         )
