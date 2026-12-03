@@ -19,22 +19,17 @@ class OrderDeleteAPIView(ExplicitApplicationTenantAPIView):
         if PermissionCode.ORDERS_DELETE not in request.permissions:
             raise PermissionDenied("You do not have permission to delete orders.")
 
-        deletion_error = None
-        try:
-            deleted = delete_order(
-                business_id=request.business_id,
-                order_id=pk,
-                actor_id=request.user.pk,
-            )
-        except OrderDeletionBlocked as error:
-            deletion_error = str(error)
-
-        if deletion_error is not None:
+        result = delete_order(
+            business_id=request.business_id,
+            order_id=pk,
+            actor_id=request.user.pk,
+        )
+        if isinstance(result, OrderDeletionBlocked):
             return Response(
-                {"detail": deletion_error},
+                {"detail": result.message},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not deleted:
+        if not result:
             raise Http404
         return Response(status=status.HTTP_204_NO_CONTENT)
