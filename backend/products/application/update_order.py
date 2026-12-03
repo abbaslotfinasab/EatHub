@@ -1,15 +1,24 @@
-from accounts.models import Business
-from products.services.order_service import OrderService
+from products.application.ports.order_update_repository import OrderUpdateRepository
+from products.application.update_order_data import UpdateOrderData
 
 
 class UpdateOrder:
-    """Application boundary for tenant-scoped order mutations."""
+    """Update an order through a persistence port using scalar tenant identity."""
 
-    def execute(self, *, business_id, order_id, validated_data, user=None):
-        business = Business.objects.get(pk=business_id)
-        return OrderService.update_order(
-            business=business,
+    def __init__(self, repository: OrderUpdateRepository):
+        self._repository = repository
+
+    def execute(
+        self,
+        *,
+        business_id: int,
+        order_id: int,
+        actor_id: int | None,
+        data: UpdateOrderData,
+    ) -> int:
+        return self._repository.update_order(
+            business_id=business_id,
             order_id=order_id,
-            validated_data=validated_data,
-            user=user,
+            actor_id=actor_id,
+            data=data,
         )
