@@ -1,10 +1,12 @@
 from inspect import signature
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
 from accounts.views import ExplicitApplicationTenantAPIView
+from products.application.order_status_update_result import OrderStatusUpdateResult
 from products.application.update_order_status import UpdateOrderStatus
 from products.infrastructure.django.order_status_update_repository import (
     DjangoOrderStatusUpdateRepository,
@@ -64,7 +66,12 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
         )
 
     def test_use_case_delegates_scalar_contract_to_repository(self):
-        result = object()
+        result = OrderStatusUpdateResult(
+            order_id=7,
+            status="confirmed",
+            payment_status="pending",
+            payment_method="cash",
+        )
         repository = FakeOrderStatusUpdateRepository(result=result)
 
         actual = UpdateOrderStatus(repository).execute(
@@ -76,7 +83,7 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
             payment_method="cash",
         )
 
-        self.assertIs(actual, result)
+        self.assertEqual(actual, result)
         self.assertEqual(
             repository.calls,
             [{
@@ -92,7 +99,7 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
     @patch.object(OrderService, "update_status")
     @patch("products.infrastructure.django.order_status_update_repository.Business.objects.get")
     @patch("products.infrastructure.django.order_status_update_repository.get_user_model")
-    def test_django_adapter_resolves_models_and_delegates_legacy_domain_service(
+    def test_django_adapter_resolves_models_and_returns_scalar_result(
         self, get_user_model, get_business, update_status
     ):
         business = object()
@@ -100,7 +107,12 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
         user_manager = get_user_model.return_value
         user_manager.objects.get.return_value = actor
         get_business.return_value = business
-        update_status.return_value = object()
+        update_status.return_value = SimpleNamespace(
+            pk=7,
+            status="confirmed",
+            payment_status="pending",
+            payment_method="cash",
+        )
 
         result = DjangoOrderStatusUpdateRepository().update_status(
             business_id=42,
@@ -119,4 +131,12 @@ class OrderStatusUpdateTenantDtoArchitectureTests(SimpleTestCase):
             payment_method=None,
             user=actor,
         )
-        self.assertIs(result, update_status.return_value)
+        self.assertEqual(
+            result,
+            OrderStatusUpdateResult(
+                order_id=7,
+                status="confirmed",
+                payment_status="pending",
+                payment_method="cash",
+            ),
+        )
