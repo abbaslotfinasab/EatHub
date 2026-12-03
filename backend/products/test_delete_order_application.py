@@ -89,8 +89,8 @@ class DeleteOrderUseCaseTests(SimpleTestCase):
             OrderDeletionSnapshot("confirmed", "unpaid", False, False)
         )
 
-        with self.assertRaisesMessage(OrderDeletionBlocked, INVENTORY_HISTORY_MESSAGE):
-            DeleteOrder(repository).execute(business_id=17, order_id=23)
+        result = DeleteOrder(repository).execute(business_id=17, order_id=23)
+        self.assertEqual(result, OrderDeletionBlocked(INVENTORY_HISTORY_MESSAGE))
 
     def test_settled_payment_or_wallet_history_blocks_delete(self):
         for payment_status, has_transactions in (
