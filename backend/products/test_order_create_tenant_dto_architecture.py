@@ -26,7 +26,7 @@ class OrderCreateTenantDtoArchitectureTests(SimpleTestCase):
     def test_order_create_presentation_uses_scalar_tenant_context(self):
         view_source = getsource(OrderCreateAPIView)
         self.assertIn("request.business_id", view_source)
-        self.assertNotRegex(view_source, r"request\\.(business|membership|role)\\b")
+        self.assertNotRegex(view_source, r"request\.(business|membership|role)\b")
         self.assertNotIn("OrderService", view_source)
 
     def test_application_use_case_depends_only_on_scalar_data_and_port(self):
