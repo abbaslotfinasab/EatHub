@@ -17,6 +17,8 @@ from products.application.delete_order import DeleteOrder
 from products.application.order_deletion import OrderDeletionBlocked
 from products.application.update_menu_item import UpdateMenuItem
 from products.application.update_order_status import UpdateOrderStatus
+from products.application.update_order import UpdateOrder
+from products.application.update_order_data import UpdateOrderData
 from products.application.update_menu import (
     UpdateMenu,
     MenuUpdateProductUnavailable,
@@ -223,4 +225,23 @@ def update_order_status(
         status=status,
         payment_status=payment_status,
         payment_method=payment_method,
+    )
+
+
+def update_order(*, business_id: int, order_id: int, actor_id: int | None, validated_data: dict) -> int:
+    """Compose UpdateOrder with an ORM adapter and immutable scalar input DTO."""
+    data = UpdateOrderData.from_validated_data(validated_data)
+    return UpdateOrder(DjangoOrderUpdateRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
+        actor_id=actor_id,
+        data=data,
+    )
+
+
+def get_order_for_business(*, business_id: int, order_id: int):
+    """Reload the updated API read model through the tenant-scoped read adapter."""
+    return DjangoOrderReadRepository().get_for_business(
+        business_id=business_id,
+        order_id=order_id,
     )
