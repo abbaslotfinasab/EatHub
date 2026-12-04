@@ -30,3 +30,17 @@ class OrderPaymentEventReadTenantDtoArchitectureTests(SimpleTestCase):
             route_views["order-payment-events"],
             OrderPaymentEventListAPIView,
         )
+
+    def test_payment_event_view_uses_application_query_without_orm_repository_import(self):
+        source = Path(__file__).parent.joinpath(
+            "presentation", "order_payment_event_read_views.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("get_order_payment_events", source)
+        self.assertNotIn("infrastructure.django", source)
+        self.assertNotIn("products.models", source)
+
+    def test_payment_event_application_boundary_has_no_framework_or_infrastructure_imports(self):
+        application = Path(__file__).parent / "application"
+        source = (application / "get_order_payment_events.py").read_text(encoding="utf-8")
+        port = (application / "ports" / "order_payment_event_read_repository.py").read_text(encoding="utf-8")
+        self.assertNotRegex(source + port, r"django|rest_framework|infrastructure|products\.models")
