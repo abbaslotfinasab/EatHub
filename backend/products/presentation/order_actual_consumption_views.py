@@ -7,6 +7,11 @@ from rest_framework import status
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from inventory.application.exceptions import OperationConflict, ResourceNotFound
+from products.application.order_actual_consumption import (
+    OrderActualConsumptionInput,
+    OrderActualConsumptionLineInput,
+)
+from products.bootstrap import record_order_actual_consumption
 from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
 from products.serializers.order_serializer import OrderActualConsumptionSerializer
 from products.services.order_inventory_service import OrderInventoryService
@@ -77,15 +82,21 @@ class OrderActualConsumptionAPIView(ExplicitApplicationTenantAPIView):
         serializer = OrderActualConsumptionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            event = OrderInventoryService.record_consumption(
-                business_id=request.business_id,
-                order_id=order_id,
-                actor_id=request.user.pk,
-                idempotency_key=serializer.validated_data["idempotency_key"],
-                lines=[
-                    {**line, "quantity": str(line["quantity"])}
-                    for line in serializer.validated_data["lines"]
-                ],
+            result = record_order_actual_consumption(
+                data=OrderActualConsumptionInput(
+                    business_id=request.business_id,
+                    order_id=order_id,
+                    actor_id=request.user.pk,
+                    idempotency_key=serializer.validated_data["idempotency_key"],
+                    lines=tuple(
+                        OrderActualConsumptionLineInput(
+                            requirement_id=line["requirement_id"],
+                            quantity=str(line["quantity"]),
+                            unit=line.get("unit"),
+                        )
+                        for line in serializer.validated_data["lines"]
+                    ),
+                )
             )
         except ResourceNotFound as error:
             raise Http404("Order consumption resource was not found in this business.") from error
@@ -94,22 +105,20 @@ class OrderActualConsumptionAPIView(ExplicitApplicationTenantAPIView):
                 "detail": "Order consumption conflicts with the current inventory state."
             }) from None
         return Response({
-            "id": event.pk,
-            "order_id": event.order_id,
-            "idempotency_key": str(event.idempotency_key),
-            "created_at": event.created_at,
-            "inventory_operation_id": event.inventory_operation_id,
+            "id": result.id,
+            "order_id": result.order_id,
+            "idempotency_key": str(result.idempotency_key),
+            "created_at": result.created_at,
+            "inventory_operation_id": result.inventory_operation_id,
             "lines": [
                 {
                     "requirement_id": line.requirement_id,
-                    "order_item_id": line.requirement.snapshot.order_item_id,
-                    "ingredient_id": line.requirement.ingredient_id,
-                    "actual_quantity": str(line.actual_quantity),
+                    "order_item_id": line.order_item_id,
+                    "ingredient_id": line.ingredient_id,
+                    "actual_quantity": line.actual_quantity,
                     "unit": line.unit,
-                    "movement_id": line.inventory_movement_id,
+                    "movement_id": line.movement_id,
                 }
-                for line in event.lines.select_related(
-                    "requirement__snapshot__order_item", "requirement__ingredient", "inventory_movement"
-                ).order_by("pk")
+                for line in result.lines
             ],
         }, status=status.HTTP_201_CREATED)
