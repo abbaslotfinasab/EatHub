@@ -5,6 +5,7 @@ from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
 from products.application.create_order import CreateOrder
 from products.application.create_order_refund import CreateOrderRefund
+from products.application.get_order_refund_recovery import GetOrderRefundRecovery
 from products.application.order_actual_consumption import OrderActualConsumptionInput
 from products.application.record_order_actual_consumption import RecordOrderActualConsumption
 from products.application.create_order_data import CreateOrderData, CreateOrderItemData
@@ -34,6 +35,7 @@ from products.infrastructure.django.menu_read_repository import DjangoMenuReadRe
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
 from products.infrastructure.django.order_refund_repository import DjangoOrderRefundRepository
+from products.infrastructure.django.order_refund_read_repository import DjangoOrderRefundReadRepository
 from products.infrastructure.django.order_actual_consumption_repository import DjangoOrderActualConsumptionRepository
 from products.infrastructure.django.order_status_update_repository import (
     DjangoOrderStatusUpdateRepository,
@@ -279,6 +281,14 @@ def get_order_for_business(*, business_id: int, order_id: int):
         order_id=order_id,
     )
 
+
+
+def get_order_refund_recovery(*, business_id: int, order_id: int):
+    """Compose refund recovery through its lock-aware read adapter."""
+    return GetOrderRefundRecovery(DjangoOrderRefundReadRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
+    )
 
 
 def create_order_refund(
