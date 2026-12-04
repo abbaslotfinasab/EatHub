@@ -44,15 +44,15 @@ class DjangoOrderRefundReadRepositoryTests(TestCase):
     def test_returns_tenant_scoped_order_and_materialized_refund_list(self):
         with transaction.atomic():
             with CaptureQueriesContext(connection) as queries:
-                order, refunds = self.repository.get_recovery_state_for_business(
+                recovery = self.repository.get_recovery_state_for_business(
                     self.business.pk, self.order.pk,
                 )
 
-        self.assertIsInstance(order, OrderRefundRecoveryResult)
-        self.assertEqual(order.order_id, self.order.pk)
-        self.assertEqual(order.payment_status, Order.PaymentStatus.REFUNDED)
-        self.assertEqual([refund.id for refund in order.refunds], [self.refund.pk])
-        self.assertIsInstance(order.refunds, tuple)
+        self.assertIsInstance(recovery, OrderRefundRecoveryResult)
+        self.assertEqual(recovery.order_id, self.order.pk)
+        self.assertEqual(recovery.payment_status, Order.PaymentStatus.REFUNDED)
+        self.assertEqual([refund.id for refund in recovery.refunds], [self.refund.pk])
+        self.assertIsInstance(recovery.refunds, tuple)
         if connection.vendor == "postgresql":
             self.assertTrue(
                 any("FOR UPDATE" in query["sql"].upper() for query in queries),
