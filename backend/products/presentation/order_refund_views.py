@@ -7,7 +7,6 @@ from rest_framework.response import Response
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from products.bootstrap import create_order_refund, get_order_refund_recovery
-from products.models import Order
 from products.serializers.order_serializer import OrderRefundInputSerializer
 
 
@@ -38,7 +37,7 @@ class OrderRefundAPIView(ExplicitApplicationTenantAPIView):
             "reference": refund.reference,
             "created_at": refund.created_at,
             "idempotency_key": refund.idempotency_key,
-            "status": Order.PaymentStatus.REFUNDED,
+            "status": "refunded",
         }
 
     def get(self, request, order_id):
