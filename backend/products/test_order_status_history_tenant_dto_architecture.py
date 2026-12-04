@@ -45,5 +45,5 @@ class OrderStatusHistoryTenantDtoArchitectureTests(SimpleTestCase):
         )
         self.assertNotRegex(
             source,
-            r"django|rest_framework|infrastructure|products\\.models",
+            r"django|rest_framework|infrastructure|products\.models",
         )
