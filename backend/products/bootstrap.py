@@ -4,6 +4,7 @@ from catalog.application.exceptions import ProductsUnavailable
 from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
 from products.application.create_order import CreateOrder
+from products.application.create_order_refund import CreateOrderRefund
 from products.application.create_order_data import CreateOrderData, CreateOrderItemData
 from products.application.create_menu_item import CreateMenuItem
 from products.application.delete_menu import DeleteMenu
@@ -30,6 +31,7 @@ from products.application.get_public_restaurant_menu import GetPublicRestaurantM
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
+from products.infrastructure.django.order_refund_repository import DjangoOrderRefundRepository
 from products.infrastructure.django.order_status_update_repository import (
     DjangoOrderStatusUpdateRepository,
 )
@@ -265,4 +267,21 @@ def get_order_for_business(*, business_id: int, order_id: int):
     return DjangoOrderReadRepository().get_for_business(
         business_id=business_id,
         order_id=order_id,
+    )
+
+
+
+def create_order_refund(
+    *,
+    business_id: int,
+    order_id: int,
+    actor_id: int,
+    validated_data: dict,
+):
+    """Compose the refund use case with its Django persistence adapter."""
+    return CreateOrderRefund(DjangoOrderRefundRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
+        actor_id=actor_id,
+        **validated_data,
     )

@@ -1,13 +1,13 @@
 from inspect import signature
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock
 
 from django.test import SimpleTestCase
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.application.create_order_refund import CreateOrderRefund
+from products.application.order_refund_result import OrderRefundResult
 from products.presentation.order_refund_views import OrderRefundAPIView
-from products.services.order_service import OrderService
 from products.urls import urlpatterns
 
 
@@ -21,9 +21,12 @@ class OrderRefundTenantDtoArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath(
             "presentation", "order_refund_views.py"
         ).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
+        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
         self.assertIn("request.role_code", source)
         self.assertIn("request.business_id", source)
+        self.assertIn("request.user.pk", source)
+        self.assertNotIn("OrderService", source)
+        self.assertNotIn("CreateOrderRefund", source)
 
     def test_existing_refund_route_resolves_to_dto_view(self):
         route_views = {
@@ -32,41 +35,54 @@ class OrderRefundTenantDtoArchitectureTests(SimpleTestCase):
         }
         self.assertIs(route_views["order-refund"], OrderRefundAPIView)
 
-    def test_application_use_case_accepts_scalar_business_id(self):
+    def test_application_use_case_accepts_only_scalar_actor_and_tenant_ids(self):
         parameters = signature(CreateOrderRefund.execute).parameters
         self.assertIn("business_id", parameters)
+        self.assertIn("actor_id", parameters)
         self.assertNotIn("business", parameters)
+        self.assertNotIn("user", parameters)
 
-    @patch.object(OrderService, "refund_order")
-    @patch("products.application.create_order_refund.Business.objects.get")
-    def test_use_case_resolves_business_and_preserves_service_contract(
-        self, get_business, refund_order
-    ):
-        business = object()
-        user = object()
-        get_business.return_value = business
-        refund_order.return_value = object()
+    def test_application_layer_has_no_framework_or_orm_dependencies(self):
+        source = Path(__file__).parent.joinpath(
+            "application", "create_order_refund.py"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("django", source.lower())
+        self.assertNotIn("OrderService", source)
+        self.assertNotIn("Business.objects", source)
 
-        result = CreateOrderRefund().execute(
+    def test_use_case_delegates_scalar_contract_to_port(self):
+        result = OrderRefundResult(
+            id=3,
+            order_id=7,
+            payment_method="customer_account",
+            amount=10,
+            reason="requested",
+            reference="ref",
+            created_at=None,
+            idempotency_key="key",
+        )
+        port = Mock()
+        port.create_refund.return_value = result
+
+        actual = CreateOrderRefund(port).execute(
             business_id=42,
             order_id=7,
-            user=user,
+            actor_id=9,
             idempotency_key="key",
-            reason="Customer requested refund",
-            reference="ref-1",
+            reason="requested",
+            reference="ref",
             amount=None,
             confirm_external_refund=False,
         )
 
-        get_business.assert_called_once_with(pk=42)
-        refund_order.assert_called_once_with(
-            business=business,
+        port.create_refund.assert_called_once_with(
+            business_id=42,
             order_id=7,
-            user=user,
+            actor_id=9,
             idempotency_key="key",
-            reason="Customer requested refund",
-            reference="ref-1",
+            reason="requested",
+            reference="ref",
             amount=None,
             confirm_external_refund=False,
         )
-        self.assertIs(result, refund_order.return_value)
+        self.assertIs(actual, result)

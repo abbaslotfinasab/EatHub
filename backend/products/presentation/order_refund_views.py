@@ -6,7 +6,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.application.create_order_refund import CreateOrderRefund
+from products.bootstrap import create_order_refund
 from products.infrastructure.django.order_refund_read_repository import (
     DjangoOrderRefundReadRepository,
 )
@@ -78,11 +78,11 @@ class OrderRefundAPIView(ExplicitApplicationTenantAPIView):
 
         serializer = OrderRefundInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        refund = CreateOrderRefund().execute(
+        refund = create_order_refund(
             business_id=request.business_id,
             order_id=order_id,
-            user=request.user,
-            **serializer.validated_data,
+            actor_id=request.user.pk,
+            validated_data=serializer.validated_data,
         )
         response = Response(
             self._refund_response(refund), status=200
