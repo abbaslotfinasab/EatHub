@@ -7,7 +7,7 @@ from uuid import UUID
 class OrderActualConsumptionLineInput:
     requirement_id: int
     quantity: str
-    unit: str
+    unit: str | None
 
 
 @dataclass(frozen=True)
