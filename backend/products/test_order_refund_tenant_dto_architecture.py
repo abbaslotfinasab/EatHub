@@ -6,6 +6,7 @@ from django.test import SimpleTestCase
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.application.create_order_refund import CreateOrderRefund
+from products.application.get_order_refund_recovery import GetOrderRefundRecovery
 from products.application.order_refund_result import OrderRefundResult
 from products.presentation.order_refund_views import OrderRefundAPIView
 from products.urls import urlpatterns
@@ -27,6 +28,26 @@ class OrderRefundTenantDtoArchitectureTests(SimpleTestCase):
         self.assertIn("request.user.pk", source)
         self.assertNotIn("OrderService", source)
         self.assertNotIn("CreateOrderRefund", source)
+
+    def test_refund_get_uses_application_recovery_query_not_django_repository(self):
+        source = Path(__file__).parent.joinpath(
+            "presentation", "order_refund_views.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("get_order_refund_recovery(", source)
+        self.assertNotIn("DjangoOrderRefundReadRepository", source)
+        self.assertNotIn("products.models", source)
+
+    def test_refund_recovery_application_layer_has_no_framework_or_orm_dependencies(self):
+        source = Path(__file__).parent.joinpath(
+            "application", "get_order_refund_recovery.py"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("django", source.lower())
+        self.assertNotIn("rest_framework", source)
+        self.assertNotIn("products.models", source)
+        self.assertNotIn("infrastructure", source)
+
+    def test_recovery_use_case_is_an_application_boundary(self):
+        self.assertTrue(callable(GetOrderRefundRecovery.execute))
 
     def test_existing_refund_route_resolves_to_dto_view(self):
         route_views = {
