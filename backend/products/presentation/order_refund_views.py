@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
 from products.bootstrap import create_order_refund, get_order_refund_recovery
+from products.models import Order
 from products.serializers.order_serializer import OrderRefundInputSerializer
 
 
