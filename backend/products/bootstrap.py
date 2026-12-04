@@ -5,6 +5,8 @@ from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
 from products.application.create_order import CreateOrder
 from products.application.create_order_refund import CreateOrderRefund
+from products.application.order_actual_consumption import OrderActualConsumptionInput
+from products.application.record_order_actual_consumption import RecordOrderActualConsumption
 from products.application.create_order_data import CreateOrderData, CreateOrderItemData
 from products.application.create_menu_item import CreateMenuItem
 from products.application.delete_menu import DeleteMenu
@@ -32,12 +34,20 @@ from products.infrastructure.django.menu_read_repository import DjangoMenuReadRe
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
 from products.infrastructure.django.order_refund_repository import DjangoOrderRefundRepository
+from products.infrastructure.django.order_actual_consumption_repository import DjangoOrderActualConsumptionRepository
 from products.infrastructure.django.order_status_update_repository import (
     DjangoOrderStatusUpdateRepository,
 )
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
 from products.infrastructure.django.order_update_repository import DjangoOrderUpdateRepository
 from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
+
+
+def record_order_actual_consumption(*, data: OrderActualConsumptionInput):
+    """Compose actual order consumption through its Application port."""
+    return RecordOrderActualConsumption(
+        DjangoOrderActualConsumptionRepository()
+    ).execute(data)
 
 
 def create_order(*, business_id: int, validated_data: dict, actor_id: int | None = None) -> int:
