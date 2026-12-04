@@ -91,12 +91,8 @@ class DjangoOrderPaymentEventReadRepositoryTests(TestCase):
 
         result = self.repository.list_for_order(self.business.pk, self.order.pk)
 
-        self.assertEqual(
-            [event.id for event in result.events],
-            sorted([first.pk, second.pk], key=lambda event_id: next(
-                event.created_at for event in (first, second) if event.pk == event_id
-            )),
-        )
+        expected = sorted((first, second), key=lambda event: (event.created_at, event.pk))
+        self.assertEqual([event.id for event in result.events], [event.pk for event in expected])
         first_result = next(event for event in result.events if event.id == first.pk)
         self.assertIsNone(first_result.actor_id)
         self.assertIsNone(first_result.actor_name)
