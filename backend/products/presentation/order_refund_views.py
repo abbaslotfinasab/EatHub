@@ -6,11 +6,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.bootstrap import create_order_refund
-from products.infrastructure.django.order_refund_read_repository import (
-    DjangoOrderRefundReadRepository,
-)
-from products.models import Order
+from products.bootstrap import create_order_refund, get_order_refund_recovery
 from products.serializers.order_serializer import OrderRefundInputSerializer
 
 
@@ -41,7 +37,7 @@ class OrderRefundAPIView(ExplicitApplicationTenantAPIView):
             "reference": refund.reference,
             "created_at": refund.created_at,
             "idempotency_key": refund.idempotency_key,
-            "status": Order.PaymentStatus.REFUNDED,
+            "status": "refunded",
         }
 
     def get(self, request, order_id):
@@ -49,24 +45,24 @@ class OrderRefundAPIView(ExplicitApplicationTenantAPIView):
             request, "You do not have permission to view refunds."
         )
 
-        # Keep the same transaction and order lock as the legacy recovery path.
+        # Keep transaction.atomic around the Application query: the adapter
+        # takes the same Order row lock used by refund creation.
         with transaction.atomic():
-            order, refunds = (
-                DjangoOrderRefundReadRepository().get_recovery_state_for_business(
-                    request.business_id, order_id,
-                )
+            recovery = get_order_refund_recovery(
+                business_id=request.business_id,
+                order_id=order_id,
             )
             if (
-                order is None
-                or order.payment_status != Order.PaymentStatus.REFUNDED
-                or not refunds
+                recovery is None
+                or recovery.payment_status != "refunded"
+                or not recovery.refunds
             ):
                 raise Http404("No completed refund exists for this order.")
-            if len(refunds) != 1:
+            if len(recovery.refunds) != 1:
                 raise ValidationError(
                     "Multiple refund records exist for this order; review its financial history."
                 )
-            refund = refunds[0]
+            refund = recovery.refunds[0]
             response = Response(self._refund_response(refund))
             response["Cache-Control"] = "no-store"
             return response
