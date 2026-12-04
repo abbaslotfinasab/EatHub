@@ -43,4 +43,5 @@ class OrderPaymentEventReadTenantDtoArchitectureTests(SimpleTestCase):
         application = Path(__file__).parent / "application"
         source = (application / "get_order_payment_events.py").read_text(encoding="utf-8")
         port = (application / "ports" / "order_payment_event_read_repository.py").read_text(encoding="utf-8")
-        self.assertNotRegex(source + port, r"django|rest_framework|infrastructure|products\.models")
+        dto = (application / "order_payment_event_read.py").read_text(encoding="utf-8")
+        self.assertNotRegex(source + port + dto, r"django|rest_framework|infrastructure|products\.models")
