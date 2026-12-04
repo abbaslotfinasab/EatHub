@@ -92,7 +92,7 @@ class OrderActualConsumptionAPIView(ExplicitApplicationTenantAPIView):
                         OrderActualConsumptionLineInput(
                             requirement_id=line["requirement_id"],
                             quantity=str(line["quantity"]),
-                            unit=line["unit"],
+                            unit=line.get("unit"),
                         )
                         for line in serializer.validated_data["lines"]
                     ),
