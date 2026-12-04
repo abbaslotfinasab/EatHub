@@ -20,7 +20,7 @@ class DjangoOrderActualConsumptionRepository:
                 {
                     "requirement_id": line.requirement_id,
                     "quantity": line.quantity,
-                    "unit": line.unit,
+                    **({"unit": line.unit} if line.unit is not None else {}),
                 }
                 for line in data.lines
             ],
