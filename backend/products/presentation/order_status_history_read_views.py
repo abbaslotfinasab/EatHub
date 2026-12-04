@@ -5,7 +5,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
+from products.bootstrap import get_order_status_history
 
 
 def _require_order_view_permission(request):
@@ -20,26 +20,25 @@ class OrderStatusHistoryAPIView(ExplicitApplicationTenantAPIView):
 
     def get(self, request, order_id):
         _require_order_view_permission(request)
-        repository = DjangoOrderReadRepository()
-        order = repository.get_for_business(request.business_id, order_id)
-        if order is None:
-            raise Http404
-        history = repository.list_status_history_for_business(
-            request.business_id, order.pk,
+        result = get_order_status_history(
+            business_id=request.business_id,
+            order_id=order_id,
         )
+        if result is None:
+            raise Http404
         return Response({
-            "order_id": order.pk,
+            "order_id": result.order_id,
             "history": [
                 {
-                    "id": entry.pk,
+                    "id": entry.id,
                     "from_status": entry.from_status,
                     "to_status": entry.to_status,
                     "actor": (
-                        {"id": entry.actor_id, "name": entry.actor.name}
+                        {"id": entry.actor_id, "name": entry.actor_name}
                         if entry.actor_id else None
                     ),
                     "created_at": entry.created_at,
                 }
-                for entry in history
+                for entry in result.history
             ],
         })
