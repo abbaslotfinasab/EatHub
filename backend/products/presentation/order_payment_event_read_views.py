@@ -5,7 +5,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
+from products.bootstrap import get_order_payment_events
 
 
 FINANCIAL_ROLE_CODES = {"OWNER", "MANAGER", "ACCOUNTANT"}
@@ -28,18 +28,18 @@ class OrderPaymentEventListAPIView(ExplicitApplicationTenantAPIView):
         _require_financial_access(
             request, "You do not have permission to view order payment history."
         )
-        repository = DjangoOrderReadRepository()
-        order = repository.get_for_business(request.business_id, order_id)
-        if order is None:
-            raise Http404
-        events = repository.list_payment_events_for_business(
-            request.business_id, order.pk,
+        result = get_order_payment_events(
+            business_id=request.business_id,
+            order_id=order_id,
         )
+        if result is None:
+            raise Http404
+
         response = Response({
-            "order_id": order.pk,
+            "order_id": result.order_id,
             "events": [
                 {
-                    "id": event.pk,
+                    "id": event.id,
                     "event_type": event.event_type,
                     "from_payment_status": event.from_payment_status,
                     "to_payment_status": event.to_payment_status,
@@ -55,12 +55,12 @@ class OrderPaymentEventListAPIView(ExplicitApplicationTenantAPIView):
                     ),
                     "metadata": event.metadata,
                     "actor": (
-                        {"id": event.actor_id, "name": event.actor.name}
+                        {"id": event.actor_id, "name": event.actor_name}
                         if event.actor_id else None
                     ),
                     "created_at": event.created_at,
                 }
-                for event in events
+                for event in result.events
             ],
         })
         response["Cache-Control"] = "no-store"
