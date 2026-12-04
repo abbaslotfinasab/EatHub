@@ -73,17 +73,7 @@ class DjangoOrderPaymentEventReadRepositoryTests(TestCase):
         result = self.repository.list_for_order(self.other_business.pk, self.order.pk)
 
         self.assertIsNone(result)
-        self.assertNotIn(
-            event.pk,
-            [
-                item.id
-                for item in (
-                    self.repository.list_for_order(self.other_business.pk, self.order.pk).events
-                    if self.repository.list_for_order(self.other_business.pk, self.order.pk)
-                    else ()
-                )
-            ],
-        )
+        self.assertIsNone(result)
 
     def test_orders_events_chronologically_and_handles_missing_actor(self):
         first = self._event(actor=None)
