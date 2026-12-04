@@ -22,8 +22,6 @@ class OrderActualConsumptionTenantDtoArchitectureTests(SimpleTestCase):
         self.assertNotIn("request.business.", source)
         self.assertIn("record_order_actual_consumption(", source)
         self.assertNotIn("OrderInventoryService.record_consumption", source)
-        self.assertIn("record_order_actual_consumption(", source)
-        self.assertNotIn("OrderInventoryService.record_consumption", source)
 
     def test_existing_consumption_route_resolves_to_dto_view(self):
         route_views = {
