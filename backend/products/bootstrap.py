@@ -6,6 +6,7 @@ from composition.recipe_queries import RecipeUnavailable, get_recipe_for_busines
 from products.application.create_order import CreateOrder
 from products.application.create_order_refund import CreateOrderRefund
 from products.application.get_order_refund_recovery import GetOrderRefundRecovery
+from products.application.get_order_payment_events import GetOrderPaymentEvents
 from products.application.order_actual_consumption import OrderActualConsumptionInput
 from products.application.record_order_actual_consumption import RecordOrderActualConsumption
 from products.application.create_order_data import CreateOrderData, CreateOrderItemData
@@ -36,6 +37,7 @@ from products.infrastructure.django.menu_write_repository import DjangoMenuWrite
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
 from products.infrastructure.django.order_refund_repository import DjangoOrderRefundRepository
 from products.infrastructure.django.order_refund_read_repository import DjangoOrderRefundReadRepository
+from products.infrastructure.django.order_payment_event_read_repository import DjangoOrderPaymentEventReadRepository
 from products.infrastructure.django.order_actual_consumption_repository import DjangoOrderActualConsumptionRepository
 from products.infrastructure.django.order_status_update_repository import (
     DjangoOrderStatusUpdateRepository,
@@ -304,4 +306,13 @@ def create_order_refund(
         order_id=order_id,
         actor_id=actor_id,
         **validated_data,
+    )
+
+
+
+def get_order_payment_events(*, business_id: int, order_id: int):
+    """Compose the tenant-scoped payment audit history query."""
+    return GetOrderPaymentEvents(DjangoOrderPaymentEventReadRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
     )
