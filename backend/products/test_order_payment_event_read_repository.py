@@ -68,11 +68,10 @@ class DjangoOrderPaymentEventReadRepositoryTests(TestCase):
         self.assertEqual(mapped.actor_name, self.actor.name)
 
     def test_hides_order_and_events_from_another_business(self):
-        event = self._event()
+        self._event()
 
         result = self.repository.list_for_order(self.other_business.pk, self.order.pk)
 
-        self.assertIsNone(result)
         self.assertIsNone(result)
 
     def test_orders_events_chronologically_and_handles_missing_actor(self):
