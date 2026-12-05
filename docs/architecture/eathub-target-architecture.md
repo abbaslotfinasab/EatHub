@@ -4,7 +4,7 @@
 - Date: 2026-12-05
 - Depends on: ARCH-07.01 merged As-Is audit
 - Product constraint: Zero Frontend
-- V1 channels: ChatGPT, Claude, Gemini (one explicitly selected runtime), Telegram, WhatsApp
+- V1 channels: ChatGPT, Claude, Gemini Apps Connected Apps via remote MCP (selected direction; POC gate), Telegram, WhatsApp
 
 ## 1. Executive decision
 
@@ -35,7 +35,7 @@ flowchart TB
   subgraph Channels["Experience / Transport Adapters"]
     C1["ChatGPT Remote MCP"]
     C2["Claude Remote MCP"]
-    C3["Gemini selected runtime adapter"]
+    C3["Gemini Apps Connected App / Remote MCP"]
     C4["Telegram Bot + Webhook"]
     C5["WhatsApp Cloud API Webhook"]
     R["REST API"]
@@ -120,6 +120,8 @@ Customer ordering is a server-owned state machine:
 
 A model's inferred intent, generated text, tool call, or ambiguous “yes” without a bound quote is not sufficient confirmation. Confirmation UX must show the exact total and order summary in the channel before commit, along with a clear instruction that payment is made directly to the restaurant.
 
+QR-originated checkout requires the customer to explicitly provide first name, last name, and phone number before final submission. These values are validated server-side and stored as an immutable customer-contact snapshot on the submitted order; phone entry alone does not verify phone ownership. The model must not invent or infer missing identity fields. See ADR-014.
+
 Restaurant-authorized order creation remains a separate capability from customer checkout. Existing order-create endpoint and idempotency contract should be reused/extended rather than replaced casually.
 
 ## 8. QR and table context
@@ -175,7 +177,7 @@ A. Contracts first: capability registry, Actor/Tenant/Policy, identity, error mo
 B. Customer ordering: draft, quote, explicit consent, submit; contract and concurrency tests.
 C. Table context: opaque QR resolver and TableSession lifecycle.
 D. First MCP vertical slice: read menu, resolve table, draft, quote, confirm, submit; test one exact ChatGPT surface.
-E. Reuse and validate Claude; select one Gemini runtime and prove it; implement Telegram and WhatsApp adapters.
+E. Reuse and validate Claude; prove Gemini Apps Connected Apps + remote MCP compatibility and availability before enabling it; implement Telegram and WhatsApp adapters.
 F. Operator parity: private admin API/CLI, runbooks, break-glass and audit search.
 G. Staging zero-frontend rehearsal: no production changes; verify all channels and rollback.
 H. Production cutover only after a separate readiness review and explicit authorization.
@@ -196,11 +198,10 @@ I. Repository/frontend cleanup only after stable production parity and retention
 
 ## 14. Open decisions
 
-- Which exact Gemini runtime is V1 (Gemini app, Gemini API, or agent/developer runtime)?
 - Which identity proof/linking flow is acceptable for each provider and channel?
 - Are anonymous table sessions sufficient for initial order placement, and which post-order actions require verified customer identity?
 - What is the authoritative source and policy for taxes, service charges, discounts, and menu availability?
 - What data retention, deletion, residency and processor agreements apply per deployment region?
 - Which operator actions are allowed via CLI only, and which need a private API?
 
-These decisions must be resolved before implementing affected capabilities; do not silently infer them.
+Gemini Apps Connected Apps via remote MCP is the selected V1 direction, but remains conditional on a successful compatibility, authentication, account and region-availability POC (ADR-016). Do not implement or announce Gemini support before that gate passes.
