@@ -751,6 +751,26 @@
           "$ref": "#/$defs/pageResult"
         }
       }
+    },
+    "capabilityDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "input",
+        "output"
+      ],
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "input": {
+          "type": "object"
+        },
+        "output": {
+          "type": "object"
+        }
+      }
     }
   },
   "capabilities": {
@@ -869,6 +889,20 @@
       },
       "output": {
         "$ref": "#/$defs/orderStatusDto"
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capabilities"
+  ],
+  "properties": {
+    "capabilities": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/capabilityDefinition"
       }
     }
   }
