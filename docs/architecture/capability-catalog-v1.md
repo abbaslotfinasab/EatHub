@@ -51,6 +51,8 @@ Rules:
 
 Rules:
 - QR resolution returns safe restaurant/table display context and a short-lived session reference; it does not authenticate a customer or grant order-history access.
+- `table.resolve_context` is an adapter/bootstrap capability invoked by the QR resolver before LLM dispatch; it is not exposed as a model-callable tool.
+- Raw QR tokens and one-time handoff codes are intercepted and consumed by trusted adapter code before model dispatch; neither the session bearer credential nor the handoff secret enters model prompts, tool outputs or conversation history.
 - QR token is opaque, high entropy, revocable and never echoed in output.
 - `customer.resolve_identity` may resolve an already-linked identity or begin a proof-of-control flow. It MUST NOT merge accounts or treat entered phone number, provider username, display name or model inference as proof.
 - During QR checkout, the order captures first name, last name and phone as an immutable order snapshot. The customer may remain anonymous if no verified account link exists. OTP requirements remain a separate product/security decision.
