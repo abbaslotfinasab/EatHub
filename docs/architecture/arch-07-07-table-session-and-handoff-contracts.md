@@ -60,7 +60,7 @@ Caller input schema:
 
 The QR token is accepted only by the resolver boundary; ordinary model-facing capabilities should not receive or echo it. If the provider cannot protect this field from model-visible history, the adapter must resolve it before invoking the model and pass only a server-verified internal context.
 
-### Model-safe result
+### Resolver-boundary handoff result
 
 ```json
 {
@@ -87,7 +87,7 @@ The QR token is accepted only by the resolver boundary; ordinary model-facing ca
 }
 ```
 
-This illustrative result is intended for the initial resolver boundary only. A channel adapter should consume the one-time code and retain the resulting session binding server-side; it must not expose the session bearer credential to the LLM. The one-time code is a temporary bearer secret and must be redacted from logs and invalidated after one successful exchange.
+This illustrative result is returned only by the initial resolver boundary to the user/device handoff surface; it is not a model-facing tool result. A trusted channel adapter must intercept a pasted/deep-linked code and exchange it before dispatching the message to the LLM, then retain the resulting session binding server-side. Neither the handoff code nor the TableSession bearer credential is included in model prompts, tool outputs or conversation history. The code is a temporary bearer secret and must be redacted from logs and invalidated after one successful exchange.
 
 ## 4. Handoff exchange
 
@@ -103,7 +103,7 @@ This illustrative result is intended for the initial resolver boundary only. A c
 
 ### Adapter exchange
 
-The adapter exchanges the code through a private server-to-server endpoint or internal application service. On success it receives a trusted session binding, not an unrestricted table credential. It constructs `ExecutionContext.tenant` from the resolved server record.
+The adapter intercepts the code before LLM dispatch and exchanges it through a private server-to-server endpoint or internal application service. On success it receives a trusted session binding, not an unrestricted table credential. It constructs `ExecutionContext.tenant` from the resolved server record. The code and resulting session credential are not forwarded to the model.
 
 If a channel has a supported deep link, the resolver may redirect using the one-time code. If not, it returns a short copyable fallback code. Provider-specific links must be validated in the corresponding adapter compatibility card; no provider URL format is assumed here.
 
