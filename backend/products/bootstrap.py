@@ -1,5 +1,11 @@
 from django.db import transaction
 
+from products.application.list_orders import ListOrders
+from products.application.get_order_detail import GetOrderDetail
+from products.infrastructure.django.order_application_read_repository import (
+    DjangoOrderApplicationReadRepository,
+)
+
 from catalog.application.exceptions import ProductsUnavailable
 from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
@@ -282,11 +288,8 @@ def update_order(*, business_id: int, order_id: int, actor_id: int | None, valid
 
 
 def get_order_for_business(*, business_id: int, order_id: int):
-    """Reload the updated API read model through the tenant-scoped read adapter."""
-    return DjangoOrderReadRepository().get_for_business(
-        business_id=business_id,
-        order_id=order_id,
-    )
+    """Reload the updated API read model through the Application read query."""
+    return get_order_detail_read(business_id=business_id, order_id=order_id)
 
 
 
@@ -338,3 +341,22 @@ def get_order_actual_consumption(*, business_id: int, order_id: int):
             resolve_ingredients=OrderInventoryService.resolve_requirement_ingredients
         )
     ).execute(business_id=business_id, order_id=order_id)
+
+
+def list_orders_read(*, business_id: int, filters: dict, ordering: str, offset: int, limit: int):
+    """Compose the materialized tenant-scoped Order list query."""
+    return ListOrders(DjangoOrderApplicationReadRepository()).execute(
+        business_id=business_id,
+        filters=filters,
+        ordering=ordering,
+        offset=offset,
+        limit=limit,
+    )
+
+
+def get_order_detail_read(*, business_id: int, order_id: int):
+    """Compose the materialized tenant-scoped Order detail query."""
+    return GetOrderDetail(DjangoOrderApplicationReadRepository()).execute(
+        business_id=business_id,
+        order_id=order_id,
+    )

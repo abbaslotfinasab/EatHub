@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from accounts.serializers.business_serializer import BusinessSerializer
-from products.models import Customer, Order, CustomerTransaction
+from products.models import Customer, Order
 from products.serializers.customer_serializer import CustomerSerializer
 
 
@@ -106,17 +106,9 @@ class OrderSerializer(serializers.Serializer):
     items = OrderItemSerializer(many=True)
 
     def get_customer_balance(self, obj):
-        transaction = (
-            CustomerTransaction.objects
-            .filter(order=obj)
-            .order_by("-created_at")
-            .first()
-        )
-
-        if transaction is None:
-            return None
-
-        return transaction.balance_after
+        if isinstance(obj, dict):
+            return obj.get("customer_balance")
+        return getattr(obj, "customer_balance", None)
 class OrderStatusUpdateSerializer(serializers.Serializer):
 
     status = serializers.ChoiceField(
