@@ -17,11 +17,21 @@ class OrderActualConsumptionTenantDtoArchitectureTests(SimpleTestCase):
         source = Path(__file__).parent.joinpath(
             "presentation", "order_actual_consumption_views.py"
         ).read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"request\.(business|membership|role)\b")
+        self.assertNotRegex(source, r"request\\.(business|membership|role)\\b")
         self.assertIn("request.business_id", source)
         self.assertNotIn("request.business.", source)
         self.assertIn("record_order_actual_consumption(", source)
         self.assertNotIn("OrderInventoryService.record_consumption", source)
+
+    def test_consumption_get_uses_application_query_boundary(self):
+        source = Path(__file__).parent.joinpath(
+            "presentation", "order_actual_consumption_views.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("get_order_actual_consumption(", source)
+        self.assertNotRegex(
+            source,
+            r"(^|\\n)\\s*(from|import) products\\.(infrastructure|services|models)",
+        )
 
     def test_existing_consumption_route_resolves_to_dto_view(self):
         route_views = {

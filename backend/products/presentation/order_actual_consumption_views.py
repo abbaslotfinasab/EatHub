@@ -11,10 +11,11 @@ from products.application.order_actual_consumption import (
     OrderActualConsumptionInput,
     OrderActualConsumptionLineInput,
 )
-from products.bootstrap import record_order_actual_consumption
-from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
+from products.bootstrap import (
+    get_order_actual_consumption,
+    record_order_actual_consumption,
+)
 from products.serializers.order_serializer import OrderActualConsumptionSerializer
-from products.services.order_inventory_service import OrderInventoryService
 
 
 class OrderActualConsumptionAPIView(ExplicitApplicationTenantAPIView):
@@ -28,49 +29,31 @@ class OrderActualConsumptionAPIView(ExplicitApplicationTenantAPIView):
         if PermissionCode.INVENTORY_ORDER_FULFILL not in request.permissions:
             raise PermissionDenied("You do not have permission to view order inventory requirements.")
 
-        repository = DjangoOrderReadRepository()
-        order = repository.get_for_business(request.business_id, order_id)
-        if order is None:
-            raise Http404
-        requirements = list(
-            repository.list_consumption_requirements_for_order(
-                request.business_id, order.pk,
+        try:
+            result = get_order_actual_consumption(
+                business_id=request.business_id,
+                order_id=order_id,
             )
-        )
-        ingredient_ids = {item.ingredient_id for item in requirements}
-        ingredients = {}
-        if ingredient_ids:
-            try:
-                ingredient_rows = OrderInventoryService.resolve_requirement_ingredients(
-                    business_id=request.business_id,
-                    ingredient_ids=sorted(ingredient_ids),
-                )
-            except ResourceNotFound as error:
-                raise Http404("An order requirement was not found in this business.") from error
-            ingredients = {ingredient.id: ingredient for ingredient in ingredient_rows}
+        except ResourceNotFound as error:
+            raise Http404("An order requirement was not found in this business.") from error
+        if result is None:
+            raise Http404
 
-        actual_totals = repository.summarize_actual_consumption_for_order(
-            request.business_id,
-            order.pk,
-            [item.pk for item in requirements],
-        )
         return Response({
-            "order_id": order.pk,
+            "order_id": result.order_id,
             "requirements": [
                 {
-                    "requirement_id": item.pk,
-                    "order_item_id": item.snapshot.order_item_id,
-                    "menu_item_name": item.snapshot.order_item.menu_item_name,
+                    "requirement_id": item.requirement_id,
+                    "order_item_id": item.order_item_id,
+                    "menu_item_name": item.menu_item_name,
                     "ingredient_id": item.ingredient_id,
-                    "ingredient_name": ingredients[item.ingredient_id].name,
-                    "standard_quantity": format(item.standard_quantity, "f"),
-                    "actual_quantity": format(
-                        actual_totals.get(item.pk, {}).get("quantity", 0), "f",
-                    ),
+                    "ingredient_name": item.ingredient_name,
+                    "standard_quantity": item.standard_quantity,
+                    "actual_quantity": item.actual_quantity,
                     "unit": item.unit,
-                    "has_actual_record": item.pk in actual_totals,
+                    "has_actual_record": item.has_actual_record,
                 }
-                for item in requirements
+                for item in result.requirements
             ],
         })
 
