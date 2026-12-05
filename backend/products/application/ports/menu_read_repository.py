@@ -2,7 +2,10 @@ from typing import Protocol
 
 from products.application.menu_read_models import (
     MenuReadDTO,
-    PublicRestaurantMenuReadDTO,\n    PublicRestaurantReadDTO,\n    PublicRestaurantPageReadDTO,\n    PublicMenuItemReadDTO,
+    PublicRestaurantMenuReadDTO,
+    PublicRestaurantReadDTO,
+    PublicRestaurantPageReadDTO,
+    PublicMenuItemReadDTO,
 )
 
 
