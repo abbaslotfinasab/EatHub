@@ -76,11 +76,11 @@ The exact quote/consent lifecycle must conform to ADR-009: the server resolves t
 7. Execute transactionally and reuse existing order item snapshots, tenant-scoped menu validation, row locking, and idempotency fingerprint pattern where appropriate.
 8. Create the order with `payment_status=UNPAID` explicitly. Do not rely on the current model default (`PENDING`).
 9. Store customer first/last/phone snapshot on the order. Customer profile linking/creation is optional and must not be required for checkout; if a profile is linked, enforce business ownership.
-10. Return order reference, restaurant/table context safe for the customer, order status, itemized total, amount due, and plain-language instruction that payment is made directly to the restaurant.
+10. Return order reference, restaurant/table context safe for the customer, current order status, itemized total, amount due and currency, and plain-language instruction that payment is made directly to the restaurant. Submission must not be described as restaurant acceptance unless the restaurant's configured acceptance transition has actually occurred; otherwise return an explicit SUBMITTED/AWAITING_RESTAURANT_CONFIRMATION presentation state without inventing a new persisted order status.
 
 ### Idempotency
 
-- Scope idempotency key by resolved business (and, where necessary, table session).
+- Scope idempotency key by resolved business with a database-enforced unique constraint; bind the canonical fingerprint to the order/command. Keys are never reusable for a different operation. Retain key/fingerprint records for at least the full lifetime of the order and its financial/audit records; archival must not free a key for reuse. Any shorter retention requires an explicit replay-risk assessment.
 - Persist a canonical payload fingerprint including quote identity/version and normalized items/customer fields.
 - Same key + same fingerprint returns the original order result.
 - Same key + different fingerprint returns a conflict; never create a second order.
@@ -88,7 +88,7 @@ The exact quote/consent lifecycle must conform to ADR-009: the server resolves t
 
 ### Customer data boundary
 
-- Order snapshot fields are the source for the historical order receipt.
+- Recommended V1 representation: immutable order-level snapshot fields (`customer_first_name`, `customer_last_name`, `customer_phone`) are the authoritative source for the historical order receipt and customer-safe order reads. A mutable `Customer` profile may be linked separately, but must never overwrite or replace the order snapshot.
 - Do not use phone as an authorization credential.
 - Avoid exposing full phone numbers to unrelated restaurant staff or other customers; apply role-based masking in read capabilities.
 - Retention, deletion/anonymization, data residency, and OTP trigger/provider require a separate policy decision before production.
@@ -107,14 +107,14 @@ RecordInPersonPaymentInput
 - order_id: integer
 - idempotency_key: UUID
 - method: CASH | CARD
-- amount: exact outstanding order amount (V1 full settlement only)
+- amount_minor: integer amount in the order currency's minor unit; never use binary floating-point values (V1 full settlement only)
+- currency: must equal the immutable currency recorded on the order; never accept caller-selected conversion or currency
 - reference?: restaurant/POS receipt reference
 - received_at?: server-controlled timestamp; clients cannot backdate without privileged correction flow
-- actor_id: authenticated staff user or mapped trusted POS service principal
 - source: STAFF | TRUSTED_POS
 ```
 
-The caller must not provide a free-form actor identity or tenant. Both are resolved by authentication and tenant policy. V1 supports cash and card recorded at the restaurant; no online payment provider method is introduced. Partial/split payments are excluded until explicitly designed.
+The caller must not provide a free-form actor identity, tenant, or currency. Actor and business are resolved by authentication and tenant policy; currency is read from the order. V1 supports cash and card recorded at the restaurant; no online payment provider method is introduced. Partial/split payments are excluded until explicitly designed. Monetary values use integer minor units at API boundaries and exact Decimal/integer arithmetic internally; comparisons must never use binary floats.
 
 ### Authorization
 
@@ -128,10 +128,10 @@ The caller must not provide a free-form actor identity or tenant. Both are resol
 1. Resolve actor and business from trusted auth context.
 2. Load order using `select_for_update()` scoped by both business and order ID.
 3. Reject cancelled/failed/refunded orders and invalid payment states according to explicit transition policy.
-4. Require the submitted amount to equal the server-calculated outstanding amount. V1 does not accept partial or overpayment.
+4. Require currency to equal the order currency and amount_minor to equal the server-calculated outstanding amount in that currency. Use integer minor units or exact Decimal arithmetic; reject currency mismatch, partial payment, and overpayment.
 5. Restrict method to `CASH` or `CARD`; reject `CUSTOMER_ACCOUNT` here.
 6. Claim idempotency key under a unique business-scoped constraint and bind it to a canonical request fingerprint.
-7. Atomically update payment state to `PAID` and append an immutable `OrderPaymentEvent` with before/after status, method, amount, reference, source, actor and idempotency correlation.
+7. Atomically update payment state to `PAID` and append an immutable `OrderPaymentEvent` with before/after status, method, amount_minor, currency, reference, source, resolved actor and idempotency correlation.
 8. Ensure event and state update commit or roll back together.
 9. Return the resulting payment state and receipt/audit reference. Do not report payment success until the transaction commits.
 
@@ -254,3 +254,14 @@ ARCH-07.03 design is ready for implementation planning only when:
 - Tests listed above are mapped to concrete test modules.
 
 **No production code, migration, route exposure, frontend removal, gateway integration, or deployment is included in this design PR.**
+
+
+## 13. Architecture review clarifications (implementation gates)
+
+The following clarifications were added after the architecture review. They strengthen the implementation contract without authorizing code or schema changes in this design PR.
+
+- **Money representation:** payment receipt commands bind to the order's immutable currency and use integer minor units at transport boundaries with exact Decimal/integer arithmetic internally. Binary floating-point comparison is prohibited.
+- **Customer snapshot authority:** immutable order-level first-name, last-name and phone snapshot fields are the authoritative source for historical receipts and customer-safe order reads. A mutable Customer profile is optional and cannot overwrite the order snapshot.
+- **Idempotency lifecycle:** business-scoped uniqueness is database-enforced. A key/fingerprint remains reserved for at least the lifetime of its order and financial/audit records; archival does not make it reusable. Concurrent claims serialize through the unique constraint/transaction and order row lock. Same key/same fingerprint returns the committed result; same key/different fingerprint conflicts.
+- **Legacy reconciliation:** before enabling in-person receipts for existing orders, produce a read-only inventory of PENDING/FAILED and historical payment events, define an operator-reviewed reconciliation procedure, and keep unresolved legacy orders ineligible by default. No mass rewrite or automatic inference of outstanding balance.
+- **Acceptance semantics:** order submission is not restaurant acceptance. Customer-facing wording reflects the actual persisted order state and says “awaiting restaurant confirmation” until the restaurant's configured acceptance transition occurs.
