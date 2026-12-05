@@ -35,7 +35,9 @@ This path best fits the zero-EatHub-frontend product direction and the existing 
 - Gemini can discover and invoke the approved V1 tool set against staging.
 - Unauthorized and cross-tenant calls are rejected server-side.
 - QR/table context cannot be forged through tool arguments.
-- Quote confirmation, required customer fields, and online payment handoff work end-to-end in a staging POC.
+- Quote confirmation, required first name, last name and phone collection, and the pay-at-restaurant instruction work end-to-end in a staging POC.
+- The order remains UNPAID after customer submission; only an authorized restaurant-side payment-receipt capability can record PAID.
+- No online payment gateway, online checkout, payment handoff, or EatHub collection/processing of customer funds is part of this V1 POC.
 - Loss of Gemini connectivity does not affect other channels or order processing.
 
 ## References
