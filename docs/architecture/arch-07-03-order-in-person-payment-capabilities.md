@@ -2,8 +2,8 @@
 
 **Status:** Proposed design; implementation not authorized by this document  
 **Branch:** `docs/arch-07-03-order-payment-capabilities`  
-**Baseline inspected:** `develop` at `d0fa92cecba9e431c48604df08def3f16af878a1`  
-**Related architecture:** ARCH-07.02 / PR #358 (pending review and merge)
+**Baseline inspected:** `develop` at `3ab59542d49e16e40a97f61cb007e406b6e08580`  
+**Related architecture:** ARCH-07.02 / PR #358 (approved and merged)
 
 ## 1. Purpose and non-goals
 
@@ -219,7 +219,7 @@ Decision gate: inspect current migrations, database constraints, event-writing c
 
 ## 10. Rollout and compatibility sequence
 
-1. Revalidate baseline and resolve ARCH-07.02 dependency/review.
+1. Revalidate the merged ARCH-07.02 baseline and its ADR constraints.
 2. Inventory every order creation and payment mutation call site, legacy row distribution, and existing event metadata consumers.
 3. Add application DTOs/use cases/ports and unit tests without exposing channel tools.
 4. Add additive schema migration only after data/backfill/rollback review and separate approval.
