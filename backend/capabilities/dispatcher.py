@@ -77,6 +77,7 @@ class CapabilityDispatcher:
                 output = definition.handler(normalized_input, context)
                 if not isinstance(output, Mapping):
                     raise CapabilityError("INTERNAL_ERROR", "Capability returned an invalid result.")
+                _enforce_payload_limits(output)
                 self._validator.validate(output, definition.output_schema)
                 return output
 

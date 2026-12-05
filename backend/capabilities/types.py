@@ -97,6 +97,7 @@ class ExecutionContext:
     actor: ActorContext
     tenant: TenantContext
     channel: str
+    disclosure_purpose: str | None
     request_id: str
     correlation_id: str
     idempotency_key: str | None = None

@@ -79,7 +79,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
         self.context = ExecutionContext(
             actor=ActorContext(ActorType.ANONYMOUS_CUSTOMER),
             tenant=TenantContext(),
-            channel="test",
+            channel="test", disclosure_purpose="customer_restaurant_discovery",
             request_id="request-0001",
             correlation_id="correlation-0001",
         )
@@ -157,13 +157,13 @@ class CapabilityRuntimeTests(SimpleTestCase):
                       required_scopes=frozenset({"menu.read"}))
         restaurant_context = ExecutionContext(
             actor=ActorContext(ActorType.RESTAURANT_MEMBER, actor_id="staff-1", permissions=frozenset()),
-            tenant=TenantContext(business_id="business-1"), channel="test",
+            tenant=TenantContext(business_id="business-1"), channel="test", disclosure_purpose="customer_restaurant_discovery",
             request_id="request-0002", correlation_id="correlation-0002",
         )
         self.assert_code("PERMISSION_DENIED", lambda: self.invoke(context=restaurant_context))
         no_tenant = ExecutionContext(
             actor=ActorContext(ActorType.RESTAURANT_MEMBER, actor_id="staff-1", permissions=frozenset({"menu.read"})),
-            tenant=TenantContext(), channel="test", request_id="request-0003", correlation_id="correlation-0003",
+            tenant=TenantContext(), channel="test", disclosure_purpose="customer_restaurant_discovery", request_id="request-0003", correlation_id="correlation-0003",
         )
         self.assert_code("TENANT_CONTEXT_INVALID", lambda: self.invoke(context=no_tenant))
         self.assertEqual(self.calls, [])
@@ -172,12 +172,12 @@ class CapabilityRuntimeTests(SimpleTestCase):
         self.register(allowed_actor_types=frozenset({ActorType.CUSTOMER}), tenant_mode=TenantMode.TABLE_SESSION)
         customer = ExecutionContext(
             actor=ActorContext(ActorType.CUSTOMER, actor_id="customer-1"), tenant=TenantContext(business_id="b-1"),
-            channel="chatgpt", request_id="request-1", correlation_id="correlation-1",
+            channel="chatgpt", disclosure_purpose="customer_restaurant_discovery", request_id="request-1", correlation_id="correlation-1",
         )
         self.assert_code("TENANT_CONTEXT_INVALID", lambda: self.invoke(context=customer))
         valid = ExecutionContext(
             actor=customer.actor, tenant=TenantContext(business_id="b-1", table_session_id="table-session-1"),
-            channel="chatgpt", request_id="request-2", correlation_id="correlation-2",
+            channel="chatgpt", disclosure_purpose="customer_restaurant_discovery", request_id="request-2", correlation_id="correlation-2",
         )
         result = self.invoke(context=valid)
         self.assertEqual(result.data["message"], "hello guest")
@@ -196,11 +196,11 @@ class CapabilityRuntimeTests(SimpleTestCase):
             actor_id="customer-1", business_id="business-1", verified_by_actor_id="customer-1",
         )
         valid_context = ExecutionContext(
-            actor=actor, tenant=tenant, channel="chatgpt", request_id="request-1",
+            actor=actor, tenant=tenant, channel="chatgpt", disclosure_purpose="customer_restaurant_discovery", request_id="request-1",
             correlation_id="correlation-1", idempotency_key="idem-1", consent=evidence, confirmation=evidence,
         )
         self.assert_code("CONSENT_REQUIRED", lambda: self.invoke(context=valid_context.__class__(
-            actor=actor, tenant=tenant, channel="chatgpt", request_id="request-1", correlation_id="correlation-1",
+            actor=actor, tenant=tenant, channel="chatgpt", disclosure_purpose="customer_restaurant_discovery", request_id="request-1", correlation_id="correlation-1",
             idempotency_key="idem-1", confirmation=evidence,
         )))
         self.assert_code("CONSENT_REQUIRED", lambda: self.invoke(
@@ -225,7 +225,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
     def test_idempotent_write_replay_does_not_repeat_handler(self):
         self.register(effect=Effect.WRITE, idempotency=IdempotencyMode.REQUIRED)
         context = ExecutionContext(
-            actor=self.context.actor, tenant=self.context.tenant, channel="test", request_id="request-write",
+            actor=self.context.actor, tenant=self.context.tenant, channel="test", disclosure_purpose="customer_restaurant_discovery", request_id="request-write",
             correlation_id="correlation-write", idempotency_key="idem-key-1",
         )
         first = self.invoke(context=context)
@@ -237,7 +237,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
     def test_idempotency_key_reuse_with_different_payload_is_rejected(self):
         self.register(effect=Effect.WRITE, idempotency=IdempotencyMode.REQUIRED)
         context = ExecutionContext(
-            actor=self.context.actor, tenant=self.context.tenant, channel="test", request_id="request-write",
+            actor=self.context.actor, tenant=self.context.tenant, channel="test", disclosure_purpose="customer_restaurant_discovery", request_id="request-write",
             correlation_id="correlation-write", idempotency_key="idem-key-1",
         )
         self.invoke(context=context)
@@ -251,7 +251,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
             audit_sink=self.audit, rate_limiter=self.rate_limiter, idempotency_store=None,
         )
         context = ExecutionContext(
-            actor=self.context.actor, tenant=self.context.tenant, channel="test", request_id="request-write",
+            actor=self.context.actor, tenant=self.context.tenant, channel="test", disclosure_purpose="customer_restaurant_discovery", request_id="request-write",
             correlation_id="correlation-write", idempotency_key="idem-key-1",
         )
         self.assert_code("IDEMPOTENCY_BACKEND_UNAVAILABLE", lambda: self.invoke(context=context))
@@ -271,6 +271,39 @@ class CapabilityRuntimeTests(SimpleTestCase):
         )
         self.assert_code("AUDIT_BACKEND_UNAVAILABLE", lambda: self.invoke())
         self.assertEqual(self.calls, [])
+
+
+    def test_disclosure_purpose_is_enforced(self):
+        self.register()
+        wrong_purpose = ExecutionContext(
+            actor=self.context.actor, tenant=self.context.tenant, channel="test",
+            disclosure_purpose="platform_analytics", request_id="request-purpose",
+            correlation_id="correlation-purpose",
+        )
+        self.assert_code("DISCLOSURE_PURPOSE_NOT_ALLOWED", lambda: self.invoke(context=wrong_purpose))
+        self.assertEqual(self.calls, [])
+
+    def test_high_and_critical_risk_require_confirmation_policy(self):
+        self.register(risk=Risk.HIGH, confirmation=ConfirmationMode.NONE)
+        self.assert_code("RISK_POLICY_INVALID", lambda: self.invoke())
+        self.assertEqual(self.calls, [])
+
+        self.registry = CapabilityRegistry()
+        self.dispatcher = CapabilityDispatcher(
+            registry=self.registry, validator=JsonSchema202012Validator(), policy=CapabilityPolicy(),
+            audit_sink=self.audit, rate_limiter=self.rate_limiter, idempotency_store=self.idempotency,
+        )
+        self.register(
+            allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+            tenant_mode=TenantMode.REQUIRED, risk=Risk.CRITICAL,
+            confirmation=ConfirmationMode.EXPLICIT_USER,
+        )
+        self.assert_code("RISK_POLICY_INVALID", lambda: self.invoke(context=ExecutionContext(
+            actor=ActorContext(ActorType.RESTAURANT_MEMBER, actor_id="staff-1"),
+            tenant=TenantContext(business_id="business-1"), channel="test",
+            disclosure_purpose="customer_restaurant_discovery", request_id="request-critical",
+            correlation_id="correlation-critical",
+        )))
 
     def test_result_contains_only_canonical_metadata_and_correlation(self):
         self.register()

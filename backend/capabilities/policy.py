@@ -3,7 +3,7 @@ from __future__ import annotations
 from capabilities.registry import CapabilityDefinition
 from capabilities.types import (
     ActorType, Availability, CapabilityError, ConfirmationMode,
-    IdempotencyMode, TenantMode, ExecutionContext, payload_digest,
+    IdempotencyMode, TenantMode, ExecutionContext, Risk, payload_digest,
 )
 
 
@@ -29,6 +29,14 @@ class CapabilityPolicy:
                 raise CapabilityError("TENANT_CONTEXT_INVALID", "A separate platform context is required.")
         if definition.tenant_mode != TenantMode.PLATFORM and context.actor.actor_type == ActorType.PLATFORM_OPERATOR:
             raise CapabilityError("ACTOR_NOT_ALLOWED", "Platform actors cannot use restaurant capabilities.")
+
+        if context.disclosure_purpose not in definition.allowed_disclosure_purposes:
+            raise CapabilityError("DISCLOSURE_PURPOSE_NOT_ALLOWED", "The requested data-use purpose is not allowed.")
+
+        if definition.risk == Risk.HIGH and definition.confirmation == ConfirmationMode.NONE:
+            raise CapabilityError("RISK_POLICY_INVALID", "High-risk capabilities require explicit confirmation.")
+        if definition.risk == Risk.CRITICAL and definition.confirmation != ConfirmationMode.OPERATOR:
+            raise CapabilityError("RISK_POLICY_INVALID", "Critical capabilities require operator confirmation.")
 
         if not definition.required_scopes.issubset(context.actor.permissions):
             raise CapabilityError("PERMISSION_DENIED", "The required permission is not granted.")
