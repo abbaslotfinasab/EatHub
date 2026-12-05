@@ -89,6 +89,7 @@ Every registry entry MUST declare:
 | `confirmation` | `none`, `explicit_user`, or `operator` |
 | `idempotency` | `not_applicable`, `required`, or `server_deduplicated` |
 | `data_classification` | `public`, `internal`, `confidential`, or `restricted` |
+| `allowed_disclosure_purposes` | Explicit business purposes for which each actor/channel may receive the output; aligned with ADR-013 |
 | `audit` | Required event class and fields to record |
 | `rate_limit_class` | Named server-side quota profile |
 | `availability` | `proposed`, `implemented`, `deprecated`, or `disabled` |
