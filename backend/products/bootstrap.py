@@ -282,11 +282,8 @@ def update_order(*, business_id: int, order_id: int, actor_id: int | None, valid
 
 
 def get_order_for_business(*, business_id: int, order_id: int):
-    """Reload the updated API read model through the tenant-scoped read adapter."""
-    return DjangoOrderReadRepository().get_for_business(
-        business_id=business_id,
-        order_id=order_id,
-    )
+    """Reload the updated API read model through the Application read query."""
+    return get_order_detail_read(business_id=business_id, order_id=order_id)
 
 
 
