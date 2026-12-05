@@ -29,7 +29,6 @@ class OrderListAPIView(ExplicitApplicationTenantAPIView):
         }
         ordering = request.query_params.get("ordering", "-created_at")
         paginator = OrderListPagination()
-        size = paginator.get_page_size(request) or paginator.page_size
         count_page = list_orders_read(
             business_id=request.business_id,
             filters=filters,
