@@ -1,13 +1,13 @@
 """Django adapter for the application menu read port."""
 
 from accounts.models import Business
-from django.db.models import Prefetch
+from django.db.models import F, Prefetch, Q
 
 from products.application.menu_read_models import (
     MenuItemReadDTO,
     MenuReadDTO,
     PublicRestaurantMenuReadDTO,
-    PublicRestaurantReadDTO,
+    PublicRestaurantReadDTO,\n    PublicMenuItemReadDTO,
 )
 from products.models import Menu, MenuItem
 
@@ -94,3 +94,93 @@ class DjangoMenuReadRepository:
             restaurant=restaurant,
             menus=tuple(self._menu_dto(menu) for menu in menus),
         )
+
+
+    @staticmethod
+    def _restaurant_dto(business):
+        return PublicRestaurantReadDTO(
+            id=business.pk,
+            name=business.name,
+            slug=business.slug,
+            description=business.description,
+            logo=DjangoMenuReadRepository._logo_url(business),
+            address=business.address,
+        )
+
+    @staticmethod
+    def _public_menu_item_dto(item):
+        return PublicMenuItemReadDTO(
+            id=item.pk,
+            menu_id=item.menu_id,
+            menu_name=item.menu.name,
+            category=item.menu.category,
+            name=item.name,
+            description=item.description,
+            price=item.price,
+            image_url=item.image_url,
+            is_available=item.is_available,
+        )
+
+    def list_public_restaurants(self, *, query, offset, limit):
+        businesses = Business.objects.filter(is_active=True)
+        if query:
+            businesses = businesses.filter(
+                Q(name__icontains=query)
+                | Q(description__icontains=query)
+                | Q(address__icontains=query)
+            )
+        businesses = businesses.order_by("name", "pk")
+        count = businesses.count()
+        rows = businesses[offset:offset + limit]
+        return count, tuple(self._restaurant_dto(row) for row in rows)
+
+    def get_public_restaurant(self, slug):
+        business = Business.objects.filter(slug=slug, is_active=True).first()
+        return None if business is None else self._restaurant_dto(business)
+
+    def search_public_menu_items(
+        self, *, slug, query, category, offset, limit
+    ):
+        business = Business.objects.filter(slug=slug, is_active=True).first()
+        if business is None:
+            return None
+
+        items = (
+            MenuItem.objects.filter(
+                business_id=business.pk,
+                menu__business_id=business.pk,
+                menu__is_active=True,
+                is_available=True,
+            )
+            .select_related("menu")
+            .order_by("menu__sort_order", "menu_id", "pk")
+        )
+        if query:
+            items = items.filter(
+                Q(name__icontains=query) | Q(description__icontains=query)
+            )
+        if category:
+            items = items.filter(menu__category__iexact=category)
+
+        count = items.count()
+        rows = items[offset:offset + limit]
+        return (
+            self._restaurant_dto(business),
+            count,
+            tuple(self._public_menu_item_dto(row) for row in rows),
+        )
+
+    def get_public_menu_item(self, *, slug, item_id):
+        item = (
+            MenuItem.objects.filter(
+                pk=item_id,
+                business__slug=slug,
+                business__is_active=True,
+                menu__business_id=F("business_id"),
+                menu__is_active=True,
+                is_available=True,
+            )
+            .select_related("menu")
+            .first()
+        )
+        return None if item is None else self._public_menu_item_dto(item)
