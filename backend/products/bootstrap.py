@@ -34,6 +34,10 @@ from products.application.update_menu import (
 from products.application.list_menus import ListMenus
 from products.application.get_menu import GetMenu
 from products.application.get_public_restaurant_menu import GetPublicRestaurantMenu
+from products.application.discover_public_restaurants import DiscoverPublicRestaurants
+from products.application.get_public_restaurant_profile import GetPublicRestaurantProfile
+from products.application.search_public_menu_items import SearchPublicMenuItems
+from products.application.get_public_menu_item import GetPublicMenuItem
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
@@ -338,3 +342,31 @@ def get_order_actual_consumption(*, business_id: int, order_id: int):
             resolve_ingredients=OrderInventoryService.resolve_requirement_ingredients
         )
     ).execute(business_id=business_id, order_id=order_id)
+
+
+
+def discover_public_restaurants(*, query: str, page: int, page_size: int):
+    offset = (page - 1) * page_size
+    return DiscoverPublicRestaurants(DjangoMenuReadRepository()).execute(
+        query=query, offset=offset, limit=page_size, page=page, page_size=page_size,
+    )
+
+
+def get_public_restaurant_profile(*, slug: str):
+    return GetPublicRestaurantProfile(DjangoMenuReadRepository()).execute(slug=slug)
+
+
+def search_public_menu_items(
+    *, slug: str, query: str, category: str, page: int, page_size: int
+):
+    offset = (page - 1) * page_size
+    return SearchPublicMenuItems(DjangoMenuReadRepository()).execute(
+        slug=slug, query=query, category=category, offset=offset,
+        limit=page_size, page=page, page_size=page_size,
+    )
+
+
+def get_public_menu_item(*, slug: str, item_id: int):
+    return GetPublicMenuItem(DjangoMenuReadRepository()).execute(
+        slug=slug, item_id=item_id,
+    )

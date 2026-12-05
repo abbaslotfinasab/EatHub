@@ -44,3 +44,33 @@ class PublicRestaurantReadDTO:
 class PublicRestaurantMenuReadDTO:
     restaurant: PublicRestaurantReadDTO
     menus: tuple[MenuReadDTO, ...]
+
+
+@dataclass(frozen=True)
+class PublicRestaurantPageReadDTO:
+    count: int
+    page: int
+    page_size: int
+    results: tuple[PublicRestaurantReadDTO, ...]
+
+
+@dataclass(frozen=True)
+class PublicMenuItemReadDTO:
+    id: int
+    menu_id: int
+    menu_name: str
+    category: str
+    name: str
+    description: str | None
+    price: Decimal
+    image_url: str | None
+    is_available: bool
+
+
+@dataclass(frozen=True)
+class PublicMenuItemPageReadDTO:
+    restaurant: PublicRestaurantReadDTO
+    count: int
+    page: int
+    page_size: int
+    results: tuple[PublicMenuItemReadDTO, ...]
