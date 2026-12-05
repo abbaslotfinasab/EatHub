@@ -24,7 +24,7 @@ urlpatterns = [
     path('api/ready/', release_readiness, name='release-readiness'),
     path('api/admin/', admin.site.urls),
     path('api/accounts/', include('accounts.urls', namespace='accounts')),
-    path('api/products/', include('products.urls', namespace='products')),
+    path('api/products/', include('products.urls', namespace='products')),\n    path('api/public/', include('products.public_urls', namespace='public')),
     path('api/catalog/', include('catalog.urls', namespace='catalog')),
     path('api/inventory/', include('inventory.urls', namespace='inventory')),
     path('api/purchase/', include('purchase.presentation.api.urls', namespace='purchase')),
