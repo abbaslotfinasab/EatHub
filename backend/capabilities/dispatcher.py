@@ -112,6 +112,7 @@ class CapabilityDispatcher:
                 self._audit_sink.record(audit_event(definition, context, "denied" if error.code in {
                     "ACTOR_NOT_ALLOWED", "TENANT_CONTEXT_INVALID", "PERMISSION_DENIED",
                     "CONSENT_REQUIRED", "CONFIRMATION_REQUIRED", "CAPABILITY_DISABLED",
+                    "DISCLOSURE_PURPOSE_NOT_ALLOWED", "RISK_POLICY_INVALID",
                 } else "failed"))
             raise
         except Exception as error:
