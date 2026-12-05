@@ -47,7 +47,7 @@ This matrix is the new capability policy, not a description of all historical be
 
 | Current payment state | Requested operation | Result |
 |---|---|---|
-| UNPAID | Record full CASH/CARD receipt for exact outstanding amount | PAID + one immutable receipt event |
+| UNPAID | Record full CASH/CARD receipt for exact outstanding amount in the order currency | PAID + one immutable receipt event |
 | PAID | Same idempotency key + same fingerprint | Return original receipt/result |
 | PAID | New key attempting another settlement | ALREADY_PAID conflict; no second event |
 | UNPAID | Partial or overpayment | AMOUNT_MISMATCH; no mutation |
@@ -115,7 +115,7 @@ sequenceDiagram
     Core->>DB: Revalidate quote/session; transactionally create order UNPAID + customer snapshot
     DB-->>Core: Committed order
     Core-->>Adapter: Order reference, amount due, UNPAID
-    Adapter-->>Customer: Order accepted; pay restaurant directly
+    Adapter-->>Customer: Order submitted; awaiting restaurant confirmation; pay restaurant directly
 ```
 
 ## 6. Sequence — in-person payment receipt
@@ -174,3 +174,32 @@ Before coding, resolve or explicitly defer:
 - Whether legacy PENDING/FAILED orders need a controlled manual reconciliation route.
 
 No schema, code, endpoint, deployment, frontend, or production behavior is changed by this appendix.
+
+
+## 9. Architecture review clarifications — monetary, identity, replay and acceptance
+
+### Monetary contract
+
+RecordInPersonPayment must include amount_minor (integer in the order currency's minor unit) and bind to the immutable order currency. The caller cannot select a different currency or request conversion. Internally use exact Decimal/integer arithmetic only; binary floating-point comparisons are prohibited. The amount must equal the exact outstanding amount in the order currency.
+
+### Customer identity snapshot
+
+The order-level immutable customer_first_name, customer_last_name and customer_phone snapshot is authoritative for the historical receipt and customer-safe order reads. Linking a mutable Customer profile is optional and separate. Profile updates must never rewrite the order snapshot.
+
+### Idempotency lifecycle and concurrency
+
+- Enforce uniqueness at the database level for (business, operation, idempotency_key) or an equivalently unambiguous scope.
+- Bind every key to a canonical request fingerprint and operation type; a key cannot be reused across order submission and payment receipt.
+- Keep key/fingerprint records for at least the full lifetime of the order and its financial/audit records. Archival must not free a key for reuse.
+- Serialize payment settlement with a tenant-scoped order row lock and transactional unique-key claim. Concurrent duplicate requests must yield exactly one committed receipt; retries with the same fingerprint return that result.
+- Same key with a different fingerprint returns IDEMPOTENCY_CONFLICT; different key against an already-paid order returns PAYMENT_ALREADY_PAID without another event.
+
+### Legacy payment reconciliation gate
+
+Before enabling receipt recording for legacy orders, generate a read-only report of PENDING/FAILED orders and their payment-event history. Define a documented, operator-reviewed reconciliation procedure. Unresolved legacy orders remain ineligible by default. Never infer paid/unpaid from free-text notes and never mass-rewrite legacy payment states.
+
+### Order submission versus restaurant acceptance
+
+Order submission does not mean restaurant acceptance. Channel responses must reflect the persisted order status. Until the restaurant's configured acceptance transition is committed, customer-facing text must say “submitted / awaiting restaurant confirmation,” not “accepted” or “confirmed.”
+
+These are design constraints only. Implementation still requires a separate reviewed PR, migration/data-impact assessment, staging rehearsal, and explicit production authorization.
