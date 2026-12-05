@@ -79,7 +79,7 @@ class DjangoMenuReadRepository:
         menus = (
             Menu.objects.filter(business_id=business.id, is_active=True)
             .prefetch_related(
-                Prefetch("items", queryset=MenuItem.objects.filter(is_available=True))
+                Prefetch("items", queryset=MenuItem.objects.filter(business_id=business.pk, is_available=True))
             )
             .order_by("sort_order")
         )
