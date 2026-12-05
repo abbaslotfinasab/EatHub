@@ -7,7 +7,8 @@ from products.application.menu_read_models import (
     MenuItemReadDTO,
     MenuReadDTO,
     PublicRestaurantMenuReadDTO,
-    PublicRestaurantReadDTO,\n    PublicMenuItemReadDTO,
+    PublicRestaurantReadDTO,
+    PublicMenuItemReadDTO,
 )
 from products.models import Menu, MenuItem
 
