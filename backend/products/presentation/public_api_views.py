@@ -15,7 +15,6 @@ from products.presentation.public_api_serializers import (
     PublicRestaurantOutputSerializer,
     PublicRestaurantQuerySerializer,
 )
-from products.serializers.menu_serializer import PublicRestaurantSerializer
 
 
 class PublicRestaurantListAPIView(APIView):
