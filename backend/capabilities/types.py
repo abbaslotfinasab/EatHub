@@ -76,6 +76,7 @@ class OperationEvidence:
     input_digest: str
     actor_id: str
     business_id: str | None = None
+    table_session_id: str | None = None
     verified_by_actor_id: str | None = None
 
     def matches(self, *, capability_id: str, version: str, input_digest: str,
@@ -87,6 +88,7 @@ class OperationEvidence:
             and bool(actor.actor_id)
             and self.actor_id == actor.actor_id
             and self.business_id == tenant.business_id
+            and self.table_session_id == tenant.table_session_id
         )
 
 

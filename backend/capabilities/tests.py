@@ -193,7 +193,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
         digest = payload_digest(self.input_data)
         evidence = OperationEvidence(
             capability_id="restaurant.get_profile", version="1.0.0", input_digest=digest,
-            actor_id="customer-1", business_id="business-1", verified_by_actor_id="customer-1",
+            actor_id="customer-1", business_id="business-1", table_session_id="session-1", verified_by_actor_id="customer-1",
         )
         valid_context = ExecutionContext(
             actor=actor, tenant=tenant, channel="chatgpt", disclosure_purpose="customer_restaurant_discovery", request_id="request-1",
@@ -206,6 +206,13 @@ class CapabilityRuntimeTests(SimpleTestCase):
         self.assert_code("CONSENT_REQUIRED", lambda: self.invoke(
             input_data={"name": "different"}, context=valid_context,
         ))
+        other_table_context = ExecutionContext(
+            actor=actor, tenant=TenantContext(business_id="business-1", table_session_id="session-2"),
+            channel="chatgpt", disclosure_purpose="customer_restaurant_discovery",
+            request_id="request-other-table", correlation_id="correlation-other-table",
+            idempotency_key="idem-other-table", consent=evidence, confirmation=evidence,
+        )
+        self.assert_code("CONSENT_REQUIRED", lambda: self.invoke(context=other_table_context))
         result = self.invoke(context=valid_context)
         self.assertEqual(result.data["message"], "hello guest")
 
