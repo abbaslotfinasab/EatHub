@@ -2,6 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from django.utils import timezone
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from products.bootstrap import list_orders_read
@@ -42,9 +43,11 @@ class DashboardAPIView(ExplicitApplicationTenantAPIView):
         )
 
         paginator = DashboardRecentOrdersPagination()
+        today = timezone.localdate().isoformat()
+        recent_order_filters = {"from_date": today, "to_date": today}
         order_count = list_orders_read(
             business_id=request.business_id,
-            filters={},
+            filters=recent_order_filters,
             ordering="-created_at",
             offset=0,
             limit=0,
@@ -56,7 +59,7 @@ class DashboardAPIView(ExplicitApplicationTenantAPIView):
         )
         recent_orders_page = list_orders_read(
             business_id=request.business_id,
-            filters={},
+            filters=recent_order_filters,
             ordering="-created_at",
             offset=max(paginator.page.start_index() - 1, 0),
             limit=len(page_indexes),
