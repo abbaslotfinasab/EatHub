@@ -1,50 +1,42 @@
-# ADR-015: Online payment provider boundary
+# ADR-015: Customer payment at the restaurant
 
-- Status: Proposed — online payment scope confirmed; provider and implementation require review
+- Status: Proposed — product decision confirmed; implementation details require review
 - Date: 2026-12-05
 - Related: ADR-007, ADR-008, ADR-009, ADR-013, ADR-014
 
 ## Context
 
-EatHub V1 includes online payment for QR-originated orders. Payment-provider details vary by market and merchant contract. Provider-specific behavior must not leak into the shared ordering capability or channel adapters.
+EatHub V1 supports QR-originated customer ordering. The customer pays the restaurant in person, outside EatHub's payment rails. EatHub records and manages the order and its payment status, but does not collect, process, hold, or settle the customer's money.
 
 ## Decision
 
-1. Online payment is in V1 scope.
-2. Payment integration is provider-agnostic at the application boundary. A Payment Provider adapter translates a canonical EatHub payment contract to a specific gateway.
-3. The server creates and persists a payment attempt tied to an immutable order quote/order reference before redirecting or handing the customer to the provider.
-4. A browser redirect or client-supplied success flag is never sufficient evidence of payment.
-5. Payment success is established only after server-side verification with the provider and/or a cryptographically authenticated provider webhook, according to the provider's documented protocol.
-6. Callback/webhook processing is authenticated, replay-resistant, idempotent, tenant-scoped, and auditable. Duplicate, delayed, out-of-order, and contradictory events are handled explicitly.
-7. Order/payment state transitions are enforced by the shared application core. Channel adapters cannot mark orders paid.
-8. The payment amount and currency are derived from the server-side quote. The client, model, and provider return parameters cannot override them.
-9. Secrets and sensitive payment data are not stored in logs. Card data is handled by the provider's hosted/approved flow; EatHub does not store raw card credentials.
-10. A failed, expired, or abandoned payment does not produce a paid order. Retry and reconciliation policies must be explicit.
-
-## Canonical lifecycle (conceptual)
-
-QUOTE_CONFIRMED → PAYMENT_PENDING → PAYMENT_VERIFIED → ORDER_CONFIRMED
-
-Failure/expiry paths remain distinct and must not be collapsed into a successful order state. Exact state names and transactional boundaries are implementation decisions.
+1. Customer payment is made directly to the restaurant in person (for example, at the counter or at the table, according to the restaurant's own process).
+2. Online checkout, payment gateway integration, card collection, wallet funding, escrow, split settlement, and EatHub-mediated payment collection are out of V1 scope.
+3. The server calculates and stores the authoritative order total in the immutable quote. The quote is an amount due to the restaurant, not a payment authorization or payment transaction.
+4. The order lifecycle must distinguish order submission/acceptance and preparation states from payment status. Payment status may include UNPAID, PAID, and, if required, PAYMENT_STATUS_UNKNOWN.
+5. Payment status must not be inferred from order submission, order acceptance, preparation, or fulfillment completion.
+6. If the restaurant records that an in-person payment was received, that action must be performed by an authenticated restaurant actor with the required tenant-scoped permission and an audit record. The source of that assertion must be retained (actor, time, method/reference where applicable).
+7. Customer-facing channels may display the restaurant's payment instructions and the current recorded payment status. They cannot mark an order paid based on customer text or model inference.
+8. No payment-provider adapter, payment webhook, payment attempt, or gateway credentials are required for this V1 scope.
+9. Any future online payment capability requires a new product decision and ADR covering provider onboarding, payment lifecycle, reconciliation, refunds, disputes, security, and regulatory responsibilities.
 
 ## Consequences
 
-- A provider-neutral Payment capability and provider adapter contract are required.
-- Payment attempts, provider references, idempotency keys, verification outcomes, and audit events must be persisted.
-- Webhook endpoints require signature/authentication verification, replay protection, rate limiting, and safe retry semantics.
-- Reconciliation is required for uncertain outcomes and provider outages.
-- A restaurant's payment configuration is tenant-scoped and must never be selected from model-generated input.
-- The actual gateway is selected only after market, merchant onboarding, fees, settlement, refund, and operational requirements are checked.
+- Restaurant operations need a secure capability to record/reconcile in-person payment, unless an equivalent audited capability already exists and passes architecture review.
+- Order and payment state must remain separate so an order can be accepted while still unpaid.
+- The customer quote must clearly communicate the amount due and that payment is made directly to the restaurant.
+- Reporting must not count an order as paid merely because it was submitted or accepted.
+- EatHub does not become a merchant of record or payment intermediary under this decision.
 
 ## Acceptance criteria
 
-- No client redirect alone can transition an order to paid.
-- Duplicate callbacks cannot double-confirm or double-charge an order.
-- Amount/currency mismatch is rejected and audited.
-- Tenant isolation is enforced for payment configuration and callbacks.
-- Failure, timeout, refund, and reconciliation paths are covered by tests.
-- Payment provider outages do not corrupt order state.
+- QR checkout never redirects the customer to an EatHub payment gateway.
+- No payment-provider credentials, payment attempt, or payment webhook are required for V1.
+- New orders are unpaid by default unless an authorized restaurant-side record proves payment was received.
+- Only an authorized restaurant actor or trusted existing restaurant payment integration can record payment receipt.
+- Payment status changes are tenant-scoped, idempotent where applicable, and auditable.
+- Customer channels cannot self-assert payment completion.
 
 ## Not decided here
 
-Specific gateway/vendor, supported currencies, split settlement, tips/service charges, refunds policy, chargebacks, and production credentials are not decided or authorized by this ADR.
+Whether payment is taken at the counter or table, accepted in-person methods (cash/card/POS), whether the restaurant records payment through an existing POS integration or a private EatHub capability, and any future online-payment scope are not decided here.
