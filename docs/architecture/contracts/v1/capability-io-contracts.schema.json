@@ -1,0 +1,913 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eathub.ir/schemas/capability-io/v1",
+  "title": "EatHub Capability Input and Output Contracts v1",
+  "description": "Proposed transport-neutral input and output DTO schemas for the initial EatHub capability catalog. Actor, tenant, channel, permissions and table session authority are resolved server-side.",
+  "$defs": {
+    "opaqueId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "pageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      }
+    },
+    "pageResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "has_more"
+      ],
+      "properties": {
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048
+        }
+      }
+    },
+    "money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "amount_minor",
+        "currency"
+      ],
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "restaurantRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        }
+      }
+    },
+    "restaurantDiscoverInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "near": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "properties": {
+            "latitude": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "longitude": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "radius_m": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 50000
+            }
+          }
+        },
+        "cuisine": {
+          "type": "array",
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "page": {
+          "$ref": "#/$defs/pageRequest"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "query"
+          ]
+        },
+        {
+          "required": [
+            "near"
+          ]
+        }
+      ]
+    },
+    "restaurantProfileInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restaurant"
+      ],
+      "properties": {
+        "restaurant": {
+          "$ref": "#/$defs/restaurantRef"
+        }
+      }
+    },
+    "menuGetPublicInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restaurant"
+      ],
+      "properties": {
+        "restaurant": {
+          "$ref": "#/$defs/restaurantRef"
+        },
+        "page": {
+          "$ref": "#/$defs/pageRequest"
+        }
+      }
+    },
+    "menuSearchItemsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restaurant"
+      ],
+      "properties": {
+        "restaurant": {
+          "$ref": "#/$defs/restaurantRef"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "dietary_tags": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "available_only": {
+          "type": "boolean",
+          "default": true
+        },
+        "page": {
+          "$ref": "#/$defs/pageRequest"
+        }
+      }
+    },
+    "menuGetItemInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restaurant",
+        "item_ref"
+      ],
+      "properties": {
+        "restaurant": {
+          "$ref": "#/$defs/restaurantRef"
+        },
+        "item_ref": {
+          "$ref": "#/$defs/opaqueId"
+        }
+      }
+    },
+    "tableResolveContextInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qr_token"
+      ],
+      "properties": {
+        "qr_token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512
+        }
+      }
+    },
+    "customerResolveIdentityInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "lookup_linked",
+            "begin_verification",
+            "complete_verification"
+          ]
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "pattern": "^\\\\+[1-9][0-9]{6,14}$"
+        },
+        "challenge_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "verification_code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12
+        }
+      }
+    },
+    "cartCreateDraftInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table_session_ref"
+      ],
+      "properties": {
+        "table_session_ref": {
+          "$ref": "#/$defs/opaqueId"
+        }
+      }
+    },
+    "cartUpdateDraftInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_ref",
+        "items"
+      ],
+      "properties": {
+        "draft_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "menu_item_ref",
+              "quantity"
+            ],
+            "properties": {
+              "menu_item_ref": {
+                "$ref": "#/$defs/opaqueId"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99
+              },
+              "modifier_refs": {
+                "type": "array",
+                "maxItems": 30,
+                "items": {
+                  "$ref": "#/$defs/opaqueId"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "checkoutCreateQuoteInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_ref"
+      ],
+      "properties": {
+        "draft_ref": {
+          "$ref": "#/$defs/opaqueId"
+        }
+      }
+    },
+    "checkoutConfirmInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quote_ref",
+        "quote_version",
+        "quote_hash",
+        "consent",
+        "customer"
+      ],
+      "properties": {
+        "quote_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "quote_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quote_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "consent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "accepted",
+            "displayed_summary_hash"
+          ],
+          "properties": {
+            "accepted": {
+              "const": true
+            },
+            "displayed_summary_hash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "customer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "first_name",
+            "last_name",
+            "phone"
+          ],
+          "properties": {
+            "first_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "last_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 7,
+              "maxLength": 20,
+              "pattern": "^\\\\+[1-9][0-9]{6,14}$"
+            }
+          }
+        }
+      }
+    },
+    "ordersGetStatusInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order_ref"
+      ],
+      "properties": {
+        "order_ref": {
+          "$ref": "#/$defs/opaqueId"
+        }
+      }
+    },
+    "ordersCancelInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order_ref",
+        "confirmation"
+      ],
+      "properties": {
+        "order_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "reason_code": {
+          "enum": [
+            "CUSTOMER_REQUEST",
+            "DUPLICATE",
+            "OTHER"
+          ]
+        },
+        "confirmation": {
+          "const": true
+        }
+      }
+    },
+    "restaurantPublicDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restaurant_ref",
+        "slug",
+        "display_name"
+      ],
+      "properties": {
+        "restaurant_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "cuisine": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "public_address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "accepting_orders": {
+          "type": "boolean"
+        }
+      }
+    },
+    "menuItemPublicDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item_ref",
+        "name",
+        "price",
+        "availability"
+      ],
+      "properties": {
+        "item_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "price": {
+          "$ref": "#/$defs/money"
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "unavailable",
+            "limited"
+          ]
+        },
+        "modifier_groups": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "tableContextDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table_session_ref",
+        "restaurant",
+        "expires_at"
+      ],
+      "properties": {
+        "table_session_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "restaurant": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "slug",
+            "display_name"
+          ],
+          "properties": {
+            "slug": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "display_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          }
+        },
+        "table_label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "customerIdentityDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "linked",
+            "verification_required",
+            "verified",
+            "not_found"
+          ]
+        },
+        "challenge_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "masked_phone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        }
+      }
+    },
+    "draftDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_ref",
+        "status"
+      ],
+      "properties": {
+        "draft_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "status": {
+          "const": "DRAFT"
+        },
+        "item_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "quoteDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quote_ref",
+        "quote_version",
+        "quote_hash",
+        "currency",
+        "lines",
+        "total",
+        "expires_at"
+      ],
+      "properties": {
+        "quote_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "quote_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quote_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "total": {
+          "$ref": "#/$defs/money"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "payment_instruction": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "orderSubmissionDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order_ref",
+        "order_status",
+        "restaurant_acceptance",
+        "payment_status",
+        "amount_due"
+      ],
+      "properties": {
+        "order_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "order_status": {
+          "const": "SUBMITTED"
+        },
+        "restaurant_acceptance": {
+          "const": "AWAITING_CONFIRMATION"
+        },
+        "payment_status": {
+          "const": "UNPAID"
+        },
+        "amount_due": {
+          "$ref": "#/$defs/money"
+        },
+        "payment_instruction": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "orderStatusDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order_ref",
+        "order_status",
+        "payment_status"
+      ],
+      "properties": {
+        "order_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "order_status": {
+          "enum": [
+            "PENDING",
+            "CONFIRMED",
+            "PREPARING",
+            "READY",
+            "COMPLETED",
+            "CANCELLED",
+            "FAILED"
+          ]
+        },
+        "payment_status": {
+          "enum": [
+            "UNPAID",
+            "PAID",
+            "PENDING",
+            "FAILED",
+            "REFUNDED"
+          ]
+        },
+        "amount_due": {
+          "$ref": "#/$defs/money"
+        },
+        "customer_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      }
+    },
+    "emptyData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {}
+    },
+    "itemListData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "page": {
+          "$ref": "#/$defs/pageResult"
+        }
+      }
+    },
+    "capabilityDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "input",
+        "output"
+      ],
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "input": {
+          "type": "object"
+        },
+        "output": {
+          "type": "object"
+        }
+      }
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\\\.(0|[1-9][0-9]*)\\\\.(0|[1-9][0-9]*)$"
+    }
+  },
+  "capabilities": {
+    "restaurant.discover": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/restaurantDiscoverInput"
+      },
+      "output": {
+        "$ref": "#/$defs/itemListData"
+      }
+    },
+    "restaurant.get_profile": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/restaurantProfileInput"
+      },
+      "output": {
+        "$ref": "#/$defs/restaurantPublicDto"
+      }
+    },
+    "menu.get_public": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/menuGetPublicInput"
+      },
+      "output": {
+        "$ref": "#/$defs/itemListData"
+      }
+    },
+    "menu.search_items": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/menuSearchItemsInput"
+      },
+      "output": {
+        "$ref": "#/$defs/itemListData"
+      }
+    },
+    "menu.get_item": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/menuGetItemInput"
+      },
+      "output": {
+        "$ref": "#/$defs/menuItemPublicDto"
+      }
+    },
+    "table.resolve_context": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/tableResolveContextInput"
+      },
+      "output": {
+        "$ref": "#/$defs/tableContextDto"
+      }
+    },
+    "customer.resolve_identity": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/customerResolveIdentityInput"
+      },
+      "output": {
+        "$ref": "#/$defs/customerIdentityDto"
+      }
+    },
+    "cart.create_draft": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/cartCreateDraftInput"
+      },
+      "output": {
+        "$ref": "#/$defs/draftDto"
+      }
+    },
+    "cart.update": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/cartUpdateDraftInput"
+      },
+      "output": {
+        "$ref": "#/$defs/draftDto"
+      }
+    },
+    "checkout.create_quote": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/checkoutCreateQuoteInput"
+      },
+      "output": {
+        "$ref": "#/$defs/quoteDto"
+      }
+    },
+    "checkout.confirm": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/checkoutConfirmInput"
+      },
+      "output": {
+        "$ref": "#/$defs/orderSubmissionDto"
+      }
+    },
+    "orders.get_status": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/ordersGetStatusInput"
+      },
+      "output": {
+        "$ref": "#/$defs/orderStatusDto"
+      }
+    },
+    "orders.cancel": {
+      "version": "1.0.0",
+      "input": {
+        "$ref": "#/$defs/ordersCancelInput"
+      },
+      "output": {
+        "$ref": "#/$defs/orderStatusDto"
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capabilities"
+  ],
+  "properties": {
+    "capabilities": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/capabilityDefinition"
+      }
+    }
+  }
+}

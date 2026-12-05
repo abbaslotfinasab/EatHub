@@ -1,0 +1,667 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eathub.ir/schemas/capability-contracts/v1",
+  "title": "EatHub Canonical Capability Contract Primitives v1",
+  "description": "Transport-neutral schema primitives for the proposed EatHub capability registry. Actor and tenant context are server-resolved and are not caller-authoritative.",
+  "$defs": {
+    "opaqueId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "capabilityId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 currency code."
+    },
+    "money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "amount_minor",
+        "currency"
+      ],
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "$ref": "#/$defs/currency"
+        }
+      }
+    },
+    "pageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      }
+    },
+    "pageResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "has_more"
+      ],
+      "properties": {
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048
+        },
+        "has_more": {
+          "type": "boolean"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "retryable",
+        "correlation_id"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,79}$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "details": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "field",
+              "code"
+            ],
+            "properties": {
+              "field": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "code": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/opaqueId"
+        }
+      }
+    },
+    "resultMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "version",
+        "request_id",
+        "correlation_id"
+      ],
+      "properties": {
+        "capability": {
+          "$ref": "#/$defs/capabilityId"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "request_id": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "page": {
+          "$ref": "#/$defs/pageResult"
+        }
+      }
+    },
+    "successEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data",
+        "meta"
+      ],
+      "properties": {
+        "data": {
+          "type": "object"
+        },
+        "meta": {
+          "$ref": "#/$defs/resultMeta"
+        }
+      }
+    },
+    "failureEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/error"
+        }
+      }
+    },
+    "publicRestaurantRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        }
+      }
+    },
+    "restaurantDiscoverInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "near": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "properties": {
+            "latitude": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "longitude": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "radius_m": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 50000
+            }
+          }
+        },
+        "cuisine": {
+          "type": "array",
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "page": {
+          "$ref": "#/$defs/pageRequest"
+        }
+      }
+    },
+    "menuSearchInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "restaurant"
+      ],
+      "properties": {
+        "restaurant": {
+          "$ref": "#/$defs/publicRestaurantRef"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "category_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "dietary_tags": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "available_only": {
+          "type": "boolean",
+          "default": true
+        },
+        "page": {
+          "$ref": "#/$defs/pageRequest"
+        }
+      }
+    },
+    "tableResolveInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qr_token"
+      ],
+      "properties": {
+        "qr_token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512
+        }
+      },
+      "description": "QR token is accepted only as a resolver secret; never echo it in output, logs or errors."
+    },
+    "createQuoteInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "draft_ref"
+      ],
+      "properties": {
+        "draft_ref": {
+          "$ref": "#/$defs/opaqueId"
+        }
+      }
+    },
+    "confirmCheckoutInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quote_ref",
+        "quote_version",
+        "quote_hash",
+        "consent",
+        "customer"
+      ],
+      "properties": {
+        "quote_ref": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "quote_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quote_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "consent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "accepted",
+            "displayed_summary_hash"
+          ],
+          "properties": {
+            "accepted": {
+              "const": true
+            },
+            "displayed_summary_hash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "customer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "first_name",
+            "last_name",
+            "phone"
+          ],
+          "properties": {
+            "first_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "last_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 7,
+              "maxLength": 20,
+              "pattern": "^\\+[1-9][0-9]{6,14}$"
+            }
+          }
+        }
+      }
+    },
+    "ordersGetStatusInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order_ref"
+      ],
+      "properties": {
+        "order_ref": {
+          "$ref": "#/$defs/opaqueId"
+        }
+      }
+    },
+    "capabilityMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "effect",
+        "risk",
+        "allowed_actor_types",
+        "tenant_mode",
+        "required_scopes",
+        "confirmation",
+        "idempotency",
+        "data_classification",
+        "rate_limit_class",
+        "availability",
+        "summary",
+        "description",
+        "allowed_disclosure_purposes",
+        "audit",
+        "input_schema",
+        "output_schema"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/capabilityId"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "effect": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "allowed_actor_types": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "anonymous_customer",
+              "customer",
+              "restaurant_member",
+              "platform_operator",
+              "system"
+            ]
+          }
+        },
+        "tenant_mode": {
+          "enum": [
+            "public",
+            "table_session",
+            "required",
+            "platform"
+          ]
+        },
+        "required_scopes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_:.-]{1,99}$"
+          }
+        },
+        "confirmation": {
+          "enum": [
+            "none",
+            "explicit_user",
+            "operator"
+          ]
+        },
+        "idempotency": {
+          "enum": [
+            "not_applicable",
+            "required",
+            "server_deduplicated"
+          ]
+        },
+        "data_classification": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ]
+        },
+        "rate_limit_class": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "availability": {
+          "enum": [
+            "proposed",
+            "implemented",
+            "deprecated",
+            "disabled"
+          ]
+        },
+        "input_schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output_schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deprecation": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "replacement",
+            "announced_at",
+            "sunset_at"
+          ],
+          "properties": {
+            "replacement": {
+              "$ref": "#/$defs/capabilityId"
+            },
+            "announced_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "sunset_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "allowed_disclosure_purposes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{2,79}$"
+          }
+        },
+        "audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "event_class",
+            "fields"
+          ],
+          "properties": {
+            "event_class": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 80
+              }
+            }
+          }
+        }
+      }
+    },
+    "invocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "version",
+        "request_id",
+        "correlation_id",
+        "input"
+      ],
+      "properties": {
+        "capability": {
+          "$ref": "#/$defs/capabilityId"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "request_id": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "correlation_id": {
+          "$ref": "#/$defs/opaqueId"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 200
+        },
+        "input": {
+          "type": "object"
+        },
+        "locale": {
+          "type": "string",
+          "maxLength": 35
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "capability": "menu.search_items",
+      "version": "1.0.0",
+      "request_id": "req_01HXYZABCDE12345",
+      "correlation_id": "corr_01HXYZABCDE12345",
+      "input": {
+        "restaurant": {
+          "slug": "cafe-example"
+        },
+        "query": "espresso",
+        "available_only": true,
+        "page": {
+          "limit": 20
+        }
+      }
+    },
+    {
+      "capability": "checkout.confirm",
+      "version": "1.0.0",
+      "request_id": "req_01HXYZABCDE12346",
+      "correlation_id": "corr_01HXYZABCDE12346",
+      "idempotency_key": "idem_01HXYZABCDE123456789",
+      "input": {
+        "quote_ref": "quote_01HXYZABCDE12345",
+        "quote_version": 1,
+        "quote_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "consent": {
+          "accepted": true,
+          "displayed_summary_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "customer": {
+          "first_name": "Sara",
+          "last_name": "Example",
+          "phone": "+4915112345678"
+        }
+      }
+    }
+  ]
+}
