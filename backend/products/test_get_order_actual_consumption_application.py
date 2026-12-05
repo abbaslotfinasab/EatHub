@@ -50,8 +50,7 @@ class GetOrderActualConsumptionApplicationTests(SimpleTestCase):
 
 
 class DjangoOrderActualConsumptionReadRepositoryTests(SimpleTestCase):
-    @patch("products.infrastructure.django.order_actual_consumption_read_repository.OrderInventoryService.resolve_requirement_ingredients")
-    def test_maps_tenant_scoped_requirements_and_actual_totals(self, resolve_ingredients):
+    def test_maps_tenant_scoped_requirements_and_actual_totals(self):
         order = SimpleNamespace(pk=7)
         order_query = SimpleNamespace(only=lambda *fields: SimpleNamespace(first=lambda: order))
         requirement = SimpleNamespace(
@@ -79,14 +78,15 @@ class DjangoOrderActualConsumptionReadRepositoryTests(SimpleTestCase):
         order_manager = SimpleNamespace(filter=Mock(return_value=order_query))
         requirement_manager = SimpleNamespace(filter=Mock(return_value=requirement_query))
         consumption_manager = SimpleNamespace(filter=Mock(return_value=aggregate_query))
+        resolve_ingredients = Mock(return_value=[SimpleNamespace(id=13, name="Flour")])
         with (
             patch.object(Order, "objects", order_manager),
             patch.object(OrderItemIngredientRequirement, "objects", requirement_manager),
             patch.object(OrderInventoryConsumptionLine, "objects", consumption_manager),
         ):
-            resolve_ingredients.return_value = [SimpleNamespace(id=13, name="Flour")]
-
-            result = DjangoOrderActualConsumptionReadRepository().get_for_order(42, 7)
+            result = DjangoOrderActualConsumptionReadRepository(
+                resolve_ingredients=resolve_ingredients
+            ).get_for_order(42, 7)
 
         order_manager.filter.assert_called_once_with(business_id=42, pk=7)
         requirement_manager.filter.assert_called_once_with(
@@ -119,7 +119,9 @@ class DjangoOrderActualConsumptionReadRepositoryTests(SimpleTestCase):
         order_query = SimpleNamespace(only=lambda *fields: SimpleNamespace(first=lambda: None))
         order_manager = SimpleNamespace(filter=Mock(return_value=order_query))
         with patch.object(Order, "objects", order_manager):
-            result = DjangoOrderActualConsumptionReadRepository().get_for_order(42, 7)
+            result = DjangoOrderActualConsumptionReadRepository(
+                resolve_ingredients=Mock()
+            ).get_for_order(42, 7)
         self.assertIsNone(result)
         order_manager.filter.assert_called_once_with(business_id=42, pk=7)
 
@@ -131,11 +133,13 @@ class DjangoOrderActualConsumptionReadRepositoryTests(SimpleTestCase):
         )
         order_manager = SimpleNamespace(filter=Mock(return_value=order_query))
         requirement_manager = SimpleNamespace(filter=Mock(return_value=requirement_query))
+        resolve_ingredients = Mock()
         with (
             patch.object(Order, "objects", order_manager),
             patch.object(OrderItemIngredientRequirement, "objects", requirement_manager),
-            patch("products.infrastructure.django.order_actual_consumption_read_repository.OrderInventoryService.resolve_requirement_ingredients") as resolve,
         ):
-            result = DjangoOrderActualConsumptionReadRepository().get_for_order(42, 7)
+            result = DjangoOrderActualConsumptionReadRepository(
+                resolve_ingredients=resolve_ingredients
+            ).get_for_order(42, 7)
         self.assertEqual(result, OrderActualConsumptionReadResult(order_id=7, requirements=()))
-        resolve.assert_not_called()
+        resolve_ingredients.assert_not_called()

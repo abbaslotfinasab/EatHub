@@ -11,11 +11,11 @@ from products.models import (
     OrderInventoryConsumptionLine,
     OrderItemIngredientRequirement,
 )
-from products.services.order_inventory_service import OrderInventoryService
-
-
 class DjangoOrderActualConsumptionReadRepository:
     """Map order requirements and consumption aggregates to scalar read DTOs."""
+
+    def __init__(self, *, resolve_ingredients):
+        self._resolve_ingredients = resolve_ingredients
 
     def get_for_order(
         self, business_id: int, order_id: int
@@ -43,7 +43,7 @@ class DjangoOrderActualConsumptionReadRepository:
             )
 
         ingredient_ids = sorted({item.ingredient_id for item in requirements})
-        ingredient_rows = OrderInventoryService.resolve_requirement_ingredients(
+        ingredient_rows = self._resolve_ingredients(
             business_id=business_id,
             ingredient_ids=ingredient_ids,
         )

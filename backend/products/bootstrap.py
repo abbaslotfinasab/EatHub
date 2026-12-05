@@ -41,6 +41,7 @@ from products.infrastructure.django.order_refund_repository import DjangoOrderRe
 from products.infrastructure.django.order_refund_read_repository import DjangoOrderRefundReadRepository
 from products.infrastructure.django.order_status_history_read_repository import DjangoOrderStatusHistoryReadRepository
 from products.infrastructure.django.order_actual_consumption_read_repository import DjangoOrderActualConsumptionReadRepository
+from products.services.order_inventory_service import OrderInventoryService
 from products.infrastructure.django.order_payment_event_read_repository import DjangoOrderPaymentEventReadRepository
 from products.infrastructure.django.order_actual_consumption_repository import DjangoOrderActualConsumptionRepository
 from products.infrastructure.django.order_status_update_repository import (
@@ -333,5 +334,7 @@ def get_order_status_history(*, business_id: int, order_id: int):
 def get_order_actual_consumption(*, business_id: int, order_id: int):
     """Compose the tenant-scoped actual order-consumption read query."""
     return GetOrderActualConsumption(
-        DjangoOrderActualConsumptionReadRepository()
+        DjangoOrderActualConsumptionReadRepository(
+            resolve_ingredients=OrderInventoryService.resolve_requirement_ingredients
+        )
     ).execute(business_id=business_id, order_id=order_id)
