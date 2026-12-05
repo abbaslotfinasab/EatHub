@@ -40,7 +40,7 @@ class OrderListAPIView(ExplicitApplicationTenantAPIView):
         page_indexes = paginator.paginate_queryset(
             range(count_page.count), request, view=self
         )
-        offset = paginator.page.start_index() - 1
+        offset = max(paginator.page.start_index() - 1, 0)
         page = list_orders_read(
             business_id=request.business_id,
             filters=filters,
