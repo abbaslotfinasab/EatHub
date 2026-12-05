@@ -184,3 +184,25 @@ class PublicRestaurantAndMenuAPITests(APITestCase):
         self.assertEqual(response.data["restaurant"]["slug"], self.restaurant.slug)
         self.assertEqual(len(response.data["menus"]), 1)
         self.assertEqual(response.data["menus"][0]["items"][0]["id"], self.noodles.pk)
+
+
+    def test_legacy_public_menu_does_not_leak_item_with_mismatched_business(self):
+        mismatched = MenuItem.objects.create(
+            business=self.other_restaurant,
+            menu=self.menu,
+            name="Cross-tenant leak candidate",
+            price=Decimal("99.00"),
+            is_available=True,
+        )
+
+        response = self.client.get(
+            f"/api/public/restaurants/{self.restaurant.slug}/menu/"
+        )
+        returned_ids = {
+            item["id"]
+            for menu in response.data["menus"]
+            for item in menu["items"]
+        }
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn(mismatched.pk, returned_ids)
