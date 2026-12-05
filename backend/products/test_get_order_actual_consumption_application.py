@@ -45,7 +45,7 @@ class GetOrderActualConsumptionApplicationTests(SimpleTestCase):
         ).read_text(encoding="utf-8")
         self.assertNotRegex(
             source,
-            r"(^|\\n)\\s*(from|import) (django|rest_framework|products\\.models|products\\.services|products\\.infrastructure)",
+            r"(^|\n)\s*(from|import) (django|rest_framework|products\.models|products\.services|products\.infrastructure)",
         )
 
 
