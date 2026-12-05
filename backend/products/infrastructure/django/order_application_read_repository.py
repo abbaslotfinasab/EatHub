@@ -72,7 +72,9 @@ class DjangoOrderApplicationReadRepository:
                 "total_price": item.total_price, "notes": item.notes,
             })
         balances = {}
-        for row in CustomerTransaction.objects.filter(\n            order_id__in=ids, account__business_id=business_id\n        ).order_by(
+        for row in CustomerTransaction.objects.filter(
+            order_id__in=ids, account__business_id=business_id
+        ).order_by(
             "order_id", "-created_at", "-pk"
         ).values("order_id", "balance_after"):
             balances.setdefault(row["order_id"], row["balance_after"])
