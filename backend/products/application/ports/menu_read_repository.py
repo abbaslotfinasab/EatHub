@@ -2,7 +2,7 @@ from typing import Protocol
 
 from products.application.menu_read_models import (
     MenuReadDTO,
-    PublicRestaurantMenuReadDTO,
+    PublicRestaurantMenuReadDTO,\n    PublicRestaurantReadDTO,\n    PublicRestaurantPageReadDTO,\n    PublicMenuItemReadDTO,
 )
 
 
@@ -16,4 +16,23 @@ class MenuReadRepository(Protocol):
         ...
 
     def get_public_restaurant_menu(self, slug: str) -> PublicRestaurantMenuReadDTO | None:
+        ...
+
+
+    def list_public_restaurants(
+        self, *, query: str, offset: int, limit: int
+    ) -> tuple[int, tuple[PublicRestaurantReadDTO, ...]]:
+        ...
+
+    def get_public_restaurant(self, slug: str) -> PublicRestaurantReadDTO | None:
+        ...
+
+    def search_public_menu_items(
+        self, *, slug: str, query: str, category: str, offset: int, limit: int
+    ) -> tuple[PublicRestaurantReadDTO, int, tuple[PublicMenuItemReadDTO, ...]] | None:
+        ...
+
+    def get_public_menu_item(
+        self, *, slug: str, item_id: int
+    ) -> PublicMenuItemReadDTO | None:
         ...
