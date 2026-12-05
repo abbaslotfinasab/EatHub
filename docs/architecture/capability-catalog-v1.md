@@ -14,7 +14,19 @@ Actor types: `anonymous_customer`, `customer`, `restaurant_member`, `platform_op
 
 Risk: low/medium/high/critical. Confirmation: none/explicit_user/operator. Tenant mode: public/table_session/required/platform.
 
-## 2. Public discovery and menu
+## 2. Data disclosure purpose
+
+Every capability output is disclosed only for its declared purpose and the current actor/channel context, consistent with ADR-013. Initial purposes are:
+- Restaurant discovery/profile: help a customer discover and select a restaurant.
+- Public menu: help a customer inspect and select currently published menu items.
+- Table context: establish the selected restaurant/table context for the current visit.
+- Customer identity: link or verify a customer-controlled identity; never infer identity.
+- Cart/checkout: prepare, quote and submit the customer's explicitly requested order.
+- Order status/cancellation: let an authorized customer understand or request a permitted change to their own order.
+
+These purposes are not blanket consent for marketing, profiling, cross-restaurant analytics, or unrelated CRM access.
+
+## 3. Public discovery and menu
 
 | Capability | Effect / risk | Actors | Tenant mode | Required scope | Confirmation | Idempotency | Data |
 |---|---|---|---|---|---|---|---|
@@ -30,7 +42,7 @@ Rules:
 - Availability is a server-owned hint at read time; quote creation revalidates it.
 - Public capabilities do not accept authoritative `business_id`; use public slug or server-resolved opaque public reference.
 
-## 3. QR table context and customer identity
+## 4. QR table context and customer identity
 
 | Capability | Effect / risk | Actors | Tenant mode | Required scope | Confirmation | Idempotency | Data |
 |---|---|---|---|---|---|---|---|
@@ -43,7 +55,7 @@ Rules:
 - `customer.resolve_identity` may resolve an already-linked identity or begin a proof-of-control flow. It MUST NOT merge accounts or treat entered phone number, provider username, display name or model inference as proof.
 - During QR checkout, the order captures first name, last name and phone as an immutable order snapshot. The customer may remain anonymous if no verified account link exists. OTP requirements remain a separate product/security decision.
 
-## 4. Cart and checkout
+## 5. Cart and checkout
 
 | Capability | Effect / risk | Actors | Tenant mode | Required scope | Confirmation | Idempotency | Data |
 |---|---|---|---|---|---|---|---|
@@ -60,7 +72,7 @@ Rules:
 - Submission creates the order once, initially `UNPAID`; payment is made directly to the restaurant in person. EatHub does not collect money in V1.
 - `checkout.confirm` must not imply restaurant acceptance. The returned state is submitted/awaiting restaurant confirmation until a persisted restaurant acceptance transition exists.
 
-## 5. Order access and cancellation
+## 6. Order access and cancellation
 
 | Capability | Effect / risk | Actors | Tenant mode | Required scope | Confirmation | Idempotency | Data |
 |---|---|---|---|---|---|---|---|
@@ -74,7 +86,7 @@ Rules:
 - Customer-safe status output excludes staff notes, payment audit internals, customer balances, private phone details and unrelated tenant data.
 - Payment state remains separate from order lifecycle. Customer text such as “I paid” never marks an order paid.
 
-## 6. Operator and platform namespaces
+## 7. Operator and platform namespaces
 
 The following are namespace families, not wildcard capabilities:
 - `restaurant_ops.*`
@@ -91,7 +103,7 @@ No wildcard entry or blanket scope is allowed. Each concrete operation must decl
 
 Platform operations require a distinct platform principal and separate policy domain. Restaurant membership, provider identity, model context or Django superuser status must not silently grant platform authority.
 
-## 7. Registry metadata example
+## 8. Registry metadata example
 
 The following is illustrative metadata for a public menu read; it is not evidence that a runtime registry exists.
 
@@ -107,12 +119,14 @@ The following is illustrative metadata for a public menu read; it is not evidenc
   "confirmation": "none",
   "idempotency": "not_applicable",
   "data_classification": "public",
+  "allowed_disclosure_purposes": ["customer_restaurant_discovery"],
+  "audit": {"event_class": "capability.read", "fields": ["capability", "version", "actor_type", "correlation_id", "outcome"]},
   "rate_limit_class": "public_read",
   "availability": "proposed"
 }
 ```
 
-## 8. Publication order
+## 9. Publication order
 
 Recommended first vertical slice:
 1. `restaurant.discover`
@@ -129,7 +143,7 @@ Recommended first vertical slice:
 
 This order intentionally starts with public read-only capabilities, then introduces table-session writes and quote-bound checkout. `customer.resolve_identity` is published only after a proof-of-control design is implemented and tested. Operator and platform capabilities remain unpublished until the private API/CLI parity and authorization work is complete.
 
-## 9. Mapping to adapters
+## 10. Mapping to adapters
 
 REST, MCP and Bot adapters may use different wire-level names and response wrappers, but each must map to the same canonical capability ID/version and Application handler. Adapter-specific schemas may add protocol-required wrapper fields only; they may not change business inputs, policy, pricing, state transitions or error semantics.
 
