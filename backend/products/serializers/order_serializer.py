@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from accounts.serializers.business_serializer import BusinessSerializer
-from products.models import Customer, Order, CustomerTransaction
+from products.models import Customer, Order
 from products.serializers.customer_serializer import CustomerSerializer
 
 
