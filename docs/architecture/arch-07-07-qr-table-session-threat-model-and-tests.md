@@ -49,7 +49,7 @@
 4. No LLM/provider/client-supplied tenant or table value can override server-resolved context.
 5. A revoked credential cannot mint new sessions; a revoked/expired session cannot invoke table-scoped capabilities.
 6. A handoff code can be consumed at most once, including under concurrent requests.
-7. Raw QR, session and handoff secrets never appear in persistent storage, logs, traces, analytics or model-visible output (except the one-time handoff code at the explicitly defined user handoff boundary).
+7. Raw QR and session bearer secrets never appear in persistent storage, logs, traces, analytics or model-visible output. The one-time handoff code is presented only by the resolver handoff surface and must be intercepted/exchanged by trusted adapter code before LLM dispatch; it is never included in model prompts, tool outputs or conversation history.
 8. Order table/session attribution is immutable once submitted.
 9. All failure paths are fail-closed and do not reveal cross-tenant existence information.
 
@@ -70,7 +70,7 @@
 - Expired and revoked sessions fail on the next protected request.
 - TableSession cannot be used with another business/table.
 - Parent QR revocation/table deactivation invalidates sessions according to the immediate-revocation rule.
-- Session secret is not returned to the model or stored in plaintext.
+- Session secret is not returned to the model or stored in plaintext; the one-time handoff code is intercepted before LLM dispatch.
 - Two customers scanning the same QR cannot read or mutate each other's carts/orders.
 
 ### Handoff
@@ -79,7 +79,7 @@
 - Two concurrent exchanges result in exactly one success.
 - Code bound to one provider/channel cannot be exchanged by a different provider when channel binding is configured.
 - Arbitrary redirect destinations are rejected.
-- Fallback code is short-lived, one-time and does not disclose internal IDs.
+- Fallback code is short-lived, one-time and does not disclose internal IDs; the trusted channel adapter consumes it before forwarding the message to the model.
 
 ### Tenant and capability enforcement
 - Caller-supplied `business_id`, `table_id`, `table_session_id` and actor fields are rejected/ignored and never override server context.
