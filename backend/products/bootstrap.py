@@ -1,5 +1,11 @@
 from django.db import transaction
 
+from products.application.list_orders import ListOrders
+from products.application.get_order_detail import GetOrderDetail
+from products.infrastructure.django.order_application_read_repository import (
+    DjangoOrderApplicationReadRepository,
+)
+
 from catalog.application.exceptions import ProductsUnavailable
 from catalog.bootstrap import resolve_active_products
 from composition.recipe_queries import RecipeUnavailable, get_recipe_for_business
@@ -335,13 +341,6 @@ def get_order_actual_consumption(*, business_id: int, order_id: int):
             resolve_ingredients=OrderInventoryService.resolve_requirement_ingredients
         )
     ).execute(business_id=business_id, order_id=order_id)
-
-
-from products.application.list_orders import ListOrders
-from products.application.get_order_detail import GetOrderDetail
-from products.infrastructure.django.order_application_read_repository import (
-    DjangoOrderApplicationReadRepository,
-)
 
 
 def list_orders_read(*, business_id: int, filters: dict, ordering: str, offset: int, limit: int):
