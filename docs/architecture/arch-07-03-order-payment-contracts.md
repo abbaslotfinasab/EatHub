@@ -1,7 +1,7 @@
 # ARCH-07.03 Appendix — State Transitions, Error Contracts & Sequences
 
 **Status:** Proposed design supplement; no implementation authorization  
-**Baseline:** `develop` at `d0fa92cecba9e431c48604df08def3f16af878a1`  
+**Baseline:** `develop` at `3ab59542d49e16e40a97f61cb007e406b6e08580`  
 **Parent design:** `arch-07-03-order-in-person-payment-capabilities.md`
 
 ## 1. Verified gap: generic payment mutation can currently mark an order PAID
