@@ -29,17 +29,21 @@ Contract versioning:
 - Every request and audit record stores the resolved capability version.
 - Adapters negotiate or explicitly pin supported versions; no silent coercion across incompatible versions.
 
-Initial capability families:
-- `public_menu.*`
-- `table_session.*`
-- `customer_order.*`
-- `sales.order.*`
-- `menu.*`
-- `customer.*`
-- `inventory.*`
-- `purchase.*`
-- `financial.*`
-- `platform.*` (separate platform-admin policy domain)
+Initial canonical customer-facing capability catalogue is specified in:
+- `docs/architecture/capability-catalog-v1.md`
+- `docs/architecture/capability-contract-standard.md`
+- `docs/architecture/contracts/v1/`
+
+Initial canonical IDs include:
+- `restaurant.discover`, `restaurant.get_profile`
+- `menu.get_public`, `menu.search_items`, `menu.get_item`
+- `table.resolve_context`
+- `customer.resolve_identity`
+- `cart.create_draft`, `cart.update`
+- `checkout.create_quote`, `checkout.confirm`
+- `orders.get_status`, `orders.cancel`
+
+Legacy module families such as inventory, purchase, financial and sales remain internal domain/application boundaries until each concrete capability receives an explicit contract and policy. `restaurant_ops.*` and `platform_admin.*` are namespace families only; wildcard registration is forbidden. Platform operations use a separate platform-admin policy domain.
 
 ## Consequences
 
@@ -66,3 +70,8 @@ Costs:
 - Preserve existing order idempotency behavior.
 - Add contract, authorization, tenant-isolation and replay tests before provider exposure.
 - No implementation or schema migration is authorized by this ADR alone.
+
+
+## Contract catalogue alignment — ARCH-07.03
+
+The proposed v1 naming, metadata, input/output DTOs, error model, pagination rules and adapter conformance requirements are defined by the ARCH-07.03 contract documents listed above. These documents refine this ADR without authorizing runtime implementation or endpoint exposure.
