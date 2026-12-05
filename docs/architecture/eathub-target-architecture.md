@@ -115,10 +115,10 @@ Customer ordering is a server-owned state machine:
 - DRAFT: editable customer intent; not an order accepted by restaurant.
 - QUOTED: server-calculated immutable quote with currency, item/option snapshot, taxes/fees if applicable, availability, expiry, and menu/price version.
 - CONFIRMED: customer explicitly accepts the exact quote; consent record binds actor/session, quote ID/version/hash, timestamp and channel evidence.
-- SUBMITTED: order is created exactly once using idempotency key and quote binding.
+- SUBMITTED: order is created exactly once using idempotency key and quote binding. The order is initially UNPAID; the customer pays the restaurant in person.
 - EXPIRED / CANCELLED: terminal or controlled states with explicit transition rules.
 
-A model's inferred intent, generated text, tool call, or ambiguous “yes” without a bound quote is not sufficient confirmation. Confirmation UX must show the exact total and order summary in the channel before commit.
+A model's inferred intent, generated text, tool call, or ambiguous “yes” without a bound quote is not sufficient confirmation. Confirmation UX must show the exact total and order summary in the channel before commit, along with a clear instruction that payment is made directly to the restaurant.
 
 Restaurant-authorized order creation remains a separate capability from customer checkout. Existing order-create endpoint and idempotency contract should be reused/extended rather than replaced casually.
 
@@ -148,7 +148,7 @@ Keep current module ownership unless an ADR-approved migration proves otherwise:
 - Purchase: suppliers and procurement.
 - Core: shared operational primitives only.
 
-Capability names should reflect business intent, not Django view names. Example namespaces: `public_menu.read`, `customer_order.create_draft`, `customer_order.quote`, `customer_order.confirm`, `sales.order.read`, `menu.item.update`, `inventory.stock.read`, `platform.business.suspend`.
+Capability names should reflect business intent, not Django view names. Example namespaces: public_menu.read, customer_order.create_draft, customer_order.quote, customer_order.confirm, sales.order.read, menu.item.update, inventory.stock.read, platform.business.suspend.
 
 ## 10. Security and governance baseline
 
@@ -199,7 +199,6 @@ I. Repository/frontend cleanup only after stable production parity and retention
 - Which exact Gemini runtime is V1 (Gemini app, Gemini API, or agent/developer runtime)?
 - Which identity proof/linking flow is acceptable for each provider and channel?
 - Are anonymous table sessions sufficient for initial order placement, and which post-order actions require verified customer identity?
-- Which payment modes are in scope for V1 (pay at counter/table vs online payment)? No online payment provider is assumed.
 - What is the authoritative source and policy for taxes, service charges, discounts, and menu availability?
 - What data retention, deletion, residency and processor agreements apply per deployment region?
 - Which operator actions are allowed via CLI only, and which need a private API?
