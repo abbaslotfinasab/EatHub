@@ -119,9 +119,11 @@ Successful result:
 
 Prices are integer minor units with an ISO currency. Availability is informational until the server creates a quote.
 
-## 3. QR table resolution
+## 3. QR table resolution (trusted adapter bootstrap; not model-callable)
 
-Invocation:
+The QR resolver runs before the message is dispatched to an LLM. A model must never receive the physical QR token, a TableSession bearer credential or a handoff code.
+
+Resolver-boundary request:
 
 ```json
 {
@@ -135,7 +137,7 @@ Invocation:
 }
 ```
 
-Successful result:
+Resolver-only result (not returned to the LLM):
 
 ```json
 {
@@ -146,7 +148,11 @@ Successful result:
       "display_name": "Sample Pizzeria"
     },
     "table_label": "Table 12",
-    "expires_at": "2026-12-06T22:00:00Z"
+    "expires_at": "2026-12-06T22:00:00Z",
+    "handoff": {
+      "code": "single-use-short-lived-code",
+      "expires_at": "2026-12-06T20:05:00Z"
+    }
   },
   "meta": {
     "capability": "table.resolve_context",
@@ -157,7 +163,7 @@ Successful result:
 }
 ```
 
-The raw QR token must never be returned. The returned session reference is scoped and must be checked on every subsequent operation; it is not customer identity.
+The trusted adapter consumes/intercepts the one-time code before LLM dispatch and retains the verified session binding server-side. The handoff code is never placed in the model prompt or conversation history. The raw QR token is never returned. A session reference is not customer identity and is not authorization by itself; every subsequent operation revalidates the persisted session.
 
 ## 4. Create quote
 
