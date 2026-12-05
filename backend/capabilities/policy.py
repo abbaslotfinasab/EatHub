@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from capabilities.registry import CapabilityDefinition
+from capabilities.types import (
+    ActorType, Availability, CapabilityError, ConfirmationMode,
+    IdempotencyMode, TenantMode, ExecutionContext, payload_digest,
+)
+
+
+class CapabilityPolicy:
+    """Fail-closed actor, tenant, permission, consent and confirmation checks."""
+
+    def authorize(self, definition: CapabilityDefinition, context: ExecutionContext,
+                  input_data: dict) -> None:
+        if definition.availability != Availability.IMPLEMENTED:
+            raise CapabilityError("CAPABILITY_DISABLED", "The capability is not enabled.")
+
+        if context.actor.actor_type not in definition.allowed_actor_types:
+            raise CapabilityError("ACTOR_NOT_ALLOWED", "This actor cannot invoke the capability.")
+
+        tenant = context.tenant
+        if definition.tenant_mode == TenantMode.REQUIRED and not tenant.business_id:
+            raise CapabilityError("TENANT_CONTEXT_INVALID", "A verified restaurant context is required.")
+        if definition.tenant_mode == TenantMode.TABLE_SESSION:
+            if not tenant.business_id or not tenant.table_session_id:
+                raise CapabilityError("TENANT_CONTEXT_INVALID", "A valid table session is required.")
+        if definition.tenant_mode == TenantMode.PLATFORM:
+            if context.actor.actor_type != ActorType.PLATFORM_OPERATOR or tenant.business_id:
+                raise CapabilityError("TENANT_CONTEXT_INVALID", "A separate platform context is required.")
+        if definition.tenant_mode != TenantMode.PLATFORM and context.actor.actor_type == ActorType.PLATFORM_OPERATOR:
+            raise CapabilityError("ACTOR_NOT_ALLOWED", "Platform actors cannot use restaurant capabilities.")
+
+        if not definition.required_scopes.issubset(context.actor.permissions):
+            raise CapabilityError("PERMISSION_DENIED", "The required permission is not granted.")
+
+        digest = payload_digest(input_data)
+        if definition.requires_consent:
+            evidence = context.consent
+            if evidence is None or not evidence.matches(
+                capability_id=definition.capability_id, version=definition.version,
+                input_digest=digest, actor=context.actor, tenant=tenant,
+            ):
+                raise CapabilityError("CONSENT_REQUIRED", "Valid consent for this exact operation is required.")
+
+        if definition.confirmation == ConfirmationMode.EXPLICIT_USER:
+            evidence = context.confirmation
+            if evidence is None or not evidence.matches(
+                capability_id=definition.capability_id, version=definition.version,
+                input_digest=digest, actor=context.actor, tenant=tenant,
+            ) or evidence.verified_by_actor_id != context.actor.actor_id:
+                raise CapabilityError("CONFIRMATION_REQUIRED", "Explicit confirmation for this operation is required.")
+        elif definition.confirmation == ConfirmationMode.OPERATOR:
+            evidence = context.confirmation
+            if (context.actor.actor_type != ActorType.RESTAURANT_MEMBER or evidence is None
+                or not evidence.matches(
+                    capability_id=definition.capability_id, version=definition.version,
+                    input_digest=digest, actor=context.actor, tenant=tenant,
+                ) or evidence.verified_by_actor_id != context.actor.actor_id):
+                raise CapabilityError("CONFIRMATION_REQUIRED", "Authorized operator confirmation is required.")
+
+        if definition.idempotency == IdempotencyMode.REQUIRED and not context.idempotency_key:
+            raise CapabilityError("IDEMPOTENCY_KEY_REQUIRED", "An idempotency key is required.")

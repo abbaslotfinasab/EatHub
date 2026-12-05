@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from capabilities.policy import CapabilityPolicy
+from capabilities.ports import AuditSink, IdempotencyStore, RateLimiter, audit_event
+from capabilities.registry import CapabilityRegistry
+from capabilities.schema_validation import SchemaValidator
+from capabilities.types import (
+    CapabilityError, Effect, IdempotencyMode, ExecutionContext, payload_digest,
+)
+
+
+@dataclass(frozen=True)
+class CapabilityResult:
+    data: Mapping[str, Any]
+    meta: Mapping[str, str]
+
+
+def _enforce_payload_limits(payload: Mapping[str, Any]) -> None:
+    try:
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        raise CapabilityError("VALIDATION_ERROR", "Capability input must contain JSON-compatible values.")
+    if len(encoded.encode("utf-8")) > 65536:
+        raise CapabilityError("VALIDATION_ERROR", "Capability input exceeds the allowed size.")
+
+    def check_depth(value: Any, depth: int = 0) -> None:
+        if depth > 16:
+            raise CapabilityError("VALIDATION_ERROR", "Capability input exceeds the allowed nesting depth.")
+        if isinstance(value, Mapping):
+            for child in value.values():
+                check_depth(child, depth + 1)
+        elif isinstance(value, (list, tuple)):
+            for child in value:
+                check_depth(child, depth + 1)
+
+    check_depth(payload)
+
+
+class CapabilityDispatcher:
+    """Single execution path shared by future REST, MCP, bot and CLI adapters."""
+
+    def __init__(self, *, registry: CapabilityRegistry, validator: SchemaValidator,
+                 policy: CapabilityPolicy, audit_sink: AuditSink | None,
+                 rate_limiter: RateLimiter | None,
+                 idempotency_store: IdempotencyStore | None = None):
+        self._registry = registry
+        self._validator = validator
+        self._policy = policy
+        self._audit_sink = audit_sink
+        self._rate_limiter = rate_limiter
+        self._idempotency_store = idempotency_store
+
+    def invoke(self, *, capability_id: str, version: str,
+               input_data: Mapping[str, Any], context: ExecutionContext) -> CapabilityResult:
+        definition = self._registry.resolve(capability_id, version)
+        if not context.request_id or not context.correlation_id or not context.channel:
+            raise CapabilityError("INVOCATION_CONTEXT_INVALID", "Trusted invocation metadata is incomplete.")
+        if not isinstance(input_data, Mapping):
+            raise CapabilityError("VALIDATION_ERROR", "Capability input must be an object.")
+
+        try:
+            _enforce_payload_limits(input_data)
+            normalized_input = dict(input_data)
+            self._validator.validate(normalized_input, definition.input_schema)
+            self._policy.authorize(definition, context, normalized_input)
+            if self._rate_limiter is None:
+                raise CapabilityError("RATE_LIMIT_BACKEND_UNAVAILABLE", "Capability execution is temporarily unavailable.", retryable=True)
+            self._rate_limiter.check(rate_limit_class=definition.rate_limit_class, context=context)
+            if self._audit_sink is None:
+                raise CapabilityError("AUDIT_BACKEND_UNAVAILABLE", "Capability execution is temporarily unavailable.", retryable=True)
+
+            def execute() -> Mapping[str, Any]:
+                output = definition.handler(normalized_input, context)
+                if not isinstance(output, Mapping):
+                    raise CapabilityError("INTERNAL_ERROR", "Capability returned an invalid result.")
+                self._validator.validate(output, definition.output_schema)
+                return output
+
+            if definition.effect == Effect.WRITE or definition.idempotency != IdempotencyMode.NOT_APPLICABLE:
+                if self._idempotency_store is None:
+                    raise CapabilityError("IDEMPOTENCY_BACKEND_UNAVAILABLE", "Capability execution is temporarily unavailable.", retryable=True)
+                key = context.idempotency_key or context.request_id
+                scope = (
+                    f"{definition.capability_id}@{definition.version}:"
+                    f"{context.actor.actor_id or context.actor.actor_type.value}:"
+                    f"{context.tenant.business_id or 'public'}:"
+                    f"{context.tenant.table_session_id or 'no-session'}"
+                )
+                output = self._idempotency_store.execute_once(
+                    scope=scope, key=key, fingerprint=payload_digest(normalized_input), operation=execute,
+                )
+            else:
+                output = execute()
+
+            self._audit_sink.record(audit_event(definition, context, "success"))
+            return CapabilityResult(
+                data=output,
+                meta={
+                    "capability": definition.capability_id,
+                    "version": definition.version,
+                    "request_id": context.request_id,
+                    "correlation_id": context.correlation_id,
+                },
+            )
+        except CapabilityError as error:
+            if self._audit_sink is not None:
+                self._audit_sink.record(audit_event(definition, context, "denied" if error.code in {
+                    "ACTOR_NOT_ALLOWED", "TENANT_CONTEXT_INVALID", "PERMISSION_DENIED",
+                    "CONSENT_REQUIRED", "CONFIRMATION_REQUIRED", "CAPABILITY_DISABLED",
+                } else "failed"))
+            raise
+        except Exception as error:
+            if self._audit_sink is not None:
+                self._audit_sink.record(audit_event(definition, context, "failed"))
+            raise CapabilityError("INTERNAL_ERROR", "The capability could not be completed.", retryable=True) from error
