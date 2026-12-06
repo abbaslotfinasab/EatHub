@@ -1,0 +1,127 @@
+# ARCH-07.10 — External Identity Persistence & Lifecycle Contract
+
+- Status: Proposed implementation contract; no runtime behavior, schema change, migration, provider selection, or endpoint authorized
+- Date: 2026-12-06
+- Baseline: `develop` at `8b477bb53fa2c6c24352b2bfeb457e6b3a029718`
+- Related: ARCH-07.06 External Identity Domain & Contracts; ARCH-07.06 Identity Linking Threat Model; ARCH-07.06 OAuth Provider Decision; ARCH-07.09 MCP Authentication & Tenant Context Contract
+
+## 1. Decision required before persistence implementation
+
+The earlier domain proposal requires both a unique external identity and retained revocation tombstones, but the phrase "unique active identity" leaves an unsafe ambiguity: can a revoked provider subject be assigned to a different EatHub User later?
+
+This contract resolves that ambiguity conservatively:
+
+**A provider identity key is permanently reserved by its first successfully linked EatHub User.** Revocation disables authentication but does not release the key for reassignment. Re-linking is permitted only to the same canonical User, after a fresh proof-of-control and explicit confirmation. Moving an external subject to another User is an exceptional account-recovery operation requiring a separately approved, audited process; it is not ordinary link/unlink behavior.
+
+This prevents a recycled provider identifier, delayed callback, stale token, or malicious relink from transferring a previously trusted identity to another account.
+
+## 2. Canonical external identity key
+
+The lookup key is the exact tuple:
+
+`(provider_namespace, issuer, subject)`
+
+- `provider_namespace` is a server-configured, normalized identifier for the channel or identity system. It is not supplied as an authority-bearing value by the model.
+- `issuer` is the exact issuer identifier validated against the provider configuration. For systems without an issuer concept, use a documented stable namespace value owned by the adapter; never use a display name or client ID.
+- `subject` is the exact opaque provider subject after provider-specific validation. Do not lowercase, trim, parse, or otherwise normalize it unless the provider's authoritative specification explicitly defines that canonicalization.
+- OAuth client identity is separate and is not part of the human identity key.
+- Email, phone, username, display name, Telegram handle, WhatsApp phone, table QR, and model-supplied IDs are never fallback keys.
+
+All three key components must be non-empty, bounded, and validated before persistence. Raw subject values must not appear in logs, traces, metrics labels, or public errors.
+
+## 3. Persistence constraints
+
+The eventual relational model should be provider-agnostic and point directly to the canonical `accounts.User` model.
+
+Required invariants:
+
+1. Enforce an **unconditional database unique constraint** on `(provider_namespace, issuer, subject)`, including revoked rows. Application-level pre-checks are not sufficient.
+2. A single external key can belong to at most one EatHub User for its entire retained lifetime.
+3. A User may have multiple external identities, including multiple identities under one provider where policy allows.
+4. Retain revoked identity rows as tombstones; do not hard-delete and recreate a key as part of ordinary unlink/relink.
+5. The identity's canonical `user_id` is immutable after initial successful linking. Ordinary link/revoke code must reject attempts to change it.
+6. Use explicit status values such as `pending`, `verified`, and `revoked`; only `verified` identities may authenticate.
+7. Keep provider metadata minimal and allow-listed. Never persist bearer tokens, refresh tokens, authorization codes, OTPs, PKCE verifiers, private keys, or client secrets in this table.
+8. Do not use a generic polymorphic principal reference. Service/workload identities require a distinct model and authentication path.
+9. Database foreign-key deletion behavior and privacy retention must be reviewed against ADR-013 before a migration is proposed; tombstone retention is not a blanket override of lawful deletion requirements.
+
+A partial unique constraint on active rows is insufficient for the key reservation rule. The database constraint must cover all statuses.
+
+## 4. Linking and revocation lifecycle
+
+### First link
+
+1. An authenticated EatHub User starts a link for a server-allow-listed provider.
+2. The server creates a cryptographically random, single-use challenge bound to the initiating User, provider, intended action, expiry, and relevant request context.
+3. Only a hash of the challenge is stored. The challenge is short-lived, rate-limited, and consumed atomically.
+4. The provider proof is validated independently (signature/issuer/audience/time/state/nonce/PKCE as applicable).
+5. In one transaction, the application consumes the challenge, inserts the identity as verified, and relies on the unconditional unique constraint to arbitrate races.
+6. The user explicitly confirms the link before the verified state is committed.
+7. A uniqueness conflict returns a generic public response; internal audit classifies the conflict without exposing the other account.
+
+### Re-link after revocation
+
+- The same provider key may be reactivated only for its original `user_id`.
+- A fresh challenge and fresh provider proof are mandatory.
+- The previous row is reactivated; a second row for the same key is never created.
+- Re-linking is rejected if the initiating EatHub User differs from the immutable original owner.
+- Revocation takes effect on the next protected request; cached identity authorization is not permitted.
+
+### Exceptional account recovery
+
+Changing ownership of a reserved provider key is not supported by ordinary self-service APIs. If recovery is ever required, it must be a separate security-reviewed workflow with stronger proof of control over both the existing EatHub account and the external identity, dual control for support-assisted cases, immutable audit, and explicit approval. No implementation is authorized by this document.
+
+## 5. Concurrency and failure semantics
+
+PostgreSQL is the source of truth for uniqueness and challenge consumption.
+
+- Two concurrent attempts to link the same external key to different Users: exactly one transaction may create the mapping; the other is denied.
+- Two concurrent completions of one challenge: exactly one may consume it.
+- A transaction failure after challenge validation must not leave a verified mapping without the corresponding committed challenge consumption and audit outcome.
+- A replayed, expired, mismatched, or already-consumed challenge is denied.
+- A revoked mapping never authenticates, even if an old provider token remains cryptographically valid.
+- Unknown provider, issuer mismatch, subject mismatch, and ownership conflict produce generic external errors.
+
+Tests must run against PostgreSQL, not only SQLite or mocked repositories, for uniqueness and transaction race guarantees.
+
+## 6. Required application/repository boundary
+
+The application layer should depend on provider-neutral ports, not Django ORM models or channel SDKs. The minimum responsibilities are:
+
+- Resolve a verified external key to one active EatHub User.
+- Create a pending link challenge without exposing the raw challenge after issuance.
+- Atomically consume a challenge and persist the first verified mapping.
+- Revoke a mapping only when owned by the authenticated User.
+- Re-link a revoked mapping only to the same immutable User after fresh proof.
+- List only safe provider labels, status, and timestamps for the authenticated User.
+
+The provider adapter validates provider protocol evidence and constructs a trusted value object. The application service owns linking policy and state transitions. The repository owns transactional persistence and uniqueness handling. MCP/channel tool arguments never supply `user_id`, `issuer`, `subject`, tenant, role, or permissions as trusted authority.
+
+## 7. Acceptance tests before any production integration
+
+- Exact provider + issuer + subject tuple resolves; same subject under another issuer/provider does not collide.
+- Subject is treated as opaque and preserved exactly.
+- Database unique constraint rejects duplicates across verified, revoked, and pending states according to the final challenge design.
+- Concurrent first-link race across two Users has one winner.
+- Challenge is single-use under concurrent completion.
+- Revoked identity cannot authenticate.
+- Fresh re-link by the same User succeeds without creating a duplicate row.
+- Re-link by another User is rejected without disclosing the original owner.
+- Ordinary application code cannot mutate `user_id` after first link.
+- No email/phone/display-name auto-link occurs.
+- Inactive EatHub User is rejected even when identity status is verified.
+- Revocation is effective on the next request.
+- Tokens, raw subjects, challenges, phone numbers, and PII are absent from logs/traces/public errors.
+- Tenant membership and RBAC are resolved independently on every restaurant operation.
+
+## 8. Explicit implementation boundary
+
+This document is a design proposal only. It authorizes no model, migration, provider SDK, OAuth server, token validator, callback route, API endpoint, MCP publication, secret, production setting, deployment, or frontend. Those require a reviewed implementation PR and explicit approval at the relevant gate.
+
+Recommended next implementation sequence after design approval:
+
+1. Provider-neutral value objects and application ports with pure unit tests.
+2. Django repository and model with PostgreSQL uniqueness/concurrency tests in an isolated PR.
+3. Challenge persistence and transactional link/revoke services.
+4. Provider-specific proof adapters only after the managed-provider compatibility bake-off.
+5. OAuth resource-server validation and MCP ASGI integration only after identity and provider gates pass.
