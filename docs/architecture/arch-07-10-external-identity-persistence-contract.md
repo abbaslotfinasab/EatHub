@@ -40,12 +40,12 @@ Required invariants:
 3. A User may have multiple external identities, including multiple identities under one provider where policy allows.
 4. Retain revoked identity rows as tombstones; do not hard-delete and recreate a key as part of ordinary unlink/relink.
 5. The identity's canonical `user_id` is immutable after initial successful linking. Ordinary link/revoke code must reject attempts to change it.
-6. Use explicit status values such as `pending`, `verified`, and `revoked`; only `verified` identities may authenticate.
+6. External identity rows use only `verified` and `revoked` lifecycle states. A pending link is represented by a separate challenge record, not by a pending identity row. Only `verified` identities may authenticate.
 7. Keep provider metadata minimal and allow-listed. Never persist bearer tokens, refresh tokens, authorization codes, OTPs, PKCE verifiers, private keys, or client secrets in this table.
 8. Do not use a generic polymorphic principal reference. Service/workload identities require a distinct model and authentication path.
 9. Database foreign-key deletion behavior and privacy retention must be reviewed against ADR-013 before a migration is proposed; tombstone retention is not a blanket override of lawful deletion requirements.
 
-A partial unique constraint on active rows is insufficient for the key reservation rule. The database constraint must cover all statuses.
+A partial unique constraint on active rows is insufficient for the key reservation rule. The database constraint must cover every retained ExternalIdentity row. Pending link challenges are separate records and do not reserve an external subject before proof is validated and the link commits.
 
 ## 4. Linking and revocation lifecycle
 
@@ -53,10 +53,10 @@ A partial unique constraint on active rows is insufficient for the key reservati
 
 1. An authenticated EatHub User starts a link for a server-allow-listed provider.
 2. The server creates a cryptographically random, single-use challenge bound to the initiating User, provider, intended action, expiry, and relevant request context.
-3. Only a hash of the challenge is stored. The challenge is short-lived, rate-limited, and consumed atomically.
-4. The provider proof is validated independently (signature/issuer/audience/time/state/nonce/PKCE as applicable).
-5. In one transaction, the application consumes the challenge, inserts the identity as verified, and relies on the unconditional unique constraint to arbitrate races.
-6. The user explicitly confirms the link before the verified state is committed.
+3. Only a hash of the challenge is stored in a dedicated challenge record. The challenge is short-lived, rate-limited, and consumed atomically; it does not store or reserve an unverified provider subject.
+4. The provider proof is validated independently (signature/issuer/audience/time/state/nonce/PKCE as applicable), producing the exact trusted provider/issuer/subject tuple.
+5. The user explicitly confirms the link before persistence.
+6. In one transaction, the application consumes the challenge and inserts the verified identity. The unconditional ExternalIdentity unique constraint arbitrates races between different users claiming the same provider key.
 7. A uniqueness conflict returns a generic public response; internal audit classifies the conflict without exposing the other account.
 
 ### Re-link after revocation
@@ -89,7 +89,7 @@ Tests must run against PostgreSQL, not only SQLite or mocked repositories, for u
 The application layer should depend on provider-neutral ports, not Django ORM models or channel SDKs. The minimum responsibilities are:
 
 - Resolve a verified external key to one active EatHub User.
-- Create a pending link challenge without exposing the raw challenge after issuance.
+- Create a pending link challenge in a separate persistence record without exposing the raw challenge after issuance or storing an unverified provider subject.
 - Atomically consume a challenge and persist the first verified mapping.
 - Revoke a mapping only when owned by the authenticated User.
 - Re-link a revoked mapping only to the same immutable User after fresh proof.
@@ -101,7 +101,7 @@ The provider adapter validates provider protocol evidence and constructs a trust
 
 - Exact provider + issuer + subject tuple resolves; same subject under another issuer/provider does not collide.
 - Subject is treated as opaque and preserved exactly.
-- Database unique constraint rejects duplicates across verified, revoked, and pending states according to the final challenge design.
+- Database unique constraint rejects duplicate ExternalIdentity keys across verified and revoked rows; pending challenges are stored separately and do not reserve provider subjects.
 - Concurrent first-link race across two Users has one winner.
 - Challenge is single-use under concurrent completion.
 - Revoked identity cannot authenticate.
