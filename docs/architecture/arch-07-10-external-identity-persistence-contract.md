@@ -128,3 +128,21 @@ Recommended next implementation sequence after design approval:
 3. Challenge persistence and transactional link/revoke services.
 4. Provider-specific proof adapters only after the managed-provider compatibility bake-off, including documented subject stability/non-reassignment evidence.
 5. OAuth resource-server validation and MCP ASGI integration only after identity and provider gates pass.
+
+## 9. Compatibility with earlier identity and provider decisions
+
+This document is the controlling persistence contract for any subsequent implementation. It supersedes conflicting *proposed* persistence details in ARCH-07.06 External Identity Domain & Contracts, specifically:
+
+- `pending` is not an ExternalIdentity row state; pending proof belongs in a separate challenge record.
+- Uniqueness applies to every retained ExternalIdentity row, not only active/verified rows.
+- A provider subject is eligible for durable mapping only when stability, uniqueness, and non-reassignment are evidenced. The older domain proposal's generic stable-subject wording must not be interpreted as permission to use recyclable phone numbers or mutable handles.
+
+The ARCH-07.06 OAuth provider bake-off must include an explicit evidence gate for the provider's subject non-reassignment guarantee, account deletion/recreation semantics, and subject migration behavior. A provider that cannot satisfy this gate may support only short-lived session context, not durable cross-session EatHub account mapping.
+
+### Challenge strength
+
+Link challenges must contain at least 128 bits of cryptographically secure randomness, be stored only as a one-way hash, expire quickly, be rate-limited, and be consumed atomically exactly once. The challenge must not contain or reserve an unverified provider subject.
+
+### Retention and lawful erasure
+
+The unconditional uniqueness constraint applies to all identity rows retained under an approved retention policy. It does not authorize indefinite retention by itself. Retention, deletion, and data-subject requests must follow ADR-013 and applicable law. If lawful erasure requires deleting an identity row, the row may be erased only through a reviewed deletion workflow; after erasure, that database row no longer reserves the key. This is acceptable only for providers whose subject is genuinely non-reassignable, so the same external subject cannot later belong to a different person. A hash or pseudonymized tombstone must not be assumed anonymous without a documented privacy assessment.
