@@ -59,7 +59,7 @@ The HTTP harness binds only to `127.0.0.1`; the SDK's localhost DNS-rebinding
 protections remain enabled. It does not test OAuth, TLS, a public hostname,
 ChatGPT account-level connector setup, or Anthropic cloud reachability.
 
-## ASGI composition spike (ARCH-07.10)
+## ASGI composition spike (ARCH-07.09)
 
 `asgi_composition.py` is a dependency-light composition harness. It routes
 only the configured MCP path prefix to the SDK's Starlette app and delegates
