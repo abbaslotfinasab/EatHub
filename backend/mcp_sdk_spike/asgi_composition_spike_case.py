@@ -2,7 +2,6 @@
 import asyncio
 import unittest
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 
 from mcp_sdk_spike.asgi_composition import McpDjangoASGI
 
