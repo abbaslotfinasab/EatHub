@@ -95,3 +95,31 @@ ports.
 `mcp==2.3.0` is the selected **spike candidate**, not yet an approved
 production dependency. Promote it only after the isolated CI job passes and
 the ASGI lifecycle/client compatibility questions above are resolved.
+
+
+## Dispatcher-backed capability adapter spike
+
+`capability_adapter.py` is an isolated adapter composition that maps an
+explicit publication allow-list to registered canonical capability
+definitions. It publishes only definitions marked `IMPLEMENTED`, carries the
+canonical input/output schemas and descriptive MCP annotations, and invokes
+`CapabilityDispatcher` exactly once for each accepted call.
+
+The adapter receives a `TrustedMcpContextFactory` as a dependency. The factory
+must derive `ExecutionContext` from authenticated server-side transport state;
+tool arguments are never passed to it. Authority-bearing fields (actor, user,
+tenant, membership, role, permissions, table/session, price, order/payment
+state, confirmation and request metadata) are rejected at the protocol edge.
+The adapter validates the canonical input schema at the protocol boundary;
+the Dispatcher revalidates it and remains authoritative for policy, rate
+limits, audit, idempotency and handler execution.
+
+The spike tests cover discovery allow-listing, exclusion of `PROPOSED`
+capabilities, canonical Dispatcher delegation, authority-field rejection and
+unknown-tool denial.
+
+This is not a production integration: no real capability is allow-listed,
+there is no OAuth validator/context factory, no durable production port
+composition, and no route is mounted in `EatHub/asgi.py`. Do not deploy or
+publish this adapter until trusted authentication, durable ports, a reviewed
+capability allow-list and host-level security tests are complete.
