@@ -110,7 +110,8 @@ must derive `ExecutionContext` from authenticated server-side transport state;
 tool arguments are never passed to it. Authority-bearing fields (actor, user,
 tenant, membership, role, permissions, table/session, price, order/payment
 state, confirmation and request metadata) are rejected at the protocol edge.
-The Dispatcher remains authoritative for schema validation, policy, rate
+The adapter validates the canonical input schema at the protocol boundary;
+the Dispatcher revalidates it and remains authoritative for policy, rate
 limits, audit, idempotency and handler execution.
 
 The spike tests cover discovery allow-listing, exclusion of `PROPOSED`
