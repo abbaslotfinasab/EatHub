@@ -1,0 +1,52 @@
+name: MCP SDK Compatibility Spike
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+    paths:
+      - "backend/mcp_sdk_spike/**"
+      - "backend/requirements-mcp-spike.txt"
+      - ".github/workflows/mcp-sdk-spike.yml"
+  push:
+    branches:
+      - develop
+    paths:
+      - "backend/mcp_sdk_spike/**"
+      - "backend/requirements-mcp-spike.txt"
+      - ".github/workflows/mcp-sdk-spike.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-sdk-spike-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility:
+    name: MCP SDK / Python 3.12
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-mcp-spike.txt
+
+      - name: Install isolated spike dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-mcp-spike.txt
+
+      - name: Run protocol and loopback HTTP tests
+        working-directory: backend
+        run: python -m unittest discover -s mcp_sdk_spike -p 'test_*.py' -v
