@@ -144,9 +144,11 @@ capabilities:
 - `menu.get_item`
 
 The handlers compose the existing public-menu application use cases and
-`DjangoMenuReadRepository`. Outputs are explicit public projections; internal
-business IDs, product/recipe identifiers, timestamps and other non-public
-fields are excluded. All calls pass through the existing
+`DjangoMenuReadRepository`. Outputs are explicit public projections; internal restaurant and menu IDs,
+product/recipe identifiers, timestamps and other non-public fields are
+excluded. Menu-item `id` is intentionally exposed as a public lookup identifier
+for `menu.get_item`; it is not an authorization credential and must never be
+treated as secret. All calls pass through the existing
 `CapabilityDispatcher`, schema validation and policy checks.
 
 This harness intentionally uses anonymous public context plus process-local
