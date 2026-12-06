@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from capabilities.types import CapabilityError
 from mcp import Client
+import mcp_sdk_spike.public_read_server as public_read_server
 from mcp_sdk_spike.public_read_server import (
     _DevelopmentRateLimiter, _menu, _restaurant, server,
 )
@@ -31,6 +32,67 @@ class PublicReadMcpContractTests(unittest.TestCase):
                 self.assertTrue(all(tool.annotations.read_only_hint for tool in listed.tools))
 
         asyncio.run(run())
+
+    def test_all_five_public_read_tools_execute_through_dispatcher(self):
+        restaurant = SimpleNamespace(
+            id=5, name="Cafe", slug="cafe", description="Public",
+            logo=None, address="Main Street",
+        )
+        item = SimpleNamespace(
+            id=17, menu_id=12, menu_name="Lunch", category="Food",
+            name="Soup", description="Tomato soup", price=Decimal("8.50"),
+            image_url=None, is_available=True,
+        )
+        menu_item = SimpleNamespace(
+            id=17, name="Soup", description="Tomato soup",
+            price=Decimal("8.50"), image_url=None, is_available=True,
+        )
+        menu = SimpleNamespace(
+            id=12, name="Lunch", category="Food", description=None,
+            sort_order=1, items=(menu_item,),
+        )
+
+        class FakeRepository:
+            def list_public_restaurants(self, **_kwargs):
+                return 1, (restaurant,)
+
+            def get_public_restaurant(self, _slug):
+                return restaurant
+
+            def get_public_restaurant_menu(self, _slug):
+                return SimpleNamespace(restaurant=restaurant, menus=(menu,))
+
+            def search_public_menu_items(self, **_kwargs):
+                return restaurant, 1, (item,)
+
+            def get_public_menu_item(self, **_kwargs):
+                return item
+
+        async def run():
+            async with Client(server, mode="auto") as client:
+                calls = [
+                    ("restaurant.discover", {"query": "Cafe", "page": 1, "page_size": 10}),
+                    ("restaurant.get_profile", {"slug": "cafe"}),
+                    ("menu.get_public", {"slug": "cafe"}),
+                    ("menu.search_items", {"slug": "cafe", "query": "Soup", "page": 1, "page_size": 20}),
+                    ("menu.get_item", {"slug": "cafe", "item_id": 17}),
+                ]
+                for name, arguments in calls:
+                    result = await client.call_tool(name, arguments)
+                    self.assertFalse(result.is_error, f"{name}: {result.structured_content}")
+                    self.assertIsInstance(result.structured_content, dict)
+
+                self.assertEqual(
+                    (await client.call_tool("restaurant.discover", calls[0][1])).structured_content["results"][0]["slug"],
+                    "cafe",
+                )
+                self.assertEqual(
+                    (await client.call_tool("menu.get_item", calls[4][1])).structured_content["item"]["price"],
+                    "8.50",
+                )
+
+        with patch.object(public_read_server, "DjangoMenuReadRepository", FakeRepository):
+            asyncio.run(run())
 
     def test_development_rate_limiter_uses_a_rolling_window(self):
         limiter = _DevelopmentRateLimiter(limit=2, window_seconds=60)
