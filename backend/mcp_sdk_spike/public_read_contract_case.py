@@ -120,7 +120,7 @@ class PublicReadMcpContractTests(unittest.TestCase):
         self.assertEqual(
             _restaurant(value),
             {
-                "id": 5, "name": "Cafe", "slug": "cafe",
+                "name": "Cafe", "slug": "cafe",
                 "description": "Public", "logo": None, "address": "Main Street",
             },
         )
