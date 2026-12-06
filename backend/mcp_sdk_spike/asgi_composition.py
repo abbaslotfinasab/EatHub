@@ -47,7 +47,7 @@ class McpDjangoASGI:
                     self.mcp_app.router.lifespan_context(self.mcp_app)
                 )
             except Exception as exc:
-                await send({"type": "lifespan.startup.failed", "message": str(exc)})
+                await send({"type": "lifespan.startup.failed", "message": "MCP application startup failed."})
                 return
 
             await send({"type": "lifespan.startup.complete"})
