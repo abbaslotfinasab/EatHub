@@ -51,20 +51,35 @@ The tests cover:
 - exact tool discovery and tool invocation;
 - rejection of unknown tools and authority-shaped extra arguments;
 - absence of Resources and Prompts capabilities;
-- a real Streamable HTTP exchange over loopback only.
+- a real Streamable HTTP exchange over loopback only;
+- ASGI path routing, exact-prefix matching, explicit MCP lifespan startup
+  and shutdown, and fail-closed startup behavior.
 
 The HTTP harness binds only to `127.0.0.1`; the SDK's localhost DNS-rebinding
 protections remain enabled. It does not test OAuth, TLS, a public hostname,
-Django ASGI mounting, ChatGPT account-level connector setup, or Anthropic
-cloud reachability.
+ChatGPT account-level connector setup, or Anthropic cloud reachability.
+
+## ASGI composition spike (ARCH-07.09)
+
+`asgi_composition.py` is a dependency-light composition harness. It routes
+only the configured MCP path prefix to the SDK's Starlette app and delegates
+all other scopes to the existing Django ASGI callable. It explicitly enters
+the MCP app's Starlette lifespan context on root ASGI startup and exits it on
+shutdown; a plain mounted child app is not assumed to receive lifespan events.
+
+The MCP app must be constructed with the same configured path (for example,
+`streamable_http_path="/mcp/v1"`) passed to `McpDjangoASGI`. The helper is
+not wired into `EatHub/asgi.py`, does not create a public route, and is not
+a production-ready deployment entrypoint. A production integration still
+needs review of server process lifecycle, graceful shutdown, observability,
+timeouts, concurrency limits, trusted auth/context and durable operational
+ports.
 
 ## Integration risks still open
 
-1. Do not mount the SDK's Starlette sub-app blindly inside Django. The SDK
-   requires its session-manager lifespan to be entered; Starlette does not
-   automatically run a mounted child application's lifespan. The final
-   integration needs an explicit ASGI lifespan composition or a separately
-   hosted MCP ASGI process.
+1. Do not import or mount this harness from the production Django ASGI module.
+   It is a contract spike only; the deployment/lifespan model requires a
+   separate reviewed decision.
 2. ChatGPT and Claude compatibility must be validated against the actual
    intended product surfaces and OAuth flow. A loopback SDK test is not a
    host compatibility certification.
