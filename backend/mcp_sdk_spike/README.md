@@ -41,7 +41,7 @@ From `backend/`:
 
 ```bash
 python -m pip install -r requirements-mcp-spike.txt
-python -m unittest discover -s mcp_sdk_spike -p 'test_*.py' -v
+python -m unittest discover -s mcp_sdk_spike -p '*_spike_case.py' -v
 ```
 
 The tests cover:
