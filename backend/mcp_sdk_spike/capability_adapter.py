@@ -1,0 +1,210 @@
+"""Isolated MCP adapter that delegates every call to CapabilityDispatcher.
+
+This module is a composition spike only. It does not authenticate HTTP requests,
+mount an ASGI route, or publish a production MCP endpoint. A trusted context
+factory must be supplied by a future reviewed authentication boundary.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Mapping, Protocol
+
+from mcp.server import Server, ServerRequestContext
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+    ToolAnnotations,
+)
+
+from capabilities.dispatcher import CapabilityDispatcher
+from capabilities.registry import CapabilityDefinition, CapabilityRegistry
+from capabilities.types import (
+    Availability,
+    CapabilityError,
+    Effect,
+    ExecutionContext,
+    IdempotencyMode,
+)
+
+
+class TrustedMcpContextFactory(Protocol):
+    """Build context only from verified server-side request state, never tool args."""
+
+    def resolve(self, request_context: ServerRequestContext) -> ExecutionContext:
+        ...
+
+
+class McpCapabilityAdapter:
+    """Expose an explicit allow-list of implemented canonical capabilities."""
+
+    _FORBIDDEN_AUTHORITY_FIELDS = frozenset(
+        {
+            "actor_id",
+            "actor_type",
+            "business_id",
+            "tenant_id",
+            "membership_id",
+            "role",
+            "role_id",
+            "permissions",
+            "scopes",
+            "table_id",
+            "table_session_id",
+            "customer_id",
+            "confirmed",
+            "consent",
+            "confirmation",
+        }
+    )
+
+    def __init__(
+        self,
+        *,
+        registry: CapabilityRegistry,
+        dispatcher: CapabilityDispatcher,
+        context_factory: TrustedMcpContextFactory,
+        publication_allowlist: Mapping[str, tuple[str, str]],
+    ) -> None:
+        self._registry = registry
+        self._dispatcher = dispatcher
+        self._context_factory = context_factory
+        self._published: dict[str, CapabilityDefinition] = {}
+
+        for tool_name, (capability_id, version) in publication_allowlist.items():
+            if tool_name != capability_id:
+                raise ValueError("MCP tool names must preserve the canonical capability ID.")
+            definition = registry.resolve(capability_id, version)
+            if definition.availability != Availability.IMPLEMENTED:
+                continue
+            if tool_name in self._published:
+                raise ValueError("Duplicate MCP tool publication mapping.")
+            self._published[tool_name] = definition
+
+    async def list_tools(
+        self,
+        _ctx: ServerRequestContext,
+        _params: PaginatedRequestParams | None,
+    ) -> ListToolsResult:
+        tools = [
+            Tool(
+                name=name,
+                title=definition.summary,
+                description=definition.description,
+                input_schema=deepcopy(dict(definition.input_schema)),
+                output_schema=deepcopy(dict(definition.output_schema)),
+                annotations=ToolAnnotations(
+                    read_only_hint=definition.effect == Effect.READ,
+                    destructive_hint=definition.effect == Effect.WRITE,
+                    idempotent_hint=False,
+                    open_world_hint=False,
+                ),
+            )
+            for name, definition in sorted(self._published.items())
+        ]
+        return ListToolsResult(tools=tools)
+
+    async def call_tool(
+        self,
+        ctx: ServerRequestContext,
+        params: CallToolRequestParams,
+    ) -> CallToolResult:
+        definition = self._published.get(params.name)
+        if definition is None:
+            return self._error(
+                code="CAPABILITY_NOT_PUBLISHED",
+                message="The requested tool is not available.",
+                correlation_id="",
+            )
+
+        try:
+            # This factory must consume only authenticated transport state.
+            # Tool arguments are deliberately not passed to it.
+            execution_context = self._context_factory.resolve(ctx)
+            if execution_context.channel != "mcp":
+                raise CapabilityError(
+                    "INVOCATION_CONTEXT_INVALID",
+                    "The MCP invocation context is invalid.",
+                )
+
+            arguments = params.arguments or {}
+            if not isinstance(arguments, Mapping):
+                raise CapabilityError(
+                    "VALIDATION_ERROR",
+                    "Tool arguments must be an object.",
+                )
+            if self._FORBIDDEN_AUTHORITY_FIELDS.intersection(arguments):
+                raise CapabilityError(
+                    "VALIDATION_ERROR",
+                    "Tool arguments contain server-controlled fields.",
+                )
+
+            result = self._dispatcher.invoke(
+                capability_id=definition.capability_id,
+                version=definition.version,
+                input_data=arguments,
+                context=execution_context,
+            )
+            return CallToolResult(
+                content=[
+                    TextContent(type="text", text="The capability completed successfully.")
+                ],
+                structured_content=dict(result.data),
+                is_error=False,
+            )
+        except CapabilityError as error:
+            correlation_id = (
+                execution_context.correlation_id
+                if "execution_context" in locals()
+                else ""
+            )
+            return self._error(
+                code=error.code,
+                message=error.message,
+                correlation_id=correlation_id,
+                retryable=error.retryable,
+            )
+        except Exception:
+            correlation_id = (
+                execution_context.correlation_id
+                if "execution_context" in locals()
+                else ""
+            )
+            return self._error(
+                code="INTERNAL_ERROR",
+                message="The requested capability could not be completed.",
+                correlation_id=correlation_id,
+                retryable=True,
+            )
+
+    @staticmethod
+    def _error(
+        *,
+        code: str,
+        message: str,
+        correlation_id: str,
+        retryable: bool = False,
+    ) -> CallToolResult:
+        return CallToolResult(
+            content=[TextContent(type="text", text=message)],
+            structured_content={
+                "error": {
+                    "code": code,
+                    "message": message,
+                    "retryable": retryable,
+                    "correlation_id": correlation_id,
+                }
+            },
+            is_error=True,
+        )
+
+    def build_server(self, *, name: str = "EatHub MCP Capability Adapter") -> Server:
+        return Server(
+            name,
+            version="0.0.0-spike",
+            on_list_tools=self.list_tools,
+            on_call_tool=self.call_tool,
+        )
