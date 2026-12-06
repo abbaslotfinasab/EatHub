@@ -22,12 +22,12 @@ from mcp.types import (
 
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
+from capabilities.schema_validation import SchemaValidator
 from capabilities.types import (
     Availability,
     CapabilityError,
     Effect,
     ExecutionContext,
-    IdempotencyMode,
 )
 
 
@@ -83,11 +83,13 @@ class McpCapabilityAdapter:
         registry: CapabilityRegistry,
         dispatcher: CapabilityDispatcher,
         context_factory: TrustedMcpContextFactory,
+        schema_validator: SchemaValidator,
         publication_allowlist: Mapping[str, tuple[str, str]],
     ) -> None:
         self._registry = registry
         self._dispatcher = dispatcher
         self._context_factory = context_factory
+        self._schema_validator = schema_validator
         self._published: dict[str, CapabilityDefinition] = {}
 
         for tool_name, (capability_id, version) in publication_allowlist.items():
@@ -157,6 +159,9 @@ class McpCapabilityAdapter:
                     "VALIDATION_ERROR",
                     "Tool arguments contain server-controlled fields.",
                 )
+            # The low-level SDK does not validate inputSchema. Validate against
+            # the canonical schema here, then let Dispatcher revalidate it.
+            self._schema_validator.validate(arguments, definition.input_schema)
 
             result = self._dispatcher.invoke(
                 capability_id=definition.capability_id,
