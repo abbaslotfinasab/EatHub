@@ -123,3 +123,59 @@ there is no OAuth validator/context factory, no durable production port
 composition, and no route is mounted in `EatHub/asgi.py`. Do not deploy or
 publish this adapter until trusted authentication, durable ports, a reviewed
 capability allow-list and host-level security tests are complete.
+
+
+## Local public-read MCP server (development only)
+
+```bash
+cd backend
+python -m pip install -r requirements-mcp-spike.txt
+python -m mcp_sdk_spike.public_read_server
+```
+
+The server binds to `127.0.0.1:8001` and exposes Streamable HTTP at
+`http://127.0.0.1:8001/mcp`. It registers five real, read-only application
+capabilities:
+
+- `restaurant.discover`
+- `restaurant.get_profile`
+- `menu.get_public`
+- `menu.search_items`
+- `menu.get_item`
+
+The handlers compose the existing public-menu application use cases and
+`DjangoMenuReadRepository`. Outputs are explicit public projections; internal
+business IDs, product/recipe identifiers, timestamps and other non-public
+fields are excluded. All calls pass through the existing
+`CapabilityDispatcher`, schema validation and policy checks.
+
+This harness intentionally uses anonymous public context plus process-local
+rate-limit and audit adapters. Those adapters are only suitable for a local
+single-process smoke test. This server is not production-ready, is not wired
+into `EatHub/asgi.py`, has no OAuth or durable audit/rate-limit backend, and
+must not be exposed through a public tunnel or deployed. It does not expose
+cart, checkout, customer identity or order-write tools.
+
+### Inspect locally
+
+In a second terminal, from `backend/`, run:
+
+```bash
+npx @modelcontextprotocol/inspector
+```
+
+Choose Streamable HTTP and enter `http://127.0.0.1:8001/mcp`. The Inspector
+can list and invoke the five public-read tools against your local development
+database.
+
+Run the contract tests with:
+
+```bash
+python -m unittest mcp_sdk_spike.public_read_contract_case -v
+```
+
+A local loopback URL is not reachable by ChatGPT's cloud. Manual ChatGPT
+connection requires a publicly reachable HTTPS MCP endpoint and the required
+authentication/connector configuration. Do not solve that by exposing this
+development harness; the production OAuth and operational boundary is a
+separate implementation phase.
