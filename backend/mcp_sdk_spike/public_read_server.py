@@ -90,7 +90,6 @@ class _AnonymousPublicContextFactory:
 def _restaurant(value) -> dict[str, Any]:
     # Explicit public projection: never serialize ORM/domain objects wholesale.
     return {
-        "id": value.id,
         "name": value.name,
         "slug": value.slug,
         "description": value.description,
@@ -116,7 +115,6 @@ def _menu(value) -> dict[str, Any]:
         "restaurant": _restaurant(value.restaurant),
         "menus": [
             {
-                "id": menu.id,
                 "name": menu.name,
                 "category": menu.category,
                 "description": menu.description,
@@ -185,7 +183,6 @@ def _search_items(args: Mapping[str, Any], _context: ExecutionContext) -> Mappin
         "results": [
             {
                 "id": item.id,
-                "menu_id": item.menu_id,
                 "menu_name": item.menu_name,
                 "category": item.category,
                 "name": item.name,
@@ -208,7 +205,6 @@ def _get_item(args: Mapping[str, Any], _context: ExecutionContext) -> Mapping[st
         raise CapabilityError("MENU_ITEM_NOT_FOUND", "The available menu item was not found.")
     return {"item": {
         "id": result.id,
-        "menu_id": result.menu_id,
         "menu_name": result.menu_name,
         "category": result.category,
         "name": result.name,
@@ -246,22 +242,22 @@ PAGE = {"type": "integer", "minimum": 1, "maximum": 1000}
 PAGE_SIZE = {"type": "integer", "minimum": 1, "maximum": 50}
 RESTAURANT = _object_schema(
     {
-        "id": INTEGER, "name": STRING, "slug": STRING,
+        "name": STRING, "slug": STRING,
         "description": {"type": ["string", "null"]},
         "logo": {"type": ["string", "null"]},
         "address": {"type": ["string", "null"]},
     },
-    ["id", "name", "slug", "description", "logo", "address"],
+    ["name", "slug", "description", "logo", "address"],
 )
 MENU_ITEM = _object_schema(
     {
-        "id": INTEGER, "menu_id": INTEGER, "menu_name": STRING,
+        "id": INTEGER, "menu_name": STRING,
         "category": STRING, "name": STRING,
         "description": {"type": ["string", "null"]},
         "price": STRING, "image_url": {"type": ["string", "null"]},
         "is_available": {"type": "boolean"},
     },
-    ["id", "menu_id", "menu_name", "category", "name", "description",
+    ["id", "menu_name", "category", "name", "description",
      "price", "image_url", "is_available"],
 )
 
@@ -301,7 +297,7 @@ definitions = [
         input_schema=_object_schema({"slug": {"type": "string", "minLength": 1, "maxLength": 120}}, ["slug"]),
         output_schema=_object_schema(
             {"restaurant": RESTAURANT, "menus": {"type": "array", "items": _object_schema(
-                {"id": INTEGER, "name": STRING, "category": STRING,
+                {"name": STRING, "category": STRING,
                  "description": {"type": ["string", "null"]},
                  "sort_order": {"type": "integer"},
                  "items": {"type": "array", "items": _object_schema(
@@ -311,7 +307,7 @@ definitions = [
                       "is_available": {"type": "boolean"}},
                      ["id", "name", "description", "price", "image_url", "is_available"]
                  )}},
-                ["id", "name", "category", "description", "sort_order", "items"]
+                ["name", "category", "description", "sort_order", "items"]
             )}},
             ["restaurant", "menus"]
         ),
