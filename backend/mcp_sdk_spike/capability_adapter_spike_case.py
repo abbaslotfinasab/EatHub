@@ -1,0 +1,185 @@
+"""Security and contract tests for the isolated MCP capability adapter."""
+
+import asyncio
+import unittest
+from dataclasses import dataclass
+
+from mcp import Client
+
+from capabilities.registry import CapabilityDefinition, CapabilityRegistry
+from capabilities.types import (
+    ActorContext,
+    ActorType,
+    Availability,
+    Effect,
+    ExecutionContext,
+    Risk,
+    TenantContext,
+    TenantMode,
+)
+from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
+
+
+@dataclass(frozen=True)
+class _Result:
+    data: dict
+
+
+class _Dispatcher:
+    def __init__(self):
+        self.calls = []
+
+    def invoke(self, **kwargs):
+        self.calls.append(kwargs)
+        return _Result(data={"items": [{"id": "menu-1"}]})
+
+
+class _ContextFactory:
+    def __init__(self):
+        self.context = ExecutionContext(
+            actor=ActorContext(
+                actor_type=ActorType.RESTAURANT_MEMBER,
+                actor_id="user-7",
+                permissions=frozenset({"menu.read"}),
+            ),
+            tenant=TenantContext(business_id="business-3"),
+            channel="mcp",
+            disclosure_purpose="restaurant_service",
+            request_id="request-1",
+            correlation_id="correlation-1",
+        )
+
+    def resolve(self, _request_context):
+        return self.context
+
+
+def _definition(*, availability=Availability.IMPLEMENTED):
+    return CapabilityDefinition(
+        capability_id="menu.search_items",
+        version="1.0.0",
+        summary="Search menu items",
+        description="Search the current restaurant menu.",
+        input_schema={
+            "type": "object",
+            "properties": {"query": {"type": "string", "minLength": 1}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {"items": {"type": "array", "items": {"type": "object"}}},
+            "required": ["items"],
+            "additionalProperties": False,
+        },
+        handler=lambda _payload, _context: {"items": []},
+        allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+        tenant_mode=TenantMode.REQUIRED,
+        effect=Effect.READ,
+        risk=Risk.LOW,
+        required_scopes=frozenset({"menu.read"}),
+        allowed_disclosure_purposes=frozenset({"restaurant_service"}),
+        availability=availability,
+    )
+
+
+class McpCapabilityAdapterTests(unittest.TestCase):
+    def _build(self, *, availability=Availability.IMPLEMENTED):
+        registry = CapabilityRegistry()
+        registry.register(_definition(availability=availability))
+        dispatcher = _Dispatcher()
+        adapter = McpCapabilityAdapter(
+            registry=registry,
+            dispatcher=dispatcher,
+            context_factory=_ContextFactory(),
+            publication_allowlist={
+                "menu.search_items": ("menu.search_items", "1.0.0")
+            },
+        )
+        return adapter, dispatcher
+
+    def test_lists_only_explicitly_allowlisted_implemented_capabilities(self):
+        async def run():
+            adapter, _dispatcher = self._build()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                listed = await client.list_tools()
+                self.assertEqual(
+                    [tool.name for tool in listed.tools],
+                    ["menu.search_items"],
+                )
+                tool = listed.tools[0]
+                self.assertTrue(tool.annotations.read_only_hint)
+                self.assertFalse(tool.annotations.open_world_hint)
+
+        asyncio.run(run())
+
+    def test_dispatches_to_canonical_dispatcher_once(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool(
+                    "menu.search_items",
+                    {"query": "pizza"},
+                )
+                self.assertFalse(result.is_error)
+                self.assertEqual(
+                    result.structured_content,
+                    {"items": [{"id": "menu-1"}]},
+                )
+                self.assertEqual(len(dispatcher.calls), 1)
+                self.assertEqual(
+                    dispatcher.calls[0]["capability_id"],
+                    "menu.search_items",
+                )
+                self.assertEqual(dispatcher.calls[0]["version"], "1.0.0")
+                self.assertEqual(
+                    dispatcher.calls[0]["context"].channel,
+                    "mcp",
+                )
+
+        asyncio.run(run())
+
+    def test_rejects_authority_fields_before_dispatch(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool(
+                    "menu.search_items",
+                    {"query": "pizza", "business_id": "attacker-business"},
+                )
+                self.assertTrue(result.is_error)
+                self.assertEqual(
+                    result.structured_content["error"]["code"],
+                    "VALIDATION_ERROR",
+                )
+                self.assertEqual(dispatcher.calls, [])
+
+        asyncio.run(run())
+
+    def test_proposed_capability_is_not_published(self):
+        async def run():
+            adapter, _dispatcher = self._build(
+                availability=Availability.PROPOSED
+            )
+            async with Client(adapter.build_server(), mode="auto") as client:
+                listed = await client.list_tools()
+                self.assertEqual(listed.tools, [])
+
+        asyncio.run(run())
+
+    def test_unknown_tool_is_not_dispatched(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool("menu.delete_everything", {})
+                self.assertTrue(result.is_error)
+                self.assertEqual(
+                    result.structured_content["error"]["code"],
+                    "CAPABILITY_NOT_PUBLISHED",
+                )
+                self.assertEqual(dispatcher.calls, [])
+
+        asyncio.run(run())
+
+
+if __name__ == "__main__":
+    unittest.main()
