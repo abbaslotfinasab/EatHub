@@ -4,9 +4,13 @@ import asyncio
 import unittest
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import patch
 
+from capabilities.types import CapabilityError
 from mcp import Client
-from mcp_sdk_spike.public_read_server import _menu, _restaurant, server
+from mcp_sdk_spike.public_read_server import (
+    _DevelopmentRateLimiter, _menu, _restaurant, server,
+)
 
 
 class PublicReadMcpContractTests(unittest.TestCase):
@@ -27,6 +31,24 @@ class PublicReadMcpContractTests(unittest.TestCase):
                 self.assertTrue(all(tool.annotations.read_only_hint for tool in listed.tools))
 
         asyncio.run(run())
+
+    def test_development_rate_limiter_uses_a_rolling_window(self):
+        limiter = _DevelopmentRateLimiter(limit=2, window_seconds=60)
+        context = SimpleNamespace(
+            actor=SimpleNamespace(
+                actor_type=SimpleNamespace(value="anonymous_customer")
+            )
+        )
+        with patch(
+            "mcp_sdk_spike.public_read_server.time.monotonic",
+            side_effect=[100.0, 101.0, 102.0, 161.0],
+        ):
+            limiter.check(rate_limit_class="public_read", context=context)
+            limiter.check(rate_limit_class="public_read", context=context)
+            with self.assertRaises(CapabilityError):
+                limiter.check(rate_limit_class="public_read", context=context)
+            # The first call has expired at t=161, so the limiter admits again.
+            limiter.check(rate_limit_class="public_read", context=context)
 
     def test_restaurant_projection_contains_only_public_fields(self):
         value = SimpleNamespace(
