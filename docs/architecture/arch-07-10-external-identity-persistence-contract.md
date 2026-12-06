@@ -28,7 +28,7 @@ The lookup key is the exact tuple:
 - OAuth client identity is separate and is not part of the human identity key.
 - Email, phone, username, display name, Telegram handle, WhatsApp phone, table QR, and model-supplied IDs are never fallback keys.
 
-All three key components must be non-empty, bounded, and validated before persistence. Raw subject values must not appear in logs, traces, metrics labels, or public errors.
+All three key components must be non-empty, bounded, and validated before persistence. The eventual database schema must enforce `NOT NULL` and non-empty `CHECK` constraints for all three key columns (plus explicit maximum lengths), so nullable/blank values cannot bypass the unconditional unique constraint. Application validation alone is insufficient. Raw subject values must not appear in logs, traces, metrics labels, or public errors.
 
 ## 3. Persistence constraints
 
@@ -153,7 +153,7 @@ The unconditional uniqueness constraint applies to all identity rows retained un
 Every link lifecycle transition and security-relevant decision must emit a durable audit event through the approved ADR-013 audit mechanism. At minimum, the event contract must support the following fields:
 
 - `event_id`: unique immutable event identifier.
-- `event_type`: one of link-started, proof-failed, link-succeeded, link-conflict, identity-revoked, identity-relinked, or recovery-requested/recovery-completed.
+- `event_type`: one distinct value per event: link-started, proof-failed, link-succeeded, link-conflict, identity-revoked, identity-relinked, recovery-requested, or recovery-completed.
 - `occurred_at`: server-generated UTC timestamp.
 - `actor_ref`: internal canonical User or service-principal reference; never a provider subject or user-supplied actor identifier.
 - `tenant_ref` and `resource_ref`: internal tenant/business and relevant resource references when applicable; omit when genuinely not applicable.
@@ -168,7 +168,7 @@ Every link lifecycle transition and security-relevant decision must emit a durab
 
 The event must distinguish an attempted action from a committed state transition. Link success, revocation, and re-link success are recorded only after the corresponding transaction commits; failed proof, denied authorization, and uniqueness conflicts are recorded as failed outcomes. Audit write failure must fail closed for security-sensitive state transitions unless ADR-013 explicitly provides a durable transactional-outbox mechanism that preserves the event atomically.
 
-**Never include** raw provider subject, raw issuer where it is user-specific, challenge value/hash, access/refresh tokens, authorization codes, OTPs, PKCE verifier, phone/email, full provider payload, secrets, or confirmation content in audit events, logs, traces, metrics labels, or public errors. Access to audit records must be restricted and audited. Event retention and deletion follow ADR-013 and the approved retention schedule; this section does not authorize indefinite retention.
+**Never include** raw provider subject, raw issuer where it is user-specific, challenge value/hash, access/refresh tokens, authorization codes, OTPs, PKCE verifier, phone/email, full provider payload, secrets, or confirmation content in audit events, logs, traces, metrics labels, or public errors. Audit records must be append-only to normal application roles; any administrative correction must use a separately audited process. Access to audit records must be restricted and audited. Event retention and deletion follow ADR-013 and the approved retention schedule; this section does not authorize indefinite retention.
 
 ## 11. Issuer/subject data classification, purpose, protection, and retention
 
