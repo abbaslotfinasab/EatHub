@@ -9,10 +9,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections import defaultdict
-from dataclasses import asdict, is_dataclass
-from decimal import Decimal
 from typing import Any, Mapping
-from datetime import date, datetime
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "EatHub.settings")
 
@@ -20,8 +17,7 @@ import django
 
 django.setup()
 
-from mcp.server import Server, ServerRequestContext
-from mcp.types import CallToolRequestParams, ListToolsResult, PaginatedRequestParams
+from mcp.server import ServerRequestContext
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.policy import CapabilityPolicy
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
@@ -37,20 +33,6 @@ from products.application.get_public_restaurant_menu import GetPublicRestaurantM
 from products.application.search_public_menu_items import SearchPublicMenuItems
 from products.application.get_public_menu_item import GetPublicMenuItem
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
-
-
-def _json_value(value: Any) -> Any:
-    if is_dataclass(value):
-        return {key: _json_value(item) for key, item in asdict(value).items()}
-    if isinstance(value, Decimal):
-        return format(value, "f")
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()
-    if isinstance(value, Mapping):
-        return {str(key): _json_value(item) for key, item in value.items()}
-    if isinstance(value, (tuple, list)):
-        return [_json_value(item) for item in value]
-    return value
 
 
 class _DevelopmentAuditSink:
