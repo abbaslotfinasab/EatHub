@@ -7,8 +7,9 @@ Do not deploy it or use it for authenticated or write operations.
 from __future__ import annotations
 
 import os
+import time
 import uuid
-from collections import defaultdict
+from collections import defaultdict, deque
 from typing import Any, Mapping
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "EatHub.settings")
@@ -49,20 +50,26 @@ class _DevelopmentAuditSink:
 
 
 class _DevelopmentRateLimiter:
-    """Small process-local limiter; replace with a durable shared backend in production."""
+    """Process-local rolling-window limiter for local tests only."""
 
-    def __init__(self, limit: int = 60) -> None:
+    def __init__(self, limit: int = 60, window_seconds: float = 60.0) -> None:
         self.limit = limit
-        self.counts = defaultdict(int)
+        self.window_seconds = window_seconds
+        self.calls = defaultdict(deque)
 
     def check(self, *, rate_limit_class: str, context: ExecutionContext) -> None:
         key = (rate_limit_class, context.actor.actor_type.value)
-        self.counts[key] += 1
-        if self.counts[key] > self.limit:
+        now = time.monotonic()
+        calls = self.calls[key]
+        cutoff = now - self.window_seconds
+        while calls and calls[0] <= cutoff:
+            calls.popleft()
+        if len(calls) >= self.limit:
             from capabilities.types import CapabilityError
             raise CapabilityError(
                 "RATE_LIMITED", "Too many requests. Try again shortly.", retryable=True
             )
+        calls.append(now)
 
 
 class _AnonymousPublicContextFactory:
