@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from mcp import Client
 
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
+from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.types import (
     ActorContext,
     ActorType,
@@ -91,6 +92,7 @@ class McpCapabilityAdapterTests(unittest.TestCase):
             registry=registry,
             dispatcher=dispatcher,
             context_factory=_ContextFactory(),
+            schema_validator=JsonSchema202012Validator(),
             publication_allowlist={
                 "menu.search_items": ("menu.search_items", "1.0.0")
             },
@@ -145,6 +147,24 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 result = await client.call_tool(
                     "menu.search_items",
                     {"query": "pizza", "business_id": "attacker-business"},
+                )
+                self.assertTrue(result.is_error)
+                self.assertEqual(
+                    result.structured_content["error"]["code"],
+                    "VALIDATION_ERROR",
+                )
+                self.assertEqual(dispatcher.calls, [])
+
+        asyncio.run(run())
+
+
+    def test_canonical_schema_is_validated_before_dispatch(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool(
+                    "menu.search_items",
+                    {"query": 123},
                 )
                 self.assertTrue(result.is_error)
                 self.assertEqual(
