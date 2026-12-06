@@ -1,6 +1,6 @@
 # ARCH-07.10 — External Identity Persistence & Lifecycle Contract
 
-- Status: Proposed implementation contract; no runtime behavior, schema change, migration, provider selection, or endpoint authorized
+- Status: Conditionally approved by product owner on 2026-12-06, subject to the two security contract refinements in Sections 10–11; no runtime behavior, schema change, migration, provider selection, or endpoint authorized
 - Date: 2026-12-06
 - Baseline: `develop` at `8b477bb53fa2c6c24352b2bfeb457e6b3a029718`
 - Related: ARCH-07.06 External Identity Domain & Contracts; ARCH-07.06 Identity Linking Threat Model; ARCH-07.06 OAuth Provider Decision; ARCH-07.09 MCP Authentication & Tenant Context Contract
@@ -146,3 +146,56 @@ Link challenges must contain at least 128 bits of cryptographically secure rando
 ### Retention and lawful erasure
 
 The unconditional uniqueness constraint applies to all identity rows retained under an approved retention policy. It does not authorize indefinite retention by itself. Retention, deletion, and data-subject requests must follow ADR-013 and applicable law. If lawful erasure requires deleting an identity row, the row may be erased only through a reviewed deletion workflow; after erasure, that database row no longer reserves the key. This is acceptable only for providers whose subject is genuinely non-reassignable, so the same external subject cannot later belong to a different person. A hash or pseudonymized tombstone must not be assumed anonymous without a documented privacy assessment.
+
+
+## 10. Identity lifecycle audit event contract (ADR-013)
+
+Every link lifecycle transition and security-relevant decision must emit a durable audit event through the approved ADR-013 audit mechanism. At minimum, the event contract must support the following fields:
+
+- `event_id`: unique immutable event identifier.
+- `event_type`: one of link-started, proof-failed, link-succeeded, link-conflict, identity-revoked, identity-relinked, or recovery-requested/recovery-completed.
+- `occurred_at`: server-generated UTC timestamp.
+- `actor_ref`: internal canonical User or service-principal reference; never a provider subject or user-supplied actor identifier.
+- `tenant_ref` and `resource_ref`: internal tenant/business and relevant resource references when applicable; omit when genuinely not applicable.
+- `channel` and `provider_namespace`: server-configured channel/provider identifiers.
+- `capability` and `contract_version`: the application capability/action and the version of the contract governing it.
+- `authorization_decision`, `policy_version`, and a bounded `decision_reason_code`: enough to reconstruct the policy outcome without copying sensitive request data.
+- `consent_ref` or `confirmation_ref`: an internal reference to the trusted, explicit confirmation record when applicable; do not store the confirmation text or infer consent from model/tool arguments.
+- `idempotency_key_hash`: a one-way hash of the idempotency key, never the raw key.
+- `correlation_id`: request/trace correlation identifier suitable for joining related events.
+- `outcome` and bounded `reason_code`: success/denial/failure classification, including generic conflict and proof-failure categories.
+- `identity_ref`: internal ExternalIdentity surrogate reference when one exists; never the raw issuer/subject tuple.
+
+The event must distinguish an attempted action from a committed state transition. Link success, revocation, and re-link success are recorded only after the corresponding transaction commits; failed proof, denied authorization, and uniqueness conflicts are recorded as failed outcomes. Audit write failure must fail closed for security-sensitive state transitions unless ADR-013 explicitly provides a durable transactional-outbox mechanism that preserves the event atomically.
+
+**Never include** raw provider subject, raw issuer where it is user-specific, challenge value/hash, access/refresh tokens, authorization codes, OTPs, PKCE verifier, phone/email, full provider payload, secrets, or confirmation content in audit events, logs, traces, metrics labels, or public errors. Access to audit records must be restricted and audited. Event retention and deletion follow ADR-013 and the approved retention schedule; this section does not authorize indefinite retention.
+
+## 11. Issuer/subject data classification, purpose, protection, and retention
+
+The exact persisted `issuer` and `subject` values are **pseudonymous identity data and must be treated as confidential personal data**, not as anonymous or harmless technical metadata. Their combination can identify or single out a person within a provider namespace even when it contains no name, phone number, or email address.
+
+### Purpose limitation and minimization
+
+- The sole approved purpose is to resolve a previously verified external identity to its canonical EatHub User for authentication/link lifecycle operations.
+- Do not reuse these values for analytics, advertising, profiling, cross-provider correlation, customer discovery, or model context.
+- Persist only the exact values and provider metadata required by the identity contract. Do not copy full provider profiles or unrelated claims.
+- Raw values must not be exposed to LLMs, channel tools, application logs, traces, metrics labels, support screens, or public errors. Operational interfaces should use internal references and safe provider labels.
+
+### Protection requirements before persistence implementation
+
+- Transport must use authenticated TLS. Database storage, snapshots, replicas, exports, and backups must use managed encryption at rest with access restricted by least privilege.
+- Database access to raw issuer/subject values must be limited to the narrowly scoped identity repository and approved security/privacy operators; reads and administrative access must be auditable.
+- Before a migration is proposed, a documented threat and privacy assessment must decide whether platform-level encryption is sufficient or field-level encryption is required, considering database operators, backup operators, compromise scenarios, query/index requirements, and key custody.
+- If field-level encryption is required, the implementation design must separately specify key management, rotation, recovery, and a uniqueness-preserving lookup strategy. Do not weaken the unconditional exact-key uniqueness invariant or silently replace it with an unkeyed hash.
+- Encryption keys must be stored and managed separately from the database and backups. No key material or provider credentials may be stored in ExternalIdentity rows.
+
+### Retention, deletion, and backups
+
+- Define a purpose-based retention schedule for verified and revoked identity rows, associated audit events, challenge records, replicas, exports, and backups before persistence implementation.
+- Challenges and their hashes must have a short explicit expiry and must be purged after expiry under the approved schedule; challenge retention must not become an indirect store of provider subjects.
+- Revocation disables authentication immediately but does not, by itself, settle the lawful retention period for the identity row. Apply ADR-013 and applicable data-protection law to each data category.
+- Data-subject erasure must follow a documented, access-controlled workflow with legal/privacy review where required. The workflow must cover primary storage, replicas, derived lookup material, exports, and backup expiry/rotation. Restores must not silently resurrect data that was lawfully erased; the restore process must replay or otherwise enforce deletion records.
+- Where law requires deletion of an ExternalIdentity row, the reviewed deletion workflow may remove it; the uniqueness reservation then ends with that row. This is safe only when the provider's subject is demonstrably non-reassignable. Do not retain a pseudonymized tombstone as a workaround unless a documented privacy assessment establishes its lawful basis and residual identifiability.
+- Record the retention schedule, lawful basis, deletion workflow, backup expiry behavior, and field-level protection decision in the implementation PR and security review. No migration may proceed while any of these decisions is unresolved.
+
+These requirements refine the design only. They authorize no runtime implementation, schema, migration, provider integration, endpoint, deployment, or release.
