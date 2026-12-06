@@ -11,9 +11,9 @@ The earlier domain proposal requires both a unique external identity and retaine
 
 This contract resolves that ambiguity conservatively:
 
-**A provider identity key is permanently reserved by its first successfully linked EatHub User.** Revocation disables authentication but does not release the key for reassignment. Re-linking is permitted only to the same canonical User, after a fresh proof-of-control and explicit confirmation. Moving an external subject to another User is an exceptional account-recovery operation requiring a separately approved, audited process; it is not ordinary link/unlink behavior.
+**A provider identity key may be permanently reserved by its first successfully linked EatHub User only when the provider contract guarantees that the subject is stable and is never reassigned to another person.** Revocation disables authentication but does not release the key for reassignment. Re-linking is permitted only to the same canonical User, after a fresh proof-of-control and explicit confirmation. Moving an external subject to another User is an exceptional account-recovery operation requiring a separately approved, audited process; it is not ordinary link/unlink behavior.
 
-This prevents a recycled provider identifier, delayed callback, stale token, or malicious relink from transferring a previously trusted identity to another account.
+This reservation rule does not make a recyclable identifier safe. If a provider can reassign a subject (for example, a phone number or mutable handle), that value must not be used as a durable ExternalIdentity key or to authenticate a long-lived EatHub User. Such a channel may provide only short-lived, session-bound context after fresh proof, without cross-session account mapping. A provider adapter must document and evidence its subject-stability guarantee before it is eligible for durable linking.
 
 ## 2. Canonical external identity key
 
@@ -23,7 +23,8 @@ The lookup key is the exact tuple:
 
 - `provider_namespace` is a server-configured, normalized identifier for the channel or identity system. It is not supplied as an authority-bearing value by the model.
 - `issuer` is the exact issuer identifier validated against the provider configuration. For systems without an issuer concept, use a documented stable namespace value owned by the adapter; never use a display name or client ID.
-- `subject` is the exact opaque provider subject after provider-specific validation. Do not lowercase, trim, parse, or otherwise normalize it unless the provider's authoritative specification explicitly defines that canonicalization.
+- `subject` is the exact opaque provider subject after provider-specific validation. It must be stable, unique within its namespace, and non-reassignable for the lifetime of the mapping. Do not lowercase, trim, parse, or otherwise normalize it unless the provider's authoritative specification explicitly defines that canonicalization. A phone number, email address, mutable username, or handle is not acceptable merely because a provider returns it as an identifier.
+- Each provider adapter must carry a reviewed compatibility record describing the source of its stable-subject guarantee, account deletion/recreation semantics, and any documented subject migration behavior. If the guarantee cannot be established, durable linking is disabled for that provider.
 - OAuth client identity is separate and is not part of the human identity key.
 - Email, phone, username, display name, Telegram handle, WhatsApp phone, table QR, and model-supplied IDs are never fallback keys.
 
@@ -100,6 +101,8 @@ The provider adapter validates provider protocol evidence and constructs a trust
 ## 7. Acceptance tests before any production integration
 
 - Exact provider + issuer + subject tuple resolves; same subject under another issuer/provider does not collide.
+- A provider without an evidenced non-reassignable subject guarantee cannot create a durable ExternalIdentity mapping.
+- Phone numbers, emails, mutable handles, and recyclable identifiers cannot be used as durable identity keys.
 - Subject is treated as opaque and preserved exactly.
 - Database unique constraint rejects duplicate ExternalIdentity keys across verified and revoked rows; pending challenges are stored separately and do not reserve provider subjects.
 - Concurrent first-link race across two Users has one winner.
@@ -123,5 +126,5 @@ Recommended next implementation sequence after design approval:
 1. Provider-neutral value objects and application ports with pure unit tests.
 2. Django repository and model with PostgreSQL uniqueness/concurrency tests in an isolated PR.
 3. Challenge persistence and transactional link/revoke services.
-4. Provider-specific proof adapters only after the managed-provider compatibility bake-off.
+4. Provider-specific proof adapters only after the managed-provider compatibility bake-off, including documented subject stability/non-reassignment evidence.
 5. OAuth resource-server validation and MCP ASGI integration only after identity and provider gates pass.
