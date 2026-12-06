@@ -4,7 +4,6 @@ from dataclasses import replace
 
 from accounts.application.tenant_context import (
     BusinessAccessDeniedError,
-    BusinessContextRequiredError,
 )
 from accounts.application.tenant_context_read_model import (
     BusinessTenantSummary,
