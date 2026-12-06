@@ -99,11 +99,44 @@ class _AnonymousPublicContextFactory:
 
 
 def _restaurant(value) -> dict[str, Any]:
-    return _json_value(value)
+    # Explicit public projection: never serialize ORM/domain objects wholesale.
+    return {
+        "id": value.id,
+        "name": value.name,
+        "slug": value.slug,
+        "description": value.description,
+        "logo": value.logo,
+        "address": value.address,
+    }
+
+
+def _public_menu_item(value) -> dict[str, Any]:
+    return {
+        "id": value.id,
+        "name": value.name,
+        "description": value.description,
+        "price": format(value.price, "f"),
+        "image_url": value.image_url,
+        "is_available": value.is_available,
+    }
 
 
 def _menu(value) -> dict[str, Any]:
-    return _json_value(value)
+    # Deliberately omit business_id, product/recipe identifiers and timestamps.
+    return {
+        "restaurant": _restaurant(value.restaurant),
+        "menus": [
+            {
+                "id": menu.id,
+                "name": menu.name,
+                "category": menu.category,
+                "description": menu.description,
+                "sort_order": menu.sort_order,
+                "items": [_public_menu_item(item) for item in menu.items],
+            }
+            for menu in value.menus
+        ],
+    }
 
 
 def _discover(args: Mapping[str, Any], _context: ExecutionContext) -> Mapping[str, Any]:
@@ -114,7 +147,12 @@ def _discover(args: Mapping[str, Any], _context: ExecutionContext) -> Mapping[st
         page=args.get("page", 1),
         page_size=args.get("page_size", 10),
     )
-    return _json_value(result)
+    return {
+        "count": result.count,
+        "page": result.page,
+        "page_size": result.page_size,
+        "results": [_restaurant(item) for item in result.results],
+    }
 
 
 def _profile(args: Mapping[str, Any], _context: ExecutionContext) -> Mapping[str, Any]:
@@ -150,7 +188,26 @@ def _search_items(args: Mapping[str, Any], _context: ExecutionContext) -> Mappin
     if result is None:
         from capabilities.types import CapabilityError
         raise CapabilityError("RESTAURANT_NOT_FOUND", "The restaurant was not found.")
-    return _json_value(result)
+    return {
+        "restaurant": _restaurant(result.restaurant),
+        "count": result.count,
+        "page": result.page,
+        "page_size": result.page_size,
+        "results": [
+            {
+                "id": item.id,
+                "menu_id": item.menu_id,
+                "menu_name": item.menu_name,
+                "category": item.category,
+                "name": item.name,
+                "description": item.description,
+                "price": format(item.price, "f"),
+                "image_url": item.image_url,
+                "is_available": item.is_available,
+            }
+            for item in result.results
+        ],
+    }
 
 
 def _get_item(args: Mapping[str, Any], _context: ExecutionContext) -> Mapping[str, Any]:
@@ -160,7 +217,17 @@ def _get_item(args: Mapping[str, Any], _context: ExecutionContext) -> Mapping[st
     if result is None:
         from capabilities.types import CapabilityError
         raise CapabilityError("MENU_ITEM_NOT_FOUND", "The available menu item was not found.")
-    return {"item": _json_value(result)}
+    return {"item": {
+        "id": result.id,
+        "menu_id": result.menu_id,
+        "menu_name": result.menu_name,
+        "category": result.category,
+        "name": result.name,
+        "description": result.description,
+        "price": format(result.price, "f"),
+        "image_url": result.image_url,
+        "is_available": result.is_available,
+    }}
 
 
 def _object_schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -243,7 +310,22 @@ definitions = [
         summary="Get a restaurant's public menu",
         description="Read active menus and currently available items for an active restaurant.",
         input_schema=_object_schema({"slug": {"type": "string", "minLength": 1, "maxLength": 120}}, ["slug"]),
-        output_schema=_object_schema({"restaurant": RESTAURANT, "menus": {"type": "array", "items": {"type": "object"}}}, ["restaurant", "menus"]),
+        output_schema=_object_schema(
+            {"restaurant": RESTAURANT, "menus": {"type": "array", "items": _object_schema(
+                {"id": INTEGER, "name": STRING, "category": STRING,
+                 "description": {"type": ["string", "null"]},
+                 "sort_order": {"type": "integer"},
+                 "items": {"type": "array", "items": _object_schema(
+                     {"id": INTEGER, "name": STRING,
+                      "description": {"type": ["string", "null"]},
+                      "price": STRING, "image_url": {"type": ["string", "null"]},
+                      "is_available": {"type": "boolean"}},
+                     ["id", "name", "description", "price", "image_url", "is_available"]
+                 )}},
+                ["id", "name", "category", "description", "sort_order", "items"]
+            )}},
+            ["restaurant", "menus"]
+        ),
         handler=_public_menu, allowed_actor_types=frozenset({ActorType.ANONYMOUS_CUSTOMER, ActorType.CUSTOMER}),
         tenant_mode=TenantMode.PUBLIC, effect=Effect.READ, risk=Risk.LOW,
         idempotency=IdempotencyMode.NOT_APPLICABLE,
