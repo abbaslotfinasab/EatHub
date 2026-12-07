@@ -1,6 +1,4 @@
 from datetime import date, datetime
-from decimal import Decimal
-from enum import Enum
 
 from django.db import transaction
 
@@ -10,7 +8,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import TenantAPIView
+from accounts.views import ApplicationTenantAPIView
 from core.enums import PermissionCode
 from purchase.application.dto.purchase_invoice import (
     ApprovePurchaseInvoiceDTO,
@@ -21,18 +19,25 @@ from purchase.application.dto.purchase_invoice import (
     UpdatePurchaseInvoiceDTO,
 )
 from purchase.application.dto.purchase_invoice_posting import PostPurchaseInvoiceDTO
+from purchase.application.dto.purchase_invoice_event import RecordPurchaseInvoiceEventDTO
+from purchase.application.purchase_invoice_audit_snapshot import (
+    build_purchase_invoice_snapshot,
+    json_safe,
+)
 from purchase.application.use_cases.purchase_invoice.approve_purchase_invoice import ApprovePurchaseInvoiceUseCase
 from purchase.application.use_cases.purchase_invoice.create_purchase_invoice import CreatePurchaseInvoiceUseCase
-from purchase.application.use_cases.purchase_invoice.cancel_purchase_invoice import CancelPurchaseInvoice
 from purchase.application.use_cases.purchase_invoice.get_purchase_invoice import GetPurchaseInvoiceUseCase
 from purchase.application.use_cases.purchase_invoice.list_purchase_invoices import ListPurchaseInvoicesUseCase
-from purchase.application.use_cases.purchase_invoice.match_purchase_invoice import MatchPurchaseInvoiceUseCase
-from purchase.application.use_cases.purchase_invoice.post_purchase_invoice import PostPurchaseInvoice
 from purchase.application.use_cases.purchase_invoice.update_purchase_invoice import UpdatePurchaseInvoiceUseCase
-from purchase.infrastructure.persistence.transaction import DjangoTransactionManager
-from purchase.infrastructure.persistence.django.repositories.purchase_invoice_repository import DjangoPurchaseInvoiceRepository
-from purchase.infrastructure.persistence.django.repositories.purchase_invoice_matching_repository import DjangoPurchaseInvoiceMatchingRepository
-from purchase.infrastructure.persistence.django.repositories.accounts_payable_repository import DjangoAccountsPayableRepository
+from purchase.composition import (
+    purchase_invoice_cancel_use_case,
+    purchase_invoice_event_read_use_case,
+    purchase_invoice_event_write_use_case,
+    purchase_invoice_matching_use_case,
+    purchase_invoice_posting_use_case,
+    purchase_invoice_repository,
+    purchase_invoice_transaction_manager,
+)
 from purchase.presentation.api.serializers.purchase_invoice import (
     CreatePurchaseInvoiceSerializer,
     PurchaseInvoiceSerializer,
@@ -44,36 +49,7 @@ from purchase.presentation.api.serializers.purchase_invoice_posting import (
     PostPurchaseInvoiceResponseSerializer,
 )
 from purchase.presentation.api.permissions import require_purchase_permission
-from purchase.models import PurchaseInvoiceEvent
 from purchase.presentation.api.serializers.purchase_invoice_event import PurchaseInvoiceEventSerializer
-
-
-def _repository() -> DjangoPurchaseInvoiceRepository:
-    return DjangoPurchaseInvoiceRepository()
-
-
-def _transaction_manager() -> DjangoTransactionManager:
-    return DjangoTransactionManager()
-
-
-def _matching_use_case() -> MatchPurchaseInvoiceUseCase:
-    return MatchPurchaseInvoiceUseCase(
-        DjangoPurchaseInvoiceMatchingRepository(),
-        _transaction_manager(),
-    )
-
-
-def _posting_use_case() -> PostPurchaseInvoice:
-    transaction_manager = _transaction_manager()
-    return PostPurchaseInvoice(
-        _repository(),
-        DjangoAccountsPayableRepository(),
-        MatchPurchaseInvoiceUseCase(
-            DjangoPurchaseInvoiceMatchingRepository(),
-            transaction_manager,
-        ),
-        transaction_manager,
-    )
 
 
 def _optional_id(value: str | None, name: str) -> int | None:
@@ -104,84 +80,51 @@ def _handle(error: ValueError) -> None:
     raise ValidationError({"detail": detail})
 
 
-def _json_safe(value):
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, (date, datetime)):
-        return value.isoformat()
-    if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    if hasattr(value, "items") and not isinstance(value, (str, bytes)):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    return value
-
-
-def _invoice_snapshot(invoice):
-    return _json_safe({
-        "invoice_number": invoice.invoice_number,
-        "invoice_date": invoice.invoice_date,
-        "supplier_id": invoice.supplier_id,
-        "purchase_order_id": invoice.purchase_order_id,
-        "status": invoice.status,
-        "subtotal": invoice.subtotal,
-        "total_price": invoice.total_price,
-        "items": [
-            {
-                "id": item.id,
-                "ingredient_id": item.ingredient_id,
-                "purchase_order_item_id": item.purchase_order_item_id,
-                "quantity": item.quantity,
-                "unit_price": item.unit_price,
-                "discount_percent": item.discount_percent,
-                "tax_percent": item.tax_percent,
-                "total_price": item.total_price,
-            }
-            for item in invoice.items
-        ],
-    })
 
 
 def _record_invoice_event(
     invoice, actor, event_type, *, previous_status=None, metadata=None,
 ):
-    return PurchaseInvoiceEvent.objects.create(
-        business_id=invoice.business_id,
-        purchase_invoice_id=invoice.id,
-        actor=actor,
-        event_type=event_type,
-        previous_status=getattr(previous_status, "value", previous_status),
-        resulting_status=getattr(invoice.status, "value", invoice.status),
-        metadata=_json_safe(metadata or {}),
+    return purchase_invoice_event_write_use_case().execute(
+        RecordPurchaseInvoiceEventDTO(
+            business_id=invoice.business_id,
+            purchase_invoice_id=invoice.id,
+            actor_id=actor.id if actor else None,
+            event_type=event_type,
+            previous_status=getattr(previous_status, "value", previous_status),
+            resulting_status=getattr(invoice.status, "value", invoice.status),
+            metadata=json_safe(metadata or {}),
+        )
     )
 
 
-class PurchaseInvoiceEventListAPIView(TenantAPIView):
+class PurchaseInvoiceEventListAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
-        if not _repository().get_by_id_for_business(pk, request.business.id):
+        if not purchase_invoice_repository().get_by_id_for_business(
+            pk, request.business_id
+        ):
             raise NotFound({"detail": "Purchase invoice does not exist in this business."})
-        events = PurchaseInvoiceEvent.objects.filter(
-            business_id=request.business.id,
+        events = purchase_invoice_event_read_use_case().execute(
+            business_id=request.business_id,
             purchase_invoice_id=pk,
-        ).select_related("actor").order_by("occurred_at", "id")
+        )
         return Response(PurchaseInvoiceEventSerializer(events, many=True).data)
 
 
-class PurchaseInvoiceListCreateAPIView(TenantAPIView):
+class PurchaseInvoiceListCreateAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
-            result = ListPurchaseInvoicesUseCase(_repository()).execute(
+            result = ListPurchaseInvoicesUseCase(
+                purchase_invoice_repository()
+            ).execute(
                 ListPurchaseInvoicesQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     supplier_id=_optional_id(request.query_params.get("supplier_id"), "supplier_id"),
                     purchase_order_id=_optional_id(request.query_params.get("purchase_order_id"), "purchase_order_id"),
                     invoice_date_from=_optional_date(request.query_params.get("invoice_date_from"), "invoice_date_from"),
@@ -199,9 +142,11 @@ class PurchaseInvoiceListCreateAPIView(TenantAPIView):
         data = serializer.validated_data
         try:
             with transaction.atomic():
-                result = CreatePurchaseInvoiceUseCase(_repository()).execute(
+                result = CreatePurchaseInvoiceUseCase(
+                    purchase_invoice_repository()
+                ).execute(
                     CreatePurchaseInvoiceDTO(
-                        business_id=request.business.id,
+                        business_id=request.business_id,
                         supplier_id=data["supplier_id"],
                         purchase_order_id=data["purchase_order_id"],
                         invoice_number=data["invoice_number"],
@@ -212,21 +157,23 @@ class PurchaseInvoiceListCreateAPIView(TenantAPIView):
                     )
                 )
                 _record_invoice_event(
-                    result, request.user, PurchaseInvoiceEvent.EventType.CREATED,
-                    metadata={"after": _invoice_snapshot(result)},
+                    result, request.user, 'created',
+                    metadata={"after": build_purchase_invoice_snapshot(result)},
                 )
         except ValueError as error:
             _handle(error)
         return Response(PurchaseInvoiceSerializer(result).data, status=status.HTTP_201_CREATED)
 
 
-class PurchaseInvoiceDetailAPIView(TenantAPIView):
+class PurchaseInvoiceDetailAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
-            result = GetPurchaseInvoiceUseCase(_repository()).execute(pk, request.business.id)
+            result = GetPurchaseInvoiceUseCase(
+                purchase_invoice_repository()
+            ).execute(pk, request.business_id)
         except ValueError as error:
             _handle(error)
         return Response(PurchaseInvoiceSerializer(result).data)
@@ -238,11 +185,11 @@ class PurchaseInvoiceDetailAPIView(TenantAPIView):
         data = serializer.validated_data
         try:
             with transaction.atomic():
-                repository = _repository()
-                before = repository.get_by_id_for_business(pk, request.business.id)
+                repository = purchase_invoice_repository()
+                before = repository.get_by_id_for_business(pk, request.business_id)
                 result = UpdatePurchaseInvoiceUseCase(repository).execute(
                     UpdatePurchaseInvoiceDTO(
-                        business_id=request.business.id,
+                        business_id=request.business_id,
                         purchase_invoice_id=pk,
                         supplier_id=data["supplier_id"],
                         purchase_order_id=data["purchase_order_id"],
@@ -257,11 +204,11 @@ class PurchaseInvoiceDetailAPIView(TenantAPIView):
                     )
                 )
                 _record_invoice_event(
-                    result, request.user, PurchaseInvoiceEvent.EventType.UPDATED,
+                    result, request.user, 'updated',
                     previous_status=before.status if before else None,
                     metadata={
-                        "before": _invoice_snapshot(before) if before else None,
-                        "after": _invoice_snapshot(result),
+                        "before": build_purchase_invoice_snapshot(before) if before else None,
+                        "after": build_purchase_invoice_snapshot(result),
                     },
                 )
         except ValueError as error:
@@ -269,28 +216,28 @@ class PurchaseInvoiceDetailAPIView(TenantAPIView):
         return Response(PurchaseInvoiceSerializer(result).data)
 
 
-class PurchaseInvoiceApproveAPIView(TenantAPIView):
+class PurchaseInvoiceApproveAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_INVOICE_APPROVE)
         try:
             with transaction.atomic():
-                repository = _repository()
-                before = repository.get_by_id_for_business(pk, request.business.id)
+                repository = purchase_invoice_repository()
+                before = repository.get_by_id_for_business(pk, request.business_id)
                 result = ApprovePurchaseInvoiceUseCase(
                     repository,
-                    _transaction_manager(),
+                    purchase_invoice_transaction_manager(),
                 ).execute(
                     ApprovePurchaseInvoiceDTO(
-                        business_id=request.business.id,
+                        business_id=request.business_id,
                         purchase_invoice_id=pk,
                         approved_by_id=request.user.id,
                         approved_at=timezone.now(),
                     )
                 )
                 _record_invoice_event(
-                    result, request.user, PurchaseInvoiceEvent.EventType.APPROVED,
+                    result, request.user, 'approved',
                     previous_status=before.status if before else None,
                     metadata={"approved_at": result.approved_at},
                 )
@@ -299,14 +246,14 @@ class PurchaseInvoiceApproveAPIView(TenantAPIView):
         return Response(PurchaseInvoiceSerializer(result).data)
 
 
-class PurchaseInvoiceMatchAPIView(TenantAPIView):
+class PurchaseInvoiceMatchAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
-            result = _matching_use_case().execute(
-                request.business.id, pk, persist=False,
+            result = purchase_invoice_matching_use_case().execute(
+                request.business_id, pk, persist=False,
             )
         except ValueError as error:
             _handle(error)
@@ -316,14 +263,14 @@ class PurchaseInvoiceMatchAPIView(TenantAPIView):
         require_purchase_permission(request, PermissionCode.PURCHASE_INVOICE_MATCH)
         try:
             with transaction.atomic():
-                repository = _repository()
-                before = repository.get_by_id_for_business(pk, request.business.id)
-                result = _matching_use_case().execute(
-                    request.business.id, pk, persist=True,
+                repository = purchase_invoice_repository()
+                before = repository.get_by_id_for_business(pk, request.business_id)
+                result = purchase_invoice_matching_use_case().execute(
+                    request.business_id, pk, persist=True,
                 )
-                invoice = repository.get_by_id_for_business(pk, request.business.id)
+                invoice = repository.get_by_id_for_business(pk, request.business_id)
                 _record_invoice_event(
-                    invoice, request.user, PurchaseInvoiceEvent.EventType.MATCH_PERSISTED,
+                    invoice, request.user, 'match_persisted',
                     previous_status=invoice.status if invoice else None,
                     metadata={
                         "previous_matching_status": getattr(before.matching_status, "value", before.matching_status) if before else None,
@@ -335,7 +282,7 @@ class PurchaseInvoiceMatchAPIView(TenantAPIView):
         return Response(PurchaseInvoiceMatchResponseSerializer(result).data)
 
 
-class PurchaseInvoicePostAPIView(TenantAPIView):
+class PurchaseInvoicePostAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
@@ -344,10 +291,12 @@ class PurchaseInvoicePostAPIView(TenantAPIView):
         serializer.is_valid(raise_exception=True)
         try:
             with transaction.atomic():
-                before = _repository().get_by_id_for_business(pk, request.business.id)
-                result = _posting_use_case().execute(
+                before = purchase_invoice_repository().get_by_id_for_business(
+                    pk, request.business_id
+                )
+                result = purchase_invoice_posting_use_case().execute(
                     PostPurchaseInvoiceDTO(
-                        business_id=request.business.id,
+                        business_id=request.business_id,
                         purchase_invoice_id=pk,
                         posted_by_id=request.user.id,
                         posted_at=timezone.now(),
@@ -355,7 +304,7 @@ class PurchaseInvoicePostAPIView(TenantAPIView):
                     )
                 )
                 _record_invoice_event(
-                    result.invoice, request.user, PurchaseInvoiceEvent.EventType.POSTED,
+                    result.invoice, request.user, 'posted',
                     previous_status=before.status if before else None,
                     metadata={
                         "accounts_payable_id": result.accounts_payable.id,
@@ -384,7 +333,7 @@ class CancelPurchaseInvoiceRequestSerializer(serializers.Serializer):
         return super().to_internal_value(data)
 
 
-class PurchaseInvoiceCancelAPIView(TenantAPIView):
+class PurchaseInvoiceCancelAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
@@ -393,18 +342,18 @@ class PurchaseInvoiceCancelAPIView(TenantAPIView):
         serializer.is_valid(raise_exception=True)
         try:
             with transaction.atomic():
-                before = _repository().get_by_id_for_business(pk, request.business.id)
-                invoice = CancelPurchaseInvoice(
-                    _repository(), DjangoAccountsPayableRepository(), _transaction_manager(),
-                ).execute(CancelPurchaseInvoiceDTO(
-                    business_id=request.business.id,
-                    purchase_invoice_id=pk,
-                    cancelled_by_id=request.user.id,
-                    cancelled_at=timezone.now(),
-                    reason=serializer.validated_data["reason"],
-                ))
+                before = purchase_invoice_repository().get_by_id_for_business(pk, request.business_id)
+                invoice = purchase_invoice_cancel_use_case().execute(
+                    CancelPurchaseInvoiceDTO(
+                        business_id=request.business_id,
+                        purchase_invoice_id=pk,
+                        cancelled_by_id=request.user.id,
+                        cancelled_at=timezone.now(),
+                        reason=serializer.validated_data["reason"],
+                    )
+                )
                 _record_invoice_event(
-                    invoice, request.user, PurchaseInvoiceEvent.EventType.CANCELLED,
+                    invoice, request.user, 'cancelled',
                     previous_status=before.status if before else None,
                     metadata={"reason": invoice.cancellation_reason},
                 )

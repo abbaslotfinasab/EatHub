@@ -1,44 +1,32 @@
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import Sum
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import TenantAPIView
+from accounts.views import ApplicationTenantAPIView
 from core.enums import PermissionCode
 from purchase.application.dto.supplier_payment import (
     CreateSupplierPaymentDTO,
     ListSupplierPaymentsQuery,
 )
-from purchase.application.use_cases.supplier_payment.create_supplier_payment import (
-    CreateSupplierPaymentUseCase,
-)
-from purchase.application.use_cases.supplier_payment.get_supplier_payment import (
-    GetSupplierPaymentUseCase,
-)
-from purchase.application.use_cases.supplier_payment.list_supplier_payments import (
-    ListSupplierPaymentsUseCase,
+from purchase.application.dto.supplier_payment_allocation import (
+    ListSupplierPaymentAllocationTotalsQuery,
 )
 from purchase.domain.enums.payment_method import PaymentMethod
-from purchase.infrastructure.persistence.django.repositories.supplier_payment_repository import (
-    DjangoSupplierPaymentRepository,
-)
-from purchase.models import PaymentAllocation
-from purchase.infrastructure.persistence.django.repositories.supplier_repository import (
-    DjangoSupplierRepository,
+from purchase.composition import (
+    create_supplier_payment_use_case,
+    get_supplier_payment_use_case,
+    list_supplier_payment_allocation_totals_use_case,
+    list_supplier_payments_use_case,
 )
 from purchase.presentation.api.serializers.supplier_payment import (
     CreateSupplierPaymentSerializer,
     SupplierPaymentSerializer,
 )
 from purchase.presentation.api.permissions import require_purchase_permission
-
-
-def _payment_repository() -> DjangoSupplierPaymentRepository:
-    return DjangoSupplierPaymentRepository()
 
 
 def _handle_payment_error(error: ValueError) -> None:
@@ -69,7 +57,7 @@ def _optional_date(value: str | None, name: str) -> date | None:
         raise ValidationError({name: error.detail}) from error
 
 
-class SupplierPaymentListCreateAPIView(TenantAPIView):
+class SupplierPaymentListCreateAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -81,9 +69,9 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
             raise ValidationError({"method": "Invalid payment method."}) from error
 
         try:
-            payments = ListSupplierPaymentsUseCase(_payment_repository()).execute(
+            payments = list_supplier_payments_use_case().execute(
                 ListSupplierPaymentsQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     supplier_id=_optional_id(
                         request.query_params.get("supplier_id"),
                         "supplier_id",
@@ -103,20 +91,14 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
             _handle_payment_error(error)
 
         payment_ids = [payment.id for payment in payments if payment.id is not None]
-        allocated_by_payment = {}
-        if payment_ids:
-            allocations = (
-                PaymentAllocation.objects.filter(
-                    business_id=request.business.id,
-                    payment_id__in=payment_ids,
+        allocated_by_payment = (
+            list_supplier_payment_allocation_totals_use_case().execute(
+                ListSupplierPaymentAllocationTotalsQuery(
+                    business_id=request.business_id,
+                    supplier_payment_ids=payment_ids,
                 )
-                .values("payment_id")
-                .annotate(total=Sum("amount"))
             )
-            allocated_by_payment = {
-                row["payment_id"]: row["total"] or Decimal("0.00")
-                for row in allocations
-            }
+        )
 
         data = SupplierPaymentSerializer(payments, many=True).data
         for payment, item in zip(payments, data):
@@ -137,12 +119,9 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         try:
-            payment_result = CreateSupplierPaymentUseCase(
-                _payment_repository(),
-                DjangoSupplierRepository(),
-            ).execute(
+            payment_result = create_supplier_payment_use_case().execute(
                 CreateSupplierPaymentDTO(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     supplier_id=data["supplier_id"],
                     amount=data["amount"],
                     payment_date=data["payment_date"],
@@ -159,15 +138,15 @@ class SupplierPaymentListCreateAPIView(TenantAPIView):
         )
 
 
-class SupplierPaymentDetailAPIView(TenantAPIView):
+class SupplierPaymentDetailAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
-            payment = GetSupplierPaymentUseCase(_payment_repository()).execute(
+            payment = get_supplier_payment_use_case().execute(
                 pk,
-                request.business.id,
+                request.business_id,
             )
         except ValueError as error:
             _handle_payment_error(error)

@@ -1,50 +1,26 @@
 from rest_framework import serializers
 
-from accounts.models import Business
-from products.models import MenuItem
-from products.models import Menu
-
-
-
 
 class MenuItemCreateSerializer(serializers.Serializer):
-
     product_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
-
     recipe_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
-
-    name = serializers.CharField(
-        max_length=120
-    )
-
-    description = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        allow_null=True
-    )
-
-    price = serializers.DecimalField(
-        max_digits=10,
-        decimal_places=2
-    )
-
-    image_url = serializers.CharField(
-        required=False,
-        allow_null=True
-    )
-
-    is_available = serializers.BooleanField(
-        required=False,
-        default=True
-    )
+    name = serializers.CharField(max_length=120)
+    description = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    price = serializers.DecimalField(max_digits=10, decimal_places=2)
+    image_url = serializers.CharField(required=False, allow_null=True)
+    is_available = serializers.BooleanField(required=False, default=True)
 
 
-
-
-class MenuItemSerializer(serializers.ModelSerializer):
+class MenuItemSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True, allow_null=True)
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    image_url = serializers.CharField(read_only=True, allow_null=True)
+    is_available = serializers.BooleanField(read_only=True)
     product_id = serializers.IntegerField(read_only=True, allow_null=True)
     product_name = serializers.SerializerMethodField()
-    recipe_id = serializers.IntegerField(read_only=True)
+    recipe_id = serializers.IntegerField(read_only=True, allow_null=True)
     recipe_name = serializers.SerializerMethodField()
     recipe_allergens = serializers.SerializerMethodField()
     catalog_product_allergens = serializers.SerializerMethodField()
@@ -100,122 +76,47 @@ class MenuItemSerializer(serializers.ModelSerializer):
         product = self._product_read_model(obj)
         return None if product is None else list(product["allergens"])
 
-    class Meta:
-        model = MenuItem
-        fields = [
-            "id",
-            "name",
-            "description",
-            "price",
-            "image_url",
-            "is_available",
-            "product_id",
-            "product_name",
-            "recipe_id",
-            "recipe_name",
-            "recipe_allergens",
-            "catalog_product_allergens",
-        ]
-        read_only_fields = ("id", "created_at", "updated_at")
 
-
-class MenuSerializer(serializers.ModelSerializer):
-
+class MenuSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    business = serializers.IntegerField(read_only=True, source="business_id")
+    name = serializers.CharField(read_only=True)
+    category = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True, allow_null=True)
+    sort_order = serializers.IntegerField(read_only=True)
+    is_active = serializers.BooleanField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
     items = MenuItemSerializer(many=True, read_only=True)
-
-    class Meta:
-        model = Menu
-        fields = "__all__"
-        read_only_fields = ("id", "created_at", "updated_at")
-
-
 
 
 class CreateMenuWithItemsSerializer(serializers.Serializer):
-
     name = serializers.CharField()
-    category = serializers.CharField(
-        required=False,
-        allow_null=True
-    )
-    description = serializers.CharField(
-        required=False,
-        allow_null=True
-    )
-    sort_order = serializers.IntegerField(required=False,
-        allow_null=True)
-    is_active = serializers.BooleanField(
-        required=False,
-        allow_null=True)
-
+    category = serializers.CharField(required=False, allow_null=True)
+    description = serializers.CharField(required=False, allow_null=True)
+    sort_order = serializers.IntegerField(required=False, allow_null=True)
+    is_active = serializers.BooleanField(required=False, allow_null=True)
     items = MenuItemCreateSerializer(many=True)
 
 
 class MenuItemUpdateSerializer(serializers.Serializer):
     product_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
-
     recipe_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
-
-    id = serializers.IntegerField(
-        required=False
-    )
-
-    name = serializers.CharField(
-        max_length=120,
-        required=False
-    )
-
-    description = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        allow_null=True
-    )
-
-    price = serializers.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        required=False
-    )
-
-    image_url = serializers.CharField(
-        required=False,
-        allow_null=True
-    )
-
-    is_available = serializers.BooleanField(
-        required=False
-    )
+    id = serializers.IntegerField(required=False)
+    name = serializers.CharField(max_length=120, required=False)
+    description = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    image_url = serializers.CharField(required=False, allow_null=True)
+    is_available = serializers.BooleanField(required=False)
 
 
 class UpdateMenuSerializer(serializers.Serializer):
-    name = serializers.CharField(
-        max_length=120,
-        required=False
-    )
-
-    category = serializers.CharField(
-        max_length=120,
-        required=False
-    )
-
-    description = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        allow_null=True
-    )
-
-    sort_order = serializers.IntegerField(
-        required=False
-    )
-
-    is_active = serializers.BooleanField(
-        required=False
-    )
-
-    items = MenuItemUpdateSerializer(
-        many=True,
-        required=False
-    )
+    name = serializers.CharField(max_length=120, required=False)
+    category = serializers.CharField(max_length=120, required=False)
+    description = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    sort_order = serializers.IntegerField(required=False)
+    is_active = serializers.BooleanField(required=False)
+    items = MenuItemUpdateSerializer(many=True, required=False)
 
     def validate_items(self, items):
         menu = self.instance
@@ -227,9 +128,8 @@ class UpdateMenuSerializer(serializers.Serializer):
             raise serializers.ValidationError("A menu item may only appear once.")
 
         existing_ids = set(
-            MenuItem.objects.filter(
-                menu=menu,
-                business=menu.business,
+            menu.items.filter(
+                business_id=menu.business_id,
                 id__in=item_ids,
             ).values_list("id", flat=True)
         )
@@ -247,30 +147,28 @@ class UpdateMenuSerializer(serializers.Serializer):
         return items
 
 
+class PublicMenuItemSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True, allow_null=True)
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    image_url = serializers.CharField(read_only=True, allow_null=True)
+    is_available = serializers.BooleanField(read_only=True)
 
 
-
-class PublicMenuItemSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = MenuItem
-        fields = [
-            "id",
-            "name",
-            "description",
-            "price",
-            "image_url",
-            "is_available",
-        ]
-
-
-class PublicMenuSerializer(serializers.ModelSerializer):
+class PublicMenuSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    category = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True, allow_null=True)
+    sort_order = serializers.IntegerField(read_only=True)
     items = PublicMenuItemSerializer(many=True, read_only=True)
 
-    class Meta:
-        model = Menu
-        fields = "__all__"
 
-class PublicRestaurantSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Business
-        fields = "__all__"
+class PublicRestaurantSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    slug = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True, allow_null=True)
+    logo = serializers.CharField(read_only=True, allow_null=True)
+    address = serializers.CharField(read_only=True, allow_null=True)

@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from inspect import signature
+from pathlib import Path
 from unittest.mock import patch
 
 from django.core.files.storage import default_storage
@@ -10,7 +12,10 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase
 
 from accounts.models import Business, Membership, Role, User
+from accounts.views import ExplicitApplicationTenantAPIView
 from core.models import ActivityLog
+from core.services.DashboardService import DashboardService
+from core.views import DashboardAPIView
 from products.models import Customer, Menu, MenuItem, Order, OrderItem
 from products.services.order_service import OrderService
 
@@ -427,6 +432,29 @@ class DashboardRecentOrdersPaginationTests(APITestCase):
         response = self.client.get(self.endpoint)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(response.data["code"], "BUSINESS_ACCESS_DENIED")
+
+    def test_dashboard_uses_dto_only_tenant_context_and_scalar_service_contract(self):
+        self.assertTrue(issubclass(DashboardAPIView, ExplicitApplicationTenantAPIView))
+
+        for method_name in (
+            "get_dashboard",
+            "get_stats",
+            "get_sales_chart",
+            "get_recent_orders",
+            "get_inventory_alerts",
+            "get_top_products",
+            "get_activities",
+        ):
+            parameters = signature(getattr(DashboardService, method_name)).parameters
+            self.assertIn("business_id", parameters)
+            self.assertNotIn("business", parameters)
+
+        view_source = Path(__file__).with_name("views.py").read_text()
+        dashboard_source = view_source.split("class DashboardAPIView", 1)[1]
+        self.assertNotRegex(
+            dashboard_source,
+            r"request\.(business|membership|role)\b",
+        )
 
 class SharedImageUploadApiTests(APITestCase):
     def setUp(self):

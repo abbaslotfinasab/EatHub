@@ -13,26 +13,39 @@ CUSTOMER_ACCOUNT_PAYMENT_METHOD = "customer_account"
 class WalletService:
 
     @staticmethod
+    def _resolve_business_id(*, business=None, business_id=None):
+        if business_id is not None:
+            return business_id
+        if business is None:
+            raise ValidationError("A business identifier is required.")
+        return business.id
+
+    @staticmethod
     def get_or_create_account(
         *,
-        business,
+        business=None,
+        business_id=None,
         customer: Customer,
     ) -> CustomerAccount:
 
-        if customer.business_id != business.id:
+        resolved_business_id = WalletService._resolve_business_id(
+            business=business,
+            business_id=business_id,
+        )
+        if customer.business_id != resolved_business_id:
             raise ValidationError("Customer does not belong to this business.")
 
         account, _ = CustomerAccount.objects.get_or_create(
             customer=customer,
             defaults={
-                "business": business,
+                "business_id": resolved_business_id,
                 "ledger_opening_balance": Decimal("0"),
                 # Accounts created through this service begin at the model's
                 # known zero balance. Migrated/pre-existing rows stay unverified.
                 "ledger_opening_balance_verified": True,
             },
         )
-        if account.business_id != business.id:
+        if account.business_id != resolved_business_id:
             raise ValidationError("Customer account does not belong to this business.")
 
         return account
@@ -41,7 +54,8 @@ class WalletService:
     @transaction.atomic
     def credit(
         *,
-        business,
+        business=None,
+        business_id=None,
         customer: Customer,
         amount: Decimal,
         description: str = "",
@@ -54,8 +68,12 @@ class WalletService:
                 "Order-linked credits must use the dedicated refund-credit operation."
             )
 
-        account = WalletService.get_or_create_account(
+        resolved_business_id = WalletService._resolve_business_id(
             business=business,
+            business_id=business_id,
+        )
+        account = WalletService.get_or_create_account(
+            business_id=resolved_business_id,
             customer=customer,
         )
 
@@ -99,7 +117,7 @@ class WalletService:
             raise ValidationError("A persisted refund record is required.")
         refund = OrderRefund.objects.select_for_update().get(
             pk=refund.pk,
-            business=business,
+            business_id=business.id,
         )
         if (
             expected_settled_amount is None
@@ -121,7 +139,7 @@ class WalletService:
                 "Refund amount does not match the validated outstanding settlement."
             )
 
-        customer = Customer.objects.get(pk=refund.customer_id, business=business)
+        customer = Customer.objects.get(pk=refund.customer_id, business_id=business.id)
         account = WalletService.get_or_create_account(
             business=business,
             customer=customer,
@@ -146,7 +164,8 @@ class WalletService:
     @transaction.atomic
     def debit(
         *,
-        business,
+        business=None,
+        business_id=None,
         customer: Customer,
         amount: Decimal,
         description: str = "",
@@ -155,9 +174,13 @@ class WalletService:
         order_customer_id=None,
     ) -> CustomerTransaction:
 
+        resolved_business_id = WalletService._resolve_business_id(
+            business=business,
+            business_id=business_id,
+        )
         if order_id is not None:
             if (
-                order_business_id != business.id
+                order_business_id != resolved_business_id
                 or order_customer_id != customer.id
             ):
                 raise ValidationError("Order does not belong to this customer and business.")
@@ -168,7 +191,7 @@ class WalletService:
                 raise ValidationError("Order already has a wallet payment debit.")
 
         account = WalletService.get_or_create_account(
-            business=business,
+            business_id=resolved_business_id,
             customer=customer,
         )
 
@@ -258,14 +281,19 @@ class WalletService:
     @transaction.atomic
     def adjust(
         *,
-        business,
+        business=None,
+        business_id=None,
         customer: Customer,
         amount: Decimal,
         description: str = "",
     ) -> CustomerTransaction:
 
-        account = WalletService.get_or_create_account(
+        resolved_business_id = WalletService._resolve_business_id(
             business=business,
+            business_id=business_id,
+        )
+        account = WalletService.get_or_create_account(
+            business_id=resolved_business_id,
             customer=customer,
         )
 
@@ -354,7 +382,7 @@ class WalletService:
             )
             return Decimal("0"), transactions
 
-        customer = Customer.objects.filter(pk=customer_id, business=business).first()
+        customer = Customer.objects.filter(pk=customer_id, business_id=business.id).first()
         if customer is None:
             raise ValidationError("A customer belonging to this business is required.")
 

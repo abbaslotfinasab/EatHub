@@ -5,27 +5,17 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import TenantAPIView
+from accounts.views import ApplicationTenantAPIView
 from core.enums import PermissionCode
 from purchase.application.dto.accounts_payable import ListAccountsPayablesQuery
 from purchase.application.dto.accounts_payable_payment_eligibility import (
     GetAccountsPayablePaymentEligibilityQuery,
 )
-from purchase.application.use_cases.accounts_payable.get_accounts_payable_payment_eligibility import (
-    GetAccountsPayablePaymentEligibility,
-)
-from purchase.application.use_cases.accounts_payable.get_accounts_payable import (
-    GetAccountsPayableUseCase,
-)
-from purchase.application.use_cases.accounts_payable.list_accounts_payables import (
-    ListAccountsPayablesUseCase,
-)
 from purchase.domain.enums.accounts_payable_status import AccountsPayableStatus
-from purchase.infrastructure.persistence.django.repositories.accounts_payable_repository import (
-    DjangoAccountsPayableRepository,
-)
-from purchase.infrastructure.persistence.django.repositories.payment_allocation_repository import (
-    DjangoPaymentAllocationRepository,
+from purchase.composition import (
+    accounts_payable_payment_eligibility_use_case,
+    get_accounts_payable_use_case,
+    list_accounts_payables_use_case,
 )
 from purchase.presentation.api.serializers.accounts_payable import (
     AccountsPayableListSerializer,
@@ -35,10 +25,6 @@ from purchase.presentation.api.serializers.accounts_payable_payment_eligibility 
     AccountsPayablePaymentEligibilitySerializer,
 )
 from purchase.presentation.api.permissions import require_purchase_permission
-
-
-def _repository() -> DjangoAccountsPayableRepository:
-    return DjangoAccountsPayableRepository()
 
 
 def _handle(error: ValueError) -> None:
@@ -69,7 +55,7 @@ def _optional_date(value: str | None, name: str) -> date | None:
         raise ValidationError({name: error.detail}) from error
 
 
-class AccountsPayableListAPIView(TenantAPIView):
+class AccountsPayableListAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -80,9 +66,9 @@ class AccountsPayableListAPIView(TenantAPIView):
         except ValueError as error:
             raise ValidationError({"status": "Invalid accounts payable status."}) from error
         try:
-            payables = ListAccountsPayablesUseCase(_repository()).execute(
+            payables = list_accounts_payables_use_case().execute(
                 ListAccountsPayablesQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     status=payable_status,
                     supplier_id=_optional_id(request.query_params.get("supplier_id"), "supplier_id"),
                     due_date_from=_optional_date(request.query_params.get("due_date_from"), "due_date_from"),
@@ -94,33 +80,30 @@ class AccountsPayableListAPIView(TenantAPIView):
         return Response(AccountsPayableListSerializer(payables, many=True).data)
 
 
-class AccountsPayableDetailAPIView(TenantAPIView):
+class AccountsPayableDetailAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
-            payable = GetAccountsPayableUseCase(_repository()).execute(
+            payable = get_accounts_payable_use_case().execute(
                 pk,
-                request.business.id,
+                request.business_id,
             )
         except ValueError as error:
             _handle(error)
         return Response(AccountsPayableSerializer(payable).data)
 
 
-class AccountsPayablePaymentEligibilityAPIView(TenantAPIView):
+class AccountsPayablePaymentEligibilityAPIView(ApplicationTenantAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         require_purchase_permission(request, PermissionCode.PURCHASE_VIEW)
         try:
-            result = GetAccountsPayablePaymentEligibility(
-                _repository(),
-                DjangoPaymentAllocationRepository(),
-            ).execute(
+            result = accounts_payable_payment_eligibility_use_case().execute(
                 GetAccountsPayablePaymentEligibilityQuery(
-                    business_id=request.business.id,
+                    business_id=request.business_id,
                     accounts_payable_id=pk,
                 ),
             )

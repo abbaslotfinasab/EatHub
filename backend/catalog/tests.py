@@ -48,7 +48,7 @@ class ProductCatalogAPITests(APITestCase):
             RolePermission.objects.get_or_create(role=role, permission=permission)
         user = User.objects.create_user(
             email=f"{suffix}@example.test", password="not-used-in-test",
-            name=suffix, number=f"88{len(suffix)}{business.pk}{suffix}",
+            name=suffix, number=f"88{business.pk % 100000:05d}{suffix[-8:]}",
         )
         Membership.objects.create(user=user, business=business, role=role, is_active=True)
         return user
@@ -280,6 +280,32 @@ class ProductCatalogAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
+
+
+    def test_catalog_presentation_uses_scalar_tenant_context_only(self):
+        view_path = Path(__file__).parent / "presentation" / "views.py"
+        syntax_tree = ast.parse(view_path.read_text(encoding="utf-8"))
+        classes = {
+            node.name: node
+            for node in ast.walk(syntax_tree)
+            if isinstance(node, ast.ClassDef)
+        }
+        for class_name in ("ProductListCreateAPIView", "ProductDetailAPIView"):
+            base_names = {
+                base.id for base in classes[class_name].bases
+                if isinstance(base, ast.Name)
+            }
+            self.assertIn("ExplicitApplicationTenantAPIView", base_names)
+
+        legacy_request_attributes = {
+            node.attr
+            for node in ast.walk(syntax_tree)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "request"
+            and node.attr in {"business", "membership", "role"}
+        }
+        self.assertEqual(legacy_request_attributes, set())
 
     def test_presentation_serializers_do_not_import_orm_models(self):
         serializer_path = Path(__file__).parent / "presentation" / "serializers.py"

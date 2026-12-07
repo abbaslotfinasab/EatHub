@@ -1,6 +1,11 @@
-from accounts.models import Membership, User
-from accounts.services.auth_service import AuthService
+from django.core.files.storage import default_storage
 from rest_framework import serializers
+
+from accounts.application.user_registration import (
+    RegistrationEmailAlreadyExistsError,
+    RegistrationNumberAlreadyExistsError,
+)
+from accounts.composition import list_login_memberships, login_user, register_user
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -9,23 +14,18 @@ class RegisterSerializer(serializers.Serializer):
     name = serializers.CharField()
     number = serializers.CharField()
 
-    def validate_email(self, value):
-        if User.objects.filter(email=value).exists():
-            raise serializers.ValidationError("Email already exists")
-        return value
-
-    def validate_number(self, value):
-        if User.objects.filter(number=value).exists():
-            raise serializers.ValidationError("Number already exists")
-        return value
-
     def create(self, validated_data):
-        return AuthService.register(
-            email=validated_data["email"],
-            password=validated_data["password"],
-            name=validated_data["name"],
-            number=validated_data["number"],
-        )
+        try:
+            return register_user().execute(
+                email=validated_data["email"],
+                password=validated_data["password"],
+                name=validated_data["name"],
+                number=validated_data["number"],
+            )
+        except RegistrationEmailAlreadyExistsError:
+            raise serializers.ValidationError({"email": "Email already exists"})
+        except RegistrationNumberAlreadyExistsError:
+            raise serializers.ValidationError({"number": "Number already exists"})
 
 
 class LoginSerializer(serializers.Serializer):
@@ -33,13 +33,14 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
     def validate(self, attrs):
-        result = AuthService.login(
+        user = login_user().execute(
             identifier=attrs["identifier"],
             password=attrs["password"],
         )
-        if not result:
+        if user is None:
             raise serializers.ValidationError("Invalid credentials")
-        return result
+        memberships = list_login_memberships().execute(user_id=user.user_id)
+        return {"user": user, "memberships": memberships}
 
 
 class MembershipBusinessSerializer(serializers.Serializer):
@@ -48,14 +49,10 @@ class MembershipBusinessSerializer(serializers.Serializer):
     role = serializers.CharField(source="role.code")
 
 
-class MembershipSerializer(serializers.ModelSerializer):
-    business_id = serializers.IntegerField(source="business.id")
-    business_name = serializers.CharField(source="business.name")
-    role = serializers.CharField(source="role.code")
-
-    class Meta:
-        model = Membership
-        fields = ("business_id", "business_name", "role")
+class MembershipSerializer(serializers.Serializer):
+    business_id = serializers.IntegerField()
+    business_name = serializers.CharField()
+    role = serializers.CharField()
 
 
 class LoginResponseSerializer(serializers.Serializer):
@@ -93,53 +90,22 @@ class UserMeSerializer(serializers.Serializer):
         return obj.get("meta", {})
 
 
-class UserProfileUpdateSerializer(serializers.ModelSerializer):
+class UserProfileUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(required=False, max_length=200)
+    number = serializers.CharField(required=False, allow_blank=True, max_length=20)
     avatar = serializers.CharField(required=False, allow_null=True, allow_blank=True)
-
-    class Meta:
-        model = User
-        fields = ("name", "number", "avatar")
-        extra_kwargs = {
-            "name": {"required": False},
-            "number": {"required": False, "allow_blank": True},
-        }
 
     def validate_avatar(self, value):
         if value in (None, ""):
-            return value
-        if not value.startswith(f"uploads/avatars/{self.context['request'].user.pk}/") or ".." in value.split("/"):
+            return None
+        user_id = self.context["request"].user.pk
+        if not value.startswith(f"uploads/avatars/{user_id}/") or ".." in value.split("/"):
             raise serializers.ValidationError("مسیر تصویر پروفایل معتبر نیست.")
-        from django.core.files.storage import default_storage
         if not default_storage.exists(value):
             raise serializers.ValidationError("تصویر آپلودشده پیدا نشد.")
         return value
-
-    def update(self, instance, validated_data):
-        avatar = validated_data.pop("avatar", serializers.empty)
-        old_avatar = instance.avatar.name if instance.avatar else None
-        for field, value in validated_data.items():
-            setattr(instance, field, value)
-        if avatar is not serializers.empty:
-            instance.avatar = avatar or None
-        instance.save()
-        if avatar is not serializers.empty and old_avatar and old_avatar != instance.avatar.name:
-            from core.services.UploadService import UploadService
-            UploadService.delete(old_avatar)
-        return instance
 
 
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(write_only=True)
     new_password = serializers.CharField(write_only=True, min_length=8)
-
-    def validate_old_password(self, value):
-        user = self.context["request"].user
-        if not user.check_password(value):
-            raise serializers.ValidationError("رمز عبور فعلی صحیح نیست.")
-        return value
-
-
-class UserListSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ["id", "name", "email", "number", "avatar", "created_at"]

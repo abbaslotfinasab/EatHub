@@ -2,22 +2,21 @@ from rest_framework.exceptions import PermissionDenied
 
 
 def _purchase_permissions(request) -> list[str]:
-    membership = getattr(request, "membership", None)
-    business = getattr(request, "business", None)
+    context = getattr(request, "tenant_context", None)
+    business_id = getattr(request, "business_id", None)
     permissions = getattr(request, "permissions", None)
 
     if (
-        membership is None
-        or business is None
-        or not membership.is_active
-        or membership.user_id != request.user.id
-        or membership.business_id != business.id
-        or membership.role.business_id not in (None, business.id)
+        context is None
+        or business_id is None
+        or context.user_id != request.user.id
+        or context.business_id != business_id
         or permissions is None
+        or tuple(context.permissions) != tuple(permissions)
     ):
         raise PermissionDenied("An active business membership is required.")
 
-    return permissions
+    return list(context.permissions)
 
 
 def has_purchase_permission(request, permission_code: str) -> bool:
@@ -31,6 +30,6 @@ def require_any_purchase_permission(request, *permission_codes: str) -> None:
 
 
 def require_purchase_permission(request, permission_code: str) -> None:
-    """Require a catalog permission from TenantAPIView's server-side context."""
+    """Require a catalog permission from the server-resolved tenant context."""
 
     require_any_purchase_permission(request, permission_code)

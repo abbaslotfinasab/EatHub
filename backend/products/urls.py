@@ -1,6 +1,45 @@
 from django.urls import path
 
 from products.views import *
+from products.presentation.menu_create_views import MenuCreateAPIView as DtoMenuCreateAPIView
+from products.presentation.menu_update_views import MenuUpdateAPIView as DtoMenuUpdateAPIView
+from products.presentation.menu_delete_views import MenuDeleteAPIView as DtoMenuDeleteAPIView
+from products.presentation.menu_item_create_views import MenuItemCreateAPIView as DtoMenuItemCreateAPIView
+from products.presentation.menu_item_delete_views import MenuItemDeleteAPIView as DtoMenuItemDeleteAPIView
+from products.presentation.menu_item_update_views import MenuItemUpdateAPIView as DtoMenuItemUpdateAPIView
+from products.presentation.public_menu_read_views import PublicRestaurantMenuAPIView
+from products.presentation.menu_read_views import (
+    MenuDetailAPIView as DtoMenuDetailAPIView,
+    MenuListAPIView as DtoMenuListAPIView,
+)
+from products.presentation.order_read_views import (
+    OrderDetailAPIView as DtoOrderDetailAPIView,
+    OrderListAPIView as DtoOrderListAPIView,
+)
+from products.presentation.order_status_history_read_views import (
+    OrderStatusHistoryAPIView as DtoOrderStatusHistoryAPIView,
+)
+from products.presentation.order_payment_event_read_views import (
+    OrderPaymentEventListAPIView as DtoOrderPaymentEventListAPIView,
+)
+from products.presentation.order_status_update_views import (
+    OrderStatusUpdateAPIView as DtoOrderStatusUpdateAPIView,
+)
+from products.presentation.order_actual_consumption_views import (
+    OrderActualConsumptionAPIView as DtoOrderActualConsumptionAPIView,
+)
+from products.presentation.order_delete_views import (
+    OrderDeleteAPIView as DtoOrderDeleteAPIView,
+)
+from products.presentation.order_create_views import (
+    OrderCreateAPIView as DtoOrderCreateAPIView,
+)
+from products.presentation.order_update_views import (
+    OrderUpdateAPIView as DtoOrderUpdateAPIView,
+)
+from products.presentation.order_refund_views import (
+    OrderRefundAPIView as DtoOrderRefundAPIView,
+)
 from customer.presentation.views import (
     CustomerListAPIView,
     CustomerCreateAPIView,
@@ -34,27 +73,27 @@ urlpatterns = [
     # ==========================
     path(
         "menus/",
-        MenuListAPIView.as_view(),
+        DtoMenuListAPIView.as_view(),
         name="menu-list",
     ),
     path(
         "menus/create/",
-        MenuCreateAPIView.as_view(),
+        DtoMenuCreateAPIView.as_view(),
         name="menu-create",
     ),
     path(
         "menus/<int:pk>/",
-        MenuDetailAPIView.as_view(),
+        DtoMenuDetailAPIView.as_view(),
         name="menu-detail",
     ),
     path(
         "menus/<int:pk>/update/",
-        MenuUpdateAPIView.as_view(),
+        DtoMenuUpdateAPIView.as_view(),
         name="menu-update",
     ),
     path(
         "menus/<int:pk>/delete/",
-        MenuDeleteAPIView.as_view(),
+        DtoMenuDeleteAPIView.as_view(),
         name="menu-delete",
     ),
 
@@ -63,17 +102,17 @@ urlpatterns = [
     # ==========================
     path(
         "menus/<int:menu_id>/items/create/",
-        MenuItemCreateAPIView.as_view(),
+        DtoMenuItemCreateAPIView.as_view(),
         name="menu-item-create",
     ),
     path(
         "menu-items/<int:pk>/update/",
-        MenuItemUpdateAPIView.as_view(),
+        DtoMenuItemUpdateAPIView.as_view(),
         name="menu-item-update",
     ),
     path(
         "menu-items/<int:pk>/delete/",
-        MenuItemDeleteAPIView.as_view(),
+        DtoMenuItemDeleteAPIView.as_view(),
         name="menu-item-delete",
     ),
 
@@ -82,54 +121,54 @@ urlpatterns = [
     # ==========================
     path(
         "orders/",
-        OrderCreateAPIView.as_view(),
+        DtoOrderCreateAPIView.as_view(),
         name="order-create",
     ),
     path(
         "orders/list/",
-        OrderListAPIView.as_view(),
+        DtoOrderListAPIView.as_view(),
         name="order-list",
     ),
     path(
         "orders/<int:pk>/",
-        OrderDetailAPIView.as_view(),
+        DtoOrderDetailAPIView.as_view(),
         name="order-detail",
     ),
     path(
         "orders/<int:order_id>/status/",
-        OrderStatusUpdateAPIView.as_view(),
+        DtoOrderStatusUpdateAPIView.as_view(),
         name="order-status-update",
     ),
     path(
         "orders/<int:order_id>/payment-events/",
-        OrderPaymentEventListAPIView.as_view(),
+        DtoOrderPaymentEventListAPIView.as_view(),
         name="order-payment-events",
     ),
     path(
         "orders/<int:order_id>/history/",
-        OrderStatusHistoryAPIView.as_view(),
+        DtoOrderStatusHistoryAPIView.as_view(),
         name="order-status-history",
     ),
     path(
         "orders/<int:order_id>/consumption/",
-        OrderActualConsumptionAPIView.as_view(),
+        DtoOrderActualConsumptionAPIView.as_view(),
         name="order-actual-consumption",
     ),
     path(
         "orders/<int:order_id>/refund/",
-        OrderRefundAPIView.as_view(),
+        DtoOrderRefundAPIView.as_view(),
         name="order-refund",
     ),
 
     path(
         "orders/<int:pk>/update/",
-        OrderUpdateAPIView.as_view(),
+        DtoOrderUpdateAPIView.as_view(),
         name="order-update",
     ),
 
     path(
         "orders/<int:pk>/delete/",
-        OrderDeleteAPIView.as_view(),
+        DtoOrderDeleteAPIView.as_view(),
         name="order-delete",
     ),
 

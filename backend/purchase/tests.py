@@ -733,6 +733,106 @@ class SupplierAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
 
+class SupplierTenantContextArchitectureTests(TestCase):
+    def test_supplier_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import supplier as supplier_views
+
+        endpoint_classes = (
+            supplier_views.SupplierListCreateAPIView,
+            supplier_views.SupplierDetailAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(supplier_views)
+        self.assertNotIn("request.business.", source)
+        self.assertNotIn("request.membership.", source)
+        self.assertNotIn("request.role.", source)
+
+    def test_purchase_permission_helper_accepts_server_resolved_tenant_dto(self) -> None:
+        from types import SimpleNamespace
+        from purchase.presentation.api.permissions import _purchase_permissions
+
+        context = SimpleNamespace(
+            user_id=7,
+            business_id=11,
+            permissions=("purchase.view", "purchase.supplier.manage"),
+        )
+        request = SimpleNamespace(
+            user=SimpleNamespace(id=7),
+            tenant_context=context,
+            business_id=11,
+            permissions=list(context.permissions),
+        )
+
+        self.assertEqual(_purchase_permissions(request), list(context.permissions))
+
+    def test_purchase_permission_helper_rejects_mismatched_tenant_dto(self) -> None:
+        from types import SimpleNamespace
+        from rest_framework.exceptions import PermissionDenied
+        from purchase.presentation.api.permissions import _purchase_permissions
+
+        context = SimpleNamespace(
+            user_id=7,
+            business_id=11,
+            permissions=("purchase.view",),
+        )
+        request = SimpleNamespace(
+            user=SimpleNamespace(id=7),
+            tenant_context=context,
+            business_id=12,
+            permissions=["purchase.view"],
+        )
+
+        with self.assertRaises(PermissionDenied):
+            _purchase_permissions(request)
+
+
+class PurchaseOrderTenantContextArchitectureTests(TestCase):
+    def test_purchase_order_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import purchase_order as purchase_order_views
+
+        endpoint_classes = (
+            purchase_order_views.PurchaseOrderListCreateAPIView,
+            purchase_order_views.PurchaseOrderDetailAPIView,
+            purchase_order_views.PurchaseOrderSendAPIView,
+            purchase_order_views.PurchaseOrderCancelAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(purchase_order_views)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")
+
+
+
+class RequisitionTenantContextArchitectureTests(TestCase):
+    def test_requisition_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import requisition as requisition_views
+
+        endpoint_classes = (
+            requisition_views.RequisitionListCreateAPIView,
+            requisition_views.RequisitionDetailAPIView,
+            requisition_views.RequisitionSubmitAPIView,
+            requisition_views.RequisitionApproveAPIView,
+            requisition_views.RequisitionRejectAPIView,
+            requisition_views.RequisitionDecisionHistoryAPIView,
+            requisition_views.RequisitionOrderSummaryAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(requisition_views)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")
+
+
 class DjangoPurchaseOrderRepositoryTests(TestCase):
     def setUp(self) -> None:
         self.business_1 = Business.objects.create(name="Business One")
@@ -2114,3 +2214,110 @@ class RequisitionAPITests(APITestCase):
         response = self.client.get(self.endpoint)
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class PurchasePermissionTenantContextArchitectureTests(TestCase):
+    def test_purchase_permission_helper_rejects_legacy_orm_context(self) -> None:
+        from purchase.presentation.api import permissions as purchase_permissions
+
+        source = inspect.getsource(purchase_permissions)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertIn("context.business_id != business_id", source)
+        self.assertIn("context.user_id != request.user.id", source)
+
+
+class GoodsReceiptTenantContextArchitectureTests(TestCase):
+    def test_goods_receipt_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import goods_receipt as goods_receipt_views
+
+        endpoint_classes = (
+            goods_receipt_views.GoodsReceiptListCreateAPIView,
+            goods_receipt_views.GoodsReceiptDetailAPIView,
+            goods_receipt_views.GoodsReceiptStockMovementTraceAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(goods_receipt_views)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")
+
+
+class PurchaseInvoiceTenantContextArchitectureTests(TestCase):
+    def test_purchase_invoice_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import purchase_invoice as invoice_views
+
+        endpoint_classes = (
+            invoice_views.PurchaseInvoiceEventListAPIView,
+            invoice_views.PurchaseInvoiceListCreateAPIView,
+            invoice_views.PurchaseInvoiceDetailAPIView,
+            invoice_views.PurchaseInvoiceApproveAPIView,
+            invoice_views.PurchaseInvoiceMatchAPIView,
+            invoice_views.PurchaseInvoicePostAPIView,
+            invoice_views.PurchaseInvoiceCancelAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(invoice_views)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")
+
+
+class AccountsPayableTenantContextArchitectureTests(TestCase):
+    def test_accounts_payable_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import accounts_payable as accounts_payable_views
+
+        endpoint_classes = (
+            accounts_payable_views.AccountsPayableListAPIView,
+            accounts_payable_views.AccountsPayableDetailAPIView,
+            accounts_payable_views.AccountsPayablePaymentEligibilityAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(accounts_payable_views)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")
+
+class PaymentAllocationTenantContextArchitectureTests(TestCase):
+    def test_payment_allocation_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import payment_allocation as allocation_views
+
+        endpoint_classes = (
+            allocation_views.PaymentAllocationListCreateAPIView,
+            allocation_views.PaymentAllocationDetailAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(allocation_views)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")
+
+
+class SupplierPaymentTenantContextArchitectureTests(TestCase):
+    def test_supplier_payment_endpoints_use_dto_only_tenant_context(self) -> None:
+        from accounts.views import ApplicationTenantAPIView
+        from purchase.presentation.api.views import supplier_payment as supplier_payment_views
+
+        endpoint_classes = (
+            supplier_payment_views.SupplierPaymentListCreateAPIView,
+            supplier_payment_views.SupplierPaymentDetailAPIView,
+        )
+        for endpoint_class in endpoint_classes:
+            self.assertTrue(issubclass(endpoint_class, ApplicationTenantAPIView))
+
+        source = inspect.getsource(supplier_payment_views)
+        self.assertNotRegex(source, r"request\.business\b")
+        self.assertNotRegex(source, r"request\.membership\b")
+        self.assertNotRegex(source, r"request\.role\b")

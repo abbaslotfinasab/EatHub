@@ -1,0 +1,206 @@
+# ARCH-07.08 — Canonical Draft, Quote, Consent & Submit Contracts
+
+**Status:** Proposed transport-neutral contract; no runtime registration or API exposure  
+**Related:** Capability Registry v1, ARCH-07.03 payment contracts, ARCH-07.04 runtime dispatcher, ARCH-07.07 TableSession contracts, ARCH-07.16 outbox
+
+## 1. Canonical state model
+
+Draft is mutable and session-owned. Quote is immutable and references one draft revision. Consent is immutable evidence for one quote digest/version. Submission consumes the quote once and creates one Order.
+
+Allowed transitions:
+- DRAFT → DRAFT when an authorized update increments revision.
+- DRAFT → QUOTED when server-side quote creation succeeds.
+- QUOTED → SUPERSEDED when a newer quote replaces it.
+- QUOTED → EXPIRED when TTL elapses.
+- QUOTED → SUBMITTED only when the submit transaction commits.
+- Expired/superseded quotes cannot be submitted; requote and obtain new consent.
+
+Draft/quote states are not order statuses. The canonical order lifecycle begins only after submit commits.
+
+## 2. Trust boundaries and context
+
+Trusted adapter/bootstrap resolves a persisted TableSession before customer-order capabilities execute. Dispatcher receives server-created ExecutionContext containing actor type and stable actor/session binding, business/tenant ID resolved from persisted session, table/session ID, channel metadata for audit, disclosure purpose, correlation ID and policy decision.
+
+Adapter must not accept model-supplied business_id, table_id, table_session_id, actor ID, role, price, payment state or permission as authoritative context. Raw QR token, handoff code and TableSession bearer secret must not enter LLM prompts, model-callable tool arguments, tool output or conversation history.
+
+Guest may remain anonymous. Checkout first/last name and phone are contact data, not verified EatHub identity. No automatic User/Customer account creation or linking occurs.
+
+## 3. Proposed capability contracts
+
+Names below remain proposed and unavailable until handler, policy, audit, idempotency and tests are implemented.
+
+### 3.1 cart.create_draft
+
+**Effect/risk:** write / medium  
+**Actors:** anonymous_customer, customer  
+**Tenant mode:** table_session  
+**Idempotency:** required
+
+Input: optional client-generated request UUID for retry; optional display locale only if needed for presentation.
+
+Server resolves business/table/session from trusted context and creates an empty draft owned by that session. No business or table identifier is accepted from model.
+
+Output: opaque draft reference, monotonic draft revision, state DRAFT, expiry timestamp and safe restaurant/table display context.
+
+### 3.2 cart.update
+
+**Effect/risk:** write / medium  
+**Actors:** anonymous_customer, customer  
+**Tenant mode:** table_session  
+**Idempotency:** required
+
+Input: draft reference, expected revision, desired item set or deterministic add/remove/quantity command, public menu item ID, positive bounded quantity and optional bounded preparation note.
+
+Validation:
+- draft belongs to current session/business and remains DRAFT;
+- expected revision matches current revision;
+- menu item belongs to same business, is active/published and currently orderable;
+- quantity is within configured limits;
+- no client price, discount, tax, currency, stock count or total is accepted;
+- unknown fields are rejected.
+
+Output: draft reference and new revision, normalized selected names/quantities. It does not promise that read-time price/availability remains valid until quote.
+
+Modifiers/variants are unsupported until their domain model and pricing policy exist. Do not accept arbitrary free-text price changes.
+
+### 3.3 checkout.create_quote
+
+**Effect/risk:** write / high  
+**Actors:** anonymous_customer, customer  
+**Tenant mode:** table_session  
+**Idempotency:** required
+
+Input: draft reference and expected draft revision.
+
+Server behavior:
+1. Lock or serialize the draft revision.
+2. Verify session, business and table binding.
+3. Re-read all menu items and same-business relationships.
+4. Verify active/published/orderable state and current availability.
+5. Recalculate unit prices, quantities, subtotal, discount, tax and total using exact arithmetic and configured business rules.
+6. Resolve currency from trusted business configuration; never accept caller-selected currency.
+7. Persist immutable quote snapshot, digest, version, expiry and source revision.
+8. Supersede any prior active quote according to explicit policy.
+
+Output: opaque quote reference, version and digest; itemized display snapshot; subtotal, discount, tax, total and currency; expiry; clear statement that quote does not mean restaurant acceptance.
+
+Minimum quote snapshot:
+- business ID and TableSession ID;
+- draft ID and revision;
+- line stable ID, menu item ID, name snapshot, quantity, unit price and line total;
+- discount/tax amounts and calculation basis/version;
+- subtotal, total, currency;
+- menu/pricing revision or source timestamps where available;
+- created/expiry timestamps;
+- canonical digest and schema version.
+
+Quote is immutable. A price, tax, discount, line or currency change creates a new quote and requires fresh consent.
+
+### 3.4 Trusted quote-bound explicit consent
+
+Consent is recorded only after customer is shown the exact quote summary and explicitly confirms it.
+
+Required evidence:
+- quote ID, version and digest;
+- digest/version of customer-visible summary or canonical rendering contract;
+- action = explicit accept;
+- trusted adapter/channel and conversation/action reference;
+- actor/session and business/table binding;
+- server timestamp, correlation ID and consent policy/version.
+
+Adapter distinguishes a real explicit confirmation event from LLM inference, paraphrase, prior generic instruction, silence or confirmation of a different quote. Customer may edit or decline; decline does not submit.
+
+If channel cannot produce trustworthy explicit confirmation, that adapter cannot expose submit. Consent evidence is server-created after adapter verification; it is not a caller-controlled confirmed=true boolean.
+
+### 3.5 checkout.submit_quote (preferred canonical meaning)
+
+**Effect/risk:** write / high  
+**Actors:** anonymous_customer, customer  
+**Tenant mode:** table_session  
+**Confirmation:** explicit_user  
+**Idempotency:** required
+
+Input: quote reference/version, trusted consent evidence reference, idempotency key, first name, last name, phone and optional allowed preparation note.
+
+Never accept business/table/session/actor authority, line prices, totals, tax, discount, payment status, arbitrary customer_id/account-link claim, raw QR token or client-generated consent evidence.
+
+Atomic server behavior:
+1. Resolve persisted session and verify business/table binding.
+2. Claim operation-scoped idempotency key and compare canonical request fingerprint.
+3. Lock quote; verify active, unexpired, unconsumed and bound to same business, table session and draft revision.
+4. Verify trusted consent matches exact quote ID/version/digest and same session/actor/business.
+5. Recheck domain constraints. If quote invalid, reject and require requote; never silently alter amounts.
+6. Enforce one committed order per quote using a database uniqueness constraint.
+7. Create Order and OrderItems from immutable quote snapshot, not caller item prices.
+8. Persist immutable first/last/phone contact snapshot on order.
+9. Set payment status to UNPAID explicitly and initialize order status to the defined submitted/pending state.
+10. Persist idempotency result and durable order-submitted event intent in the same transaction.
+11. Commit and return canonical result.
+
+Response: order public reference, persisted order status, payment status UNPAID, amount due/currency, safe restaurant/table context, correlation ID and customer text equivalent to: “Order submitted; awaiting restaurant confirmation. Pay the restaurant directly in person.”
+
+Submission does not set CONFIRMED/accepted unless separate restaurant acceptance has committed.
+
+### 3.6 Capability naming compatibility
+
+Current catalog's checkout.confirm is ambiguous between recording consent and committing the order. Preferred semantic split:
+- checkout.record_consent: trusted adapter evidence; not model-callable unless channel can attest explicit confirmation.
+- checkout.submit_quote: idempotent commit.
+
+If compatibility requires retaining checkout.confirm as canonical ID, it must mean “submit this exact quote after validating trusted consent evidence,” never “set a boolean confirmation flag.”
+
+## 4. Idempotency and concurrency
+
+Use two complementary protections:
+
+1. Operation idempotency record with unique scope such as (business_id, operation_id, idempotency_key), canonical request fingerprint, result reference, state and timestamps.
+2. Quote single-consumption: unique database relation from quote to order (or equivalent unique quote ID on order).
+
+Rules:
+- Same key + same fingerprint + completed request returns original result.
+- Same key + different fingerprint returns IDEMPOTENCY_CONFLICT.
+- Same key while first request is in progress follows deterministic in-progress/retry semantics; it must not create another order.
+- Different key + already consumed quote cannot create another order. Resolve original result only under explicit safe policy; otherwise return QUOTE_ALREADY_SUBMITTED.
+- Database constraints are final concurrency guard. In-memory locks and preflight reads alone are insufficient.
+- Serialize quote consumption and order creation in one transaction.
+- Preserve idempotency records for at least order and financial/audit lifetime. Archival must not make old keys reusable.
+- Fingerprint includes operation/version, quote ID/version/digest, consent reference, session binding, normalized customer snapshot and material submit fields; excludes transport-only retry metadata.
+- Never share keys between order submission, payment receipt, cancellation or unrelated operations.
+
+## 5. Money, precision and currency
+
+- Inspected models use Decimal amounts with two decimal places but do not expose Order currency. Currency is an implementation prerequisite.
+- Use Decimal or integer minor units with documented currency exponent. Binary floating point is prohibited.
+- Do not infer currency from locale, phone country code, provider region or model output.
+- Server computes every amount; clients only display.
+- Define rounding mode, tax inclusivity, discount allocation and line-vs-order rounding before implementation.
+- Quote freezes currency and arithmetic policy version.
+
+## 6. Stable error contract
+
+| Code | REST mapping | Meaning | Client action |
+|---|---:|---|---|
+| DRAFT_NOT_FOUND | 404 | Unknown/outside session | Start a new draft |
+| DRAFT_REVISION_CONFLICT | 409 | Draft changed | Refresh draft |
+| MENU_ITEM_UNAVAILABLE | 409 | Item no longer orderable | Edit and requote |
+| QUOTE_EXPIRED | 409 | Quote TTL elapsed | New quote and consent |
+| QUOTE_SUPERSEDED | 409 | Newer quote replaced it | Show current quote |
+| QUOTE_MISMATCH | 409 | Quote/session/business/revision mismatch | Do not retry unchanged |
+| QUOTE_ALREADY_SUBMITTED | 409 | Quote consumed | Resolve original order |
+| CONSENT_REQUIRED | 422 | No trusted consent | Ask customer to confirm |
+| CONSENT_MISMATCH | 409 | Consent differs from quote/session | Obtain fresh consent |
+| CUSTOMER_DATA_INVALID | 422 | Contact snapshot invalid | Correct details |
+| IDEMPOTENCY_CONFLICT | 409 | Key reused with different fingerprint | Resolve original attempt |
+| SUBMISSION_IN_PROGRESS | 409/202 | Same key processing | Retry same key later |
+| TENANT_CONTEXT_INVALID | 404 | Invalid/cross-tenant session | Re-resolve QR context |
+| ORDER_POLICY_CONFLICT | 409 | Domain state no longer permits operation | Refresh / operator help |
+
+Errors must not disclose cross-tenant existence, phone numbers, QR secrets, consent secrets or internal pricing metadata. Include correlation ID.
+
+## 7. Event boundary
+
+Submit transaction records an order.submitted event intent with schema version and stable event ID. ARCH-07.16 owns transactional outbox dispatcher, retries and notification delivery. No adapter sends untracked notifications before commit.
+
+## 8. Implementation acceptance tests
+
+See arch-07-08-order-flow-threat-model-and-test-plan.md. These contracts are proposed only; no runtime capability is registered or exposed by this document.

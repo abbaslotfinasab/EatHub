@@ -944,6 +944,41 @@ class OrderFinancialAuthorizationAndRefundApiTests(APITestCase):
         self.assertEqual(self.order.payment_status, Order.PaymentStatus.PAID)
 
 
+    def test_refund_recovery_returns_not_found_without_a_completed_refund(self):
+        user = self.user_for("ACCOUNTANT")
+        self.client.force_authenticate(user)
+
+        response = self.client.get(
+            f"/api/products/orders/{self.order.id}/refund/"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_refund_recovery_rejects_multiple_refund_records(self):
+        user = self.user_for("ACCOUNTANT")
+        self.client.force_authenticate(user)
+        self.order.status = Order.Status.CANCELLED
+        self.order.payment_status = Order.PaymentStatus.REFUNDED
+        self.order.save(update_fields=["status", "payment_status"])
+        for reason in ("First refund", "Duplicate refund"):
+            OrderRefund.objects.create(
+                order=self.order,
+                business=self.business,
+                customer=self.customer,
+                payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
+                amount=Decimal("25.50"),
+                reason=reason,
+                idempotency_key=uuid4(),
+            )
+
+        response = self.client.get(
+            f"/api/products/orders/{self.order.id}/refund/"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Multiple refund records", str(response.data))
+
+
 class HistoricalOrderItemTests(APITestCase):
     def setUp(self) -> None:
         self.user = User.objects.create_user(
@@ -2896,6 +2931,38 @@ class MenuItemRecipeApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
         other_item.refresh_from_db()
         self.assertEqual(other_item.name, "Other Burger")
+
+
+    def test_update_menu_item_returns_404_for_missing_item(self):
+        response = self.client.patch(
+            "/api/products/menu-items/99999999/update/",
+            {"name": "Missing item"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_update_menu_item_duplicate_recipe_assignment_returns_validation_error(self):
+        occupied_item = MenuItem.objects.create(
+            business=self.business,
+            menu=self.menu,
+            name="Recipe already assigned",
+            price=Decimal("18.00"),
+            recipe=self.recipe,
+        )
+
+        response = self.client.patch(
+            f"/api/products/menu-items/{self.item.id}/update/",
+            {"recipe_id": self.recipe.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("recipe_id", response.data)
+        self.item.refresh_from_db()
+        occupied_item.refresh_from_db()
+        self.assertIsNone(self.item.recipe_id)
+        self.assertEqual(occupied_item.recipe_id, self.recipe.id)
 
 
 class CustomerTenantContextApiTests(APITestCase):
