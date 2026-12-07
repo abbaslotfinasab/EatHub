@@ -11,9 +11,7 @@ from mcp_sdk_spike.principal_context import (
     ResolvedMcpContext,
     VerifiedExternalPrincipal,
 )
-from mcp_sdk_spike.token_validation_contract import (
-    OAuthAccessTokenValidator,
-)
+from mcp_sdk_spike.token_validation_contract import OAuthAccessTokenValidator
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,13 +40,21 @@ class OAuthMcpContextAuthenticator:
         principal_resolver: McpPrincipalContextResolver,
         expected_issuer: str,
         expected_audience: str,
+        allowed_client_ids: frozenset[str],
     ) -> None:
         if not expected_issuer or not expected_audience:
             raise ValueError("Trusted issuer and resource audience are required.")
+        if (
+            not isinstance(allowed_client_ids, frozenset)
+            or not allowed_client_ids
+            or any(not isinstance(value, str) or not value.strip() for value in allowed_client_ids)
+        ):
+            raise ValueError("An explicit non-empty trusted client ID allow-list is required.")
         self._token_validator = token_validator
         self._principal_resolver = principal_resolver
         self._expected_issuer = expected_issuer
         self._expected_audience = expected_audience
+        self._allowed_client_ids = allowed_client_ids
 
     def authenticate(
         self,
@@ -67,11 +73,13 @@ class OAuthMcpContextAuthenticator:
             expected_issuer=self._expected_issuer,
             expected_audience=self._expected_audience,
         )
-        # Defend the composition boundary as well as requiring the validator
-        # contract to enforce exact issuer/resource matching.
+        # The validator must verify that the configured resource URL is present
+        # in the token's aud claim. It projects that trusted resource URL here,
+        # rather than forwarding an arbitrary or multi-valued provider claim.
         if (
             validated.issuer != self._expected_issuer
             or validated.audience != self._expected_audience
+            or validated.client_id not in self._allowed_client_ids
         ):
             raise PermissionError("The MCP access token is not trusted.")
 
