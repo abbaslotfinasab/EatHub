@@ -14,7 +14,7 @@ on:
       - 'test/**'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: frontend-ci-${{ github.workflow }}-${{ github.ref }}
@@ -31,9 +31,6 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.ref || github.ref }}
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -41,10 +38,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-
-      - name: Regenerate lockfile for the dedicated security PR
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'security/frontend-npm-audit-2026-12'
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
       - name: Install dependencies
         run: npm ci
@@ -81,16 +74,3 @@ jobs:
       - name: Run frontend tests
         run: node --experimental-transform-types --test src/core/presentation/components/order/*.test.mjs src/core/presentation/hooks/order/*.test.mjs src/core/presentation/store/*.test.mjs src/core/data/mappers/*.test.mjs src/core/presentation/utils/*.test.mjs
 
-      - name: Commit regenerated lockfile for the dedicated security PR
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'security/frontend-npm-audit-2026-12'
-        working-directory: .
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/package-lock.json
-          if git diff --cached --quiet; then
-            echo "Lockfile already matches package.json"
-            exit 0
-          fi
-          git commit -m "fix(frontend): regenerate lockfile with patched dependencies"
-          git push origin HEAD:security/frontend-npm-audit-2026-12
