@@ -6,8 +6,6 @@ MCP tool arguments or client-supplied actor/tenant metadata.
 """
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
-
 from mcp_sdk_spike.principal_context import (
     McpPrincipalContextResolver,
     ResolvedMcpContext,
