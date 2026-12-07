@@ -5,14 +5,14 @@ run with EatHub's current Django settings. They do not certify OAuth flows,
 MCP token verification, account linking, or production readiness.
 """
 
+import os
 from unittest import skipUnless
 
-from django.conf import settings
 from django.test import SimpleTestCase
 
 
 @skipUnless(
-    settings.SETTINGS_MODULE == "EatHub.settings_mcp_oauth_spike",
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
     "OAuth provider compatibility tests run only with isolated spike settings.",
 )
 class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
