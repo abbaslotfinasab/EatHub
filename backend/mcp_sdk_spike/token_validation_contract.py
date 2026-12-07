@@ -77,12 +77,15 @@ class OAuthAccessTokenValidator(Protocol):
     - accept only Bearer access tokens, never ID tokens or arbitrary JWTs;
     - allow-list signing algorithms and verify the signature using trusted,
       issuer-bound keys (including safe JWKS rotation);
-    - compare issuer and resource audience exactly with configured values;
+    - compare issuer exactly with the configured issuer; require the configured
+      resource URL to be a member of the JWT aud claim (which may contain
+      multiple audiences), then project that canonical configured resource URL
+      as ValidatedAccessToken.audience;
     - validate exp, nbf and iat with bounded clock skew;
     - validate token type, client identity, required protocol claims and
       revocation/session state where the provider supports it;
     - reject unknown key IDs, algorithm confusion, unsigned tokens, malformed
-      claims and ambiguous/multiple audiences;
+      claims, missing resource audiences and ambiguous audience encodings;
     - never log or return the raw token or unfiltered provider claims.
 
     The returned value is a minimal, validated projection, not a raw JWT decode.
