@@ -130,10 +130,14 @@ capability allow-list and host-level security tests are complete.
 `token_validation_contract.py` defines the contract for a future provider
 adapter. It intentionally does not decode JWTs, fetch JWKS, issue tokens, or
 authenticate HTTP requests. A concrete adapter must verify the cryptographic
-signature, algorithm allow-list, exact issuer and resource audience, token
-type, expiry/not-before/issued-at, client identity, key rotation and provider
-revocation semantics before it returns the minimal `ValidatedAccessToken`
-projection.
+signature, algorithm allow-list and exact issuer; require the configured
+resource URL to be present in the JWT `aud` claim (which may contain multiple
+audiences); validate token type, expiry/not-before/issued-at, stable client
+identity, key rotation and provider revocation semantics before returning the
+minimal `ValidatedAccessToken` projection. The projection carries the
+canonical configured resource URL, not the untrusted raw audience claim. The
+context authenticator additionally requires an explicit non-empty allow-list
+of trusted OAuth client IDs before resolving an EatHub identity.
 
 The projection redacts issuer, subject, audience, client ID and token ID from
 its representation and does not retain the bearer token or raw provider
