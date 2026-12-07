@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
+from unittest import skipUnless
 
 from django.db import close_old_connections, connection
-from django.test import TestCase, TransactionTestCase, override_settings, skipUnless
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import Business
