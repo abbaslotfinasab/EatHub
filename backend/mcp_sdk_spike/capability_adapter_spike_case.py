@@ -20,7 +20,10 @@ from capabilities.types import (
     TenantMode,
 )
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
-from mcp_sdk_spike.token_validation_contract import (\n    OAuthScopePolicy,\n    OAuthScopeRequirement,\n)
+from mcp_sdk_spike.token_validation_contract import (
+    OAuthScopePolicy,
+    OAuthScopeRequirement,
+)
 
 
 @dataclass(frozen=True)
