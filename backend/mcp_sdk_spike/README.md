@@ -123,3 +123,36 @@ there is no OAuth validator/context factory, no durable production port
 composition, and no route is mounted in `EatHub/asgi.py`. Do not deploy or
 publish this adapter until trusted authentication, durable ports, a reviewed
 capability allow-list and host-level security tests are complete.
+
+
+## Provider-neutral OAuth token boundary
+
+`token_validation_contract.py` defines the contract for a future provider
+adapter. It intentionally does not decode JWTs, fetch JWKS, issue tokens, or
+authenticate HTTP requests. A concrete adapter must verify the cryptographic
+signature, algorithm allow-list, exact issuer and resource audience, token
+type, expiry/not-before/issued-at, client identity, key rotation and provider
+revocation semantics before it returns the minimal `ValidatedAccessToken`
+projection.
+
+The projection redacts issuer, subject, audience, client ID and token ID from
+its representation and does not retain the bearer token or raw provider
+claims. It is a typed result contract, **not proof by itself** that validation
+occurred; only the reviewed server-side validator may construct it.
+
+`OAuthScopePolicy` requires an explicit, per-capability OAuth scope mapping
+and fails closed when a mapping is absent. OAuth scopes remain distinct from
+EatHub RBAC permission codes. A valid OAuth scope must never bypass the live
+ExternalIdentity lookup, active User check, TenantContextResolver, or
+CapabilityDispatcher.
+
+Tests run as part of the isolated MCP SDK spike:
+
+```bash
+python -m unittest mcp_sdk_spike.token_validation_spike_case -v
+```
+
+No provider SDK, production dependency, token endpoint, public route, ASGI
+integration, migration, secret, deployment, or write capability is added by
+this contract slice. The next implementation requires a selected provider
+adapter and dedicated cryptographic/negative protocol tests.
