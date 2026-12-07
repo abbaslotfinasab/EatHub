@@ -23,6 +23,14 @@ class AuthenticatedMcpInvocation:
     context: ResolvedMcpContext
     token_expires_at: datetime
 
+    @property
+    def execution(self):
+        return self.context.execution
+
+    @property
+    def oauth_scopes(self) -> frozenset[str]:
+        return self.context.oauth_scopes
+
 
 class OAuthMcpContextAuthenticator:
     """Validate a bearer token, then resolve ExternalIdentity and live tenant."""
