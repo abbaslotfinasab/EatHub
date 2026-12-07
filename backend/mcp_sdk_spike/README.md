@@ -156,3 +156,13 @@ No provider SDK, production dependency, token endpoint, public route, ASGI
 integration, migration, secret, deployment, or write capability is added by
 this contract slice. The next implementation requires a selected provider
 adapter and dedicated cryptographic/negative protocol tests.
+
+
+`oauth_context_authenticator.py` composes that validator port with the
+existing `McpPrincipalContextResolver`: validate bearer token first, project
+only issuer/subject/audience/client/scopes, then resolve the exact
+ExternalIdentity mapping, active EatHub User and live Membership/RBAC through
+the existing `TenantContextResolver`. The transport layer must supply the
+bearer token from the Authorization header; this authenticator does not accept
+tool arguments or client-supplied actor/tenant claims. OAuth scope enforcement
+remains a separate per-capability gate before Dispatcher invocation.
