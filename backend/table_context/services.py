@@ -276,3 +276,48 @@ def resolve_session_credential(raw_credential):
         "table_session_id": session.pk,
         "expires_at": session.expires_at,
     }
+
+
+def revoke_qr_credential(*, credential_id):
+    """Revoke a physical QR credential; existing sessions fail on their next use."""
+    now = timezone.now()
+    with transaction.atomic():
+        credential = TableQrCredential.objects.select_for_update().filter(pk=credential_id).first()
+        if credential is None:
+            raise TableContextInvalid("Table context is unavailable.")
+        Table.objects.select_for_update().get(pk=credential.table_id)
+        if credential.revoked_at is None:
+            credential.revoked_at = now
+            credential.save(update_fields=("revoked_at", "updated_at"))
+
+
+def revoke_table_session(*, table_session_id):
+    """Revoke one per-scan session without affecting other guests at the same table."""
+    now = timezone.now()
+    with transaction.atomic():
+        session = TableSession.objects.select_for_update().filter(pk=table_session_id).first()
+        if session is None:
+            raise TableContextInvalid("Table session is unavailable.")
+        if session.revoked_at is None:
+            session.revoked_at = now
+            session.save(update_fields=("revoked_at", "updated_at"))
+
+
+def deactivate_table(*, table_id):
+    """Deactivate a physical table and invalidate all of its QR credentials and sessions."""
+    now = timezone.now()
+    with transaction.atomic():
+        table = Table.objects.select_for_update().filter(pk=table_id).first()
+        if table is None:
+            raise TableContextInvalid("Table context is unavailable.")
+        if table.is_active:
+            table.is_active = False
+            table.save(update_fields=("is_active", "updated_at"))
+        TableQrCredential.objects.filter(
+            table=table,
+            revoked_at__isnull=True,
+        ).update(revoked_at=now, updated_at=now)
+        TableSession.objects.filter(
+            qr_credential__table=table,
+            revoked_at__isnull=True,
+        ).update(revoked_at=now, updated_at=now)
