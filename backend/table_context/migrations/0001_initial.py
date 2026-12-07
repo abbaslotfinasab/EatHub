@@ -57,7 +57,6 @@ class Migration(migrations.Migration):
                 ("expires_at", models.DateTimeField()),
                 ("revoked_at", models.DateTimeField(blank=True, null=True)),
                 ("qr_credential", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="sessions", to="table_context.tableqrcredential")),
-                ("table", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="sessions", to="table_context.table")),
             ],
             options={
                 "db_table": "table_context_session",
@@ -97,7 +96,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="tablesession",
-            index=models.Index(fields=["table", "expires_at"], name="table_ctx_session_expiry_ix"),
+            index=models.Index(fields=["qr_credential", "expires_at"], name="table_ctx_session_qr_exp_ix"),
         ),
         migrations.AddIndex(
             model_name="tablesession",
