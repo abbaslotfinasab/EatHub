@@ -96,6 +96,33 @@ class TableContextLifecycleTests(TestCase):
         with self.assertRaises(TableContextInvalid):
             consume_handoff_code(resolved.handoff_code)
 
+    def test_expired_session_credential_is_rejected(self):
+        issued = issue_qr_credential(table_id=self.table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+        trusted = consume_handoff_code(resolved.handoff_code)
+        TableSession.objects.filter(pk=trusted.table_session_id).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        with self.assertRaises(TableContextInvalid):
+            resolve_session_credential(trusted.bearer_credential)
+
+    def test_revoked_session_credential_is_rejected(self):
+        issued = issue_qr_credential(table_id=self.table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+        trusted = consume_handoff_code(resolved.handoff_code)
+        TableSession.objects.filter(pk=trusted.table_session_id).update(
+            revoked_at=timezone.now()
+        )
+        with self.assertRaises(TableContextInvalid):
+            resolve_session_credential(trusted.bearer_credential)
+
+    def test_inactive_business_cannot_resolve_existing_qr(self):
+        issued = issue_qr_credential(table_id=self.table.pk)
+        self.business.is_active = False
+        self.business.save(update_fields=("is_active", "updated_at"))
+        with self.assertRaises(TableContextInvalid):
+            resolve_qr_token(issued.raw_token)
+
     def test_malformed_tokens_fail_closed(self):
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token("not-a-real-token")
