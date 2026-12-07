@@ -1,6 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 
-from django.test import TestCase, override_settings
+from django.db import close_old_connections, connection
+from django.test import TestCase, TransactionTestCase, override_settings, skipUnless
 from django.utils import timezone
 
 from accounts.models import Business
@@ -166,3 +169,35 @@ class TableContextLifecycleTests(TestCase):
             consume_handoff_code("bad")
         with self.assertRaises(TableContextInvalid):
             resolve_session_credential("bad")
+
+
+@skipUnless(connection.vendor == "postgresql", "PostgreSQL row-lock semantics are required.")
+@override_settings(
+    TABLE_CONTEXT_HMAC_KEYS={"v1": "k" * 32},
+    TABLE_CONTEXT_ACTIVE_HMAC_KEY_VERSION="v1",
+)
+class HandoffConcurrencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def test_only_one_concurrent_handoff_consumer_succeeds(self):
+        business = Business.objects.create(name="Concurrent Handoff Test")
+        table = Table.objects.create(business=business, label="T-LOCK")
+        issued = issue_qr_credential(table_id=table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+        barrier = Barrier(2)
+
+        def consume_once():
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5)
+                try:
+                    return consume_handoff_code(resolved.handoff_code)
+                except TableContextInvalid:
+                    return None
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: consume_once(), range(2)))
+
+        self.assertEqual(sum(result is not None for result in results), 1)
