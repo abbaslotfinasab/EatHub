@@ -1,0 +1,4 @@
+# Isolated OAuth authorization-server compatibility spike only.
+# Do not add this dependency to production requirements until the Django 6.1
+# compatibility job and a separate security review pass.
+django-oauth-toolkit==3.4.2

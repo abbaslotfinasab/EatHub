@@ -23,6 +23,8 @@ from mcp.types import (
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
+from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError, OAuthScopePolicy
+
 from capabilities.types import (
     Availability,
     CapabilityError,
@@ -31,10 +33,17 @@ from capabilities.types import (
 )
 
 
+class AuthenticatedMcpContext(Protocol):
+    """Minimal trusted result from OAuth + identity + tenant resolution."""
+
+    execution: ExecutionContext
+    oauth_scopes: frozenset[str]
+
+
 class TrustedMcpContextFactory(Protocol):
     """Build context only from verified server-side request state, never tool args."""
 
-    def resolve(self, request_context: ServerRequestContext) -> ExecutionContext:
+    def resolve(self, request_context: ServerRequestContext) -> AuthenticatedMcpContext:
         ...
 
 
@@ -84,12 +93,14 @@ class McpCapabilityAdapter:
         dispatcher: CapabilityDispatcher,
         context_factory: TrustedMcpContextFactory,
         schema_validator: SchemaValidator,
+        oauth_scope_policy: OAuthScopePolicy,
         publication_allowlist: Mapping[str, tuple[str, str]],
     ) -> None:
         self._registry = registry
         self._dispatcher = dispatcher
         self._context_factory = context_factory
         self._schema_validator = schema_validator
+        self._oauth_scope_policy = oauth_scope_policy
         self._published: dict[str, CapabilityDefinition] = {}
 
         for tool_name, (capability_id, version) in publication_allowlist.items():
@@ -141,12 +152,19 @@ class McpCapabilityAdapter:
         try:
             # This factory must consume only authenticated transport state.
             # Tool arguments are deliberately not passed to it.
-            execution_context = self._context_factory.resolve(ctx)
+            authenticated_context = self._context_factory.resolve(ctx)
+            execution_context = authenticated_context.execution
             if execution_context.channel != "mcp":
                 raise CapabilityError(
                     "INVOCATION_CONTEXT_INVALID",
                     "The MCP invocation context is invalid.",
                 )
+
+            # OAuth grants and EatHub RBAC permissions are separate gates.
+            self._oauth_scope_policy.authorize(
+                capability_id=definition.capability_id,
+                granted_scopes=authenticated_context.oauth_scopes,
+            )
 
             arguments = params.arguments or {}
             if not isinstance(arguments, Mapping):
@@ -175,6 +193,17 @@ class McpCapabilityAdapter:
                 ],
                 structured_content=dict(result.data),
                 is_error=False,
+            )
+        except OAuthScopeDeniedError:
+            correlation_id = (
+                execution_context.correlation_id
+                if "execution_context" in locals()
+                else ""
+            )
+            return self._error(
+                code="OAUTH_SCOPE_DENIED",
+                message="The access token lacks a required OAuth scope.",
+                correlation_id=correlation_id,
             )
         except CapabilityError as error:
             correlation_id = (
