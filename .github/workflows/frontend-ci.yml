@@ -61,6 +61,11 @@ jobs:
                 fixAvailable: item.fixAvailable
               }));
             }
+            const totals = audit.metadata?.vulnerabilities ?? {};
+            if ((totals.high ?? 0) > 0 || (totals.critical ?? 0) > 0) {
+              console.error("High or critical npm vulnerabilities remain");
+              process.exit(1);
+            }
           '
 
       - name: Build frontend
@@ -68,3 +73,4 @@ jobs:
 
       - name: Run frontend tests
         run: node --experimental-transform-types --test src/core/presentation/components/order/*.test.mjs src/core/presentation/hooks/order/*.test.mjs src/core/presentation/store/*.test.mjs src/core/data/mappers/*.test.mjs src/core/presentation/utils/*.test.mjs
+
