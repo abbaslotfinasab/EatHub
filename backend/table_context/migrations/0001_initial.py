@@ -94,6 +94,16 @@ class Migration(migrations.Migration):
             model_name="tableqrcredential",
             index=models.Index(fields=["table", "revoked_at"], name="table_ctx_qr_table_revoked_ix"),
         ),
+        migrations.AddConstraint(
+            model_name="tablesession",
+            constraint=models.CheckConstraint(
+                condition=(
+                    Q(("session_token_digest__isnull", True), ("session_key_version__isnull", True), ("token_issued_at__isnull", True))
+                    | Q(("session_token_digest__isnull", False), ("session_key_version__isnull", False), ("token_issued_at__isnull", False))
+                ),
+                name="table_ctx_session_token_state_ck",
+            ),
+        ),
         migrations.AddIndex(
             model_name="tablesession",
             index=models.Index(fields=["qr_credential", "expires_at"], name="table_ctx_session_qr_exp_ix"),
