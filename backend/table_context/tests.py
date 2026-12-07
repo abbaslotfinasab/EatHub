@@ -8,9 +8,12 @@ from table_context.models import Table, TableHandoffCode, TableQrCredential, Tab
 from table_context.services import (
     TableContextInvalid,
     consume_handoff_code,
+    deactivate_table,
     issue_qr_credential,
     resolve_qr_token,
     resolve_session_credential,
+    revoke_qr_credential,
+    revoke_table_session,
 )
 
 
@@ -122,6 +125,39 @@ class TableContextLifecycleTests(TestCase):
         self.business.save(update_fields=("is_active", "updated_at"))
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
+
+    def test_explicit_qr_revocation_invalidates_resolution_and_handoff(self):
+        issued = issue_qr_credential(table_id=self.table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+        revoke_qr_credential(credential_id=issued.credential_id)
+        with self.assertRaises(TableContextInvalid):
+            resolve_qr_token(issued.raw_token)
+        with self.assertRaises(TableContextInvalid):
+            consume_handoff_code(resolved.handoff_code)
+
+    def test_session_revocation_is_scoped_to_one_guest(self):
+        issued = issue_qr_credential(table_id=self.table.pk)
+        first = resolve_qr_token(issued.raw_token)
+        second = resolve_qr_token(issued.raw_token)
+        first_session = consume_handoff_code(first.handoff_code)
+        second_session = consume_handoff_code(second.handoff_code)
+        revoke_table_session(table_session_id=first_session.table_session_id)
+        with self.assertRaises(TableContextInvalid):
+            resolve_session_credential(first_session.bearer_credential)
+        self.assertEqual(
+            resolve_session_credential(second_session.bearer_credential)["table_session_id"],
+            second_session.table_session_id,
+        )
+
+    def test_table_deactivation_revokes_credentials_and_sessions(self):
+        issued = issue_qr_credential(table_id=self.table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+        trusted = consume_handoff_code(resolved.handoff_code)
+        deactivate_table(table_id=self.table.pk)
+        with self.assertRaises(TableContextInvalid):
+            resolve_qr_token(issued.raw_token)
+        with self.assertRaises(TableContextInvalid):
+            resolve_session_credential(trusted.bearer_credential)
 
     def test_malformed_tokens_fail_closed(self):
         with self.assertRaises(TableContextInvalid):
