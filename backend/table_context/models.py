@@ -70,11 +70,6 @@ class TableQrCredential(BaseModel):
 class TableSession(BaseModel):
     """Independent per-scan context; never an identity or authorization by itself."""
 
-    table = models.ForeignKey(
-        Table,
-        on_delete=models.PROTECT,
-        related_name="sessions",
-    )
     qr_credential = models.ForeignKey(
         TableQrCredential,
         on_delete=models.PROTECT,
@@ -89,9 +84,14 @@ class TableSession(BaseModel):
     class Meta:
         db_table = "table_context_session"
         indexes = [
-            models.Index(fields=("table", "expires_at"), name="table_ctx_session_expiry_ix"),
+            models.Index(fields=("qr_credential", "expires_at"), name="table_ctx_session_qr_exp_ix"),
             models.Index(fields=("qr_credential", "revoked_at"), name="table_ctx_session_qr_rev_ix"),
         ]
+
+    @property
+    def table(self):
+        # Deriving table through the credential makes cross-table binding impossible.
+        return self.qr_credential.table
 
 
 class TableHandoffCode(BaseModel):
