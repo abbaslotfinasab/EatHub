@@ -5,10 +5,10 @@ run with EatHub's current Django settings. They do not certify OAuth flows,
 MCP token verification, account linking, or production readiness.
 """
 
+from unittest import skipUnless
+
 from django.conf import settings
 from django.test import SimpleTestCase
-from django.test import tag
-from unittest import skipUnless
 
 
 @skipUnless(
