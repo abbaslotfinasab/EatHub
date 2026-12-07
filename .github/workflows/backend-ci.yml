@@ -20,6 +20,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  mcp-oauth-toolkit-compatibility:
+    name: MCP OAuth Toolkit / Django compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      SECRET_KEY: ci-only-not-a-production-secret
+      DEBUG: "False"
+      USE_SQLITE: "True"
+      DJANGO_SETTINGS_MODULE: EatHub.settings_mcp_oauth_spike
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-mcp-oauth-spike.txt
+      - name: Install backend and isolated OAuth spike dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r requirements-mcp-oauth-spike.txt
+      - name: Verify dependency compatibility
+        run: python -m pip check
+      - name: Verify isolated OAuth Django configuration
+        run: python manage.py check
+      - name: Test OAuth authorization-server discovery and PKCE metadata
+        run: python manage.py test mcp_oauth_spike --verbosity 2
+
   django-postgres:
     name: Django / PostgreSQL 16
     runs-on: ubuntu-24.04
