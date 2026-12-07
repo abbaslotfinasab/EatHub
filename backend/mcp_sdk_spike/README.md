@@ -123,3 +123,52 @@ there is no OAuth validator/context factory, no durable production port
 composition, and no route is mounted in `EatHub/asgi.py`. Do not deploy or
 publish this adapter until trusted authentication, durable ports, a reviewed
 capability allow-list and host-level security tests are complete.
+
+
+## Provider-neutral OAuth token boundary
+
+`token_validation_contract.py` defines the contract for a future provider
+adapter. It intentionally does not decode JWTs, fetch JWKS, issue tokens, or
+authenticate HTTP requests. A concrete adapter must verify the cryptographic
+signature, algorithm allow-list and exact issuer; require the configured
+resource URL to be present in the JWT `aud` claim (which may contain multiple
+audiences); validate token type, expiry/not-before/issued-at, stable client
+identity, key rotation and provider revocation semantics before returning the
+minimal `ValidatedAccessToken` projection. The projection carries the
+canonical configured resource URL, not the untrusted raw audience claim. The
+context authenticator additionally requires an explicit non-empty allow-list
+of trusted OAuth client IDs before resolving an EatHub identity.
+
+The projection redacts issuer, subject, audience, client ID and token ID from
+its representation and does not retain the bearer token or raw provider
+claims. It is a typed result contract, **not proof by itself** that validation
+occurred; only the reviewed server-side validator may construct it.
+
+`OAuthScopePolicy` requires an explicit, per-capability OAuth scope mapping
+and fails closed when a mapping is absent. OAuth scopes remain distinct from
+EatHub RBAC permission codes. A valid OAuth scope must never bypass the live
+ExternalIdentity lookup, active User check, TenantContextResolver, or
+CapabilityDispatcher.
+
+Tests run as part of the isolated MCP SDK spike:
+
+```bash
+python -m unittest mcp_sdk_spike.token_validation_spike_case -v
+```
+
+No provider SDK, production dependency, token endpoint, public route, ASGI
+integration, migration, secret, deployment, or write capability is added by
+this contract slice. The next implementation requires a selected provider
+adapter and dedicated cryptographic/negative protocol tests.
+
+
+`oauth_context_authenticator.py` composes that validator port with the
+existing `McpPrincipalContextResolver`: validate bearer token first, project
+only issuer/subject/audience/client/scopes, then resolve the exact
+ExternalIdentity mapping, active EatHub User and live Membership/RBAC through
+the existing `TenantContextResolver`. The transport layer must supply the
+bearer token from the Authorization header; this authenticator does not accept
+tool arguments or client-supplied actor/tenant claims. OAuth scope enforcement
+remains a separate per-capability gate before Dispatcher invocation.
+
+The capability adapter now requires an explicit `OAuthScopePolicy` and a trusted context factory result carrying both the server-resolved `ExecutionContext` and validated OAuth scopes. It checks the per-capability OAuth scope before schema validation/Dispatcher invocation; the Dispatcher then independently enforces EatHub RBAC permissions from the live Membership. Missing scope policy or insufficient scope fails closed and never reaches the handler.

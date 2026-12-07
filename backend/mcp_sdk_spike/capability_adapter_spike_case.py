@@ -3,6 +3,7 @@
 import asyncio
 import unittest
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from mcp import Client
 
@@ -19,6 +20,10 @@ from capabilities.types import (
     TenantMode,
 )
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
+from mcp_sdk_spike.token_validation_contract import (
+    OAuthScopePolicy,
+    OAuthScopeRequirement,
+)
 
 
 @dataclass(frozen=True)
@@ -51,7 +56,7 @@ class _ContextFactory:
         )
 
     def resolve(self, _request_context):
-        return self.context
+        return SimpleNamespace(execution=self.context, oauth_scopes=frozenset({"menu:read"}))
 
 
 def _definition(*, availability=Availability.IMPLEMENTED):
@@ -84,15 +89,25 @@ def _definition(*, availability=Availability.IMPLEMENTED):
 
 
 class McpCapabilityAdapterTests(unittest.TestCase):
-    def _build(self, *, availability=Availability.IMPLEMENTED):
+    def _build(self, *, availability=Availability.IMPLEMENTED, oauth_scopes=frozenset({"menu:read"})):
         registry = CapabilityRegistry()
         registry.register(_definition(availability=availability))
         dispatcher = _Dispatcher()
+        context_factory = _ContextFactory()
+        context_factory.resolve = lambda _ctx: SimpleNamespace(
+            execution=context_factory.context, oauth_scopes=oauth_scopes
+        )
         adapter = McpCapabilityAdapter(
             registry=registry,
             dispatcher=dispatcher,
-            context_factory=_ContextFactory(),
+            context_factory=context_factory,
             schema_validator=JsonSchema202012Validator(),
+            oauth_scope_policy=OAuthScopePolicy((
+                OAuthScopeRequirement(
+                    capability_id="menu.search_items",
+                    required_scopes=frozenset({"menu:read"}),
+                ),
+            )),
             publication_allowlist={
                 "menu.search_items": ("menu.search_items", "1.0.0")
             },
@@ -157,6 +172,17 @@ class McpCapabilityAdapterTests(unittest.TestCase):
 
         asyncio.run(run())
 
+
+
+    def test_missing_oauth_scope_is_denied_before_dispatch(self):
+        async def run():
+            adapter, dispatcher = self._build(oauth_scopes=frozenset())
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool("menu.search_items", {"query": "pizza"})
+                self.assertTrue(result.is_error)
+                self.assertEqual(result.structured_content["error"]["code"], "OAUTH_SCOPE_DENIED")
+                self.assertEqual(dispatcher.calls, [])
+        asyncio.run(run())
 
     def test_canonical_schema_is_validated_before_dispatch(self):
         async def run():
