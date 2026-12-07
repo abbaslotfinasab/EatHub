@@ -162,7 +162,6 @@ def resolve_qr_token(raw_token):
             raise TableContextInvalid("Table context is unavailable.")
 
         session = TableSession.objects.create(
-            table=credential.table,
             qr_credential=credential,
             expires_at=now + timedelta(minutes=session_minutes),
         )
@@ -202,9 +201,9 @@ def consume_handoff_code(raw_code):
             TableHandoffCode.objects.select_for_update()
             .select_related(
                 "table_session",
-                "table_session__table",
-                "table_session__table__business",
                 "table_session__qr_credential",
+                "table_session__qr_credential__table",
+                "table_session__qr_credential__table__business",
             )
             .filter(code_digest__in=list(candidates.values()))
             .first()
@@ -254,17 +253,17 @@ def resolve_session_credential(raw_credential):
     with transaction.atomic():
         session = (
             TableSession.objects.select_related(
-                "table",
-                "table__business",
                 "qr_credential",
+                "qr_credential__table",
+                "qr_credential__table__business",
             )
             .filter(
                 session_token_digest__in=list(candidates.values()),
                 revoked_at__isnull=True,
                 expires_at__gt=now,
                 qr_credential__revoked_at__isnull=True,
-                table__is_active=True,
-                table__business__is_active=True,
+                qr_credential__table__is_active=True,
+                qr_credential__table__business__is_active=True,
             )
             .first()
         )
