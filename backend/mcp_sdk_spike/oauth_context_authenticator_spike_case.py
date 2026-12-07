@@ -55,6 +55,7 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
             principal_resolver=self.principal_resolver,
             expected_issuer="https://identity.example.test",
             expected_audience="https://api.eathub.example",
+            allowed_client_ids=frozenset({"mcp-client"}),
         )
 
     def authenticate(self, **overrides):
@@ -118,6 +119,20 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
             with self.subTest(issuer=token.issuer, audience=token.audience):
                 with self.assertRaises(PermissionError):
                     self.authenticate()
+        self.assertEqual(self.principal_resolver.calls, [])
+
+    def test_rejects_unapproved_client_before_identity_lookup(self):
+        self.validator.token = ValidatedAccessToken(
+            issuer=self.validated.issuer,
+            subject=self.validated.subject,
+            audience=self.validated.audience,
+            client_id="unapproved-client",
+            scopes=self.validated.scopes,
+            issued_at=self.validated.issued_at,
+            expires_at=self.validated.expires_at,
+        )
+        with self.assertRaises(PermissionError):
+            self.authenticate()
         self.assertEqual(self.principal_resolver.calls, [])
 
     def test_provider_validation_failure_stops_before_identity_lookup(self):
