@@ -166,3 +166,24 @@ Sources:
 ### Decision status
 
 **No provider selected.** Descope is the conditional POC lead; WorkOS is the fallback comparator. The decision remains blocked on account/plan availability, legal and sanctions eligibility, regional data-flow review, and successful ChatGPT/Claude end-to-end tests. No credentials, account configuration, production data, migrations, public endpoint or deployment are authorized by this evaluation.
+
+
+### Descope Python SDK validation review — 2026-12-07
+
+The official Descope Python MCP SDK documentation and implementation were reviewed before starting a provider adapter:
+
+- The documented `descope_mcp.validate_token()` delegates to `DescopeClient.validate_session()` and returns the provider's validation result.
+- The SDK documentation describes signature verification against the configured project's JWKs, expiration, issuer and optional audience validation. The audience check is skipped when no audience is configured; EatHub must therefore require a non-empty, canonical resource audience at construction and pass it on every validation.
+- The SDK's `TokenValidationResult` type documents `sub`, `scope`, `aud`, `iss`, `exp` and `iat`, but does not define a stable client-identity field or an explicit token-type field. The current source delegates to the Descope Python SDK's `validate_session`; the public MCP SDK docs do not establish that it enforces EatHub's complete required `nbf`, `iat`, access-token-type and allowed-client policy.
+- Descope's Resource documentation separately describes checking `azp` for allowed clients. EatHub must not assume that claim is present or validated by the SDK: the exact claim shape must be confirmed using the selected MCP Resource's issued synthetic access token and current provider documentation.
+- The PyPI page currently identifies `descope-mcp` as an Alpha package and lists release `0.1.0`. Treat it as a POC dependency only until release maturity, maintenance, dependency/security posture and the complete claim-validation contract have been reviewed. Do not add it to production requirements based on the happy-path example.
+
+Sources reviewed:
+- https://docs.descope.com/mcp/sdks/python
+- https://docs.descope.com/resources
+- https://github.com/descope/descope-mcp/blob/main/python/src/descope_mcp/session.py
+- https://pypi.org/project/descope-mcp/
+
+**Implementation gate:** a Descope adapter may be prototyped only behind the provider-neutral `OAuthAccessTokenValidator` port, with an explicitly configured issuer, exact non-empty resource audience, and allow-listed client IDs. It must fail closed if the selected token format does not expose a stable client identity or required protocol claims. Add tests for wrong issuer/audience, missing/unknown client, wrong token type, expired/not-yet-valid/future-issued tokens, missing scope, malformed claims, and provider validation failures. The adapter must never infer client identity from untrusted request headers or tool arguments.
+
+**Current result:** Descope remains the conditional POC lead, not a selected provider. The SDK review is insufficient to certify it as production-safe. No dependency, vendor account, credentials, configuration, migration, endpoint or deployment has been added or changed.
