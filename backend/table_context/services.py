@@ -197,21 +197,25 @@ def consume_handoff_code(raw_code):
     bearer_digest = _digest("session", bearer, key)
 
     with transaction.atomic():
+        # Lock only the handoff row here. Locking joined table/credential rows in
+        # this query would invert the table -> credential -> session lock order
+        # used by rotation and deactivation, creating a PostgreSQL deadlock risk.
         handoff = (
-            TableHandoffCode.objects.select_for_update()
-            .select_related(
-                "table_session",
-                "table_session__qr_credential",
-                "table_session__qr_credential__table",
-                "table_session__qr_credential__table__business",
-            )
+            TableHandoffCode.objects.select_for_update(of=("self",))
             .filter(code_digest__in=list(candidates.values()))
             .first()
         )
         if handoff is None or handoff.consumed_at is not None or handoff.expires_at <= now:
             raise TableContextInvalid("Handoff code is unavailable.")
 
-        session = handoff.table_session
+        session = (
+            TableSession.objects.select_related(
+                "qr_credential",
+                "qr_credential__table",
+                "qr_credential__table__business",
+            )
+            .get(pk=handoff.table_session_id)
+        )
         if (
             session.revoked_at is not None
             or session.expires_at <= now
