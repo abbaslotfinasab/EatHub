@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     "rest_framework",
     "capabilities.apps.CapabilitiesConfig",
+    "table_context.apps.TableContextConfig",
     'rest_framework_simplejwt.token_blacklist',
     "corsheaders",
     'core',
