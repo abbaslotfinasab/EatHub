@@ -282,10 +282,16 @@ def revoke_qr_credential(*, credential_id):
     """Revoke a physical QR credential; existing sessions fail on their next use."""
     now = timezone.now()
     with transaction.atomic():
-        credential = TableQrCredential.objects.select_for_update().filter(pk=credential_id).first()
+        table_id = TableQrCredential.objects.filter(pk=credential_id).values_list("table_id", flat=True).first()
+        if table_id is None:
+            raise TableContextInvalid("Table context is unavailable.")
+        Table.objects.select_for_update().get(pk=table_id)
+        credential = TableQrCredential.objects.select_for_update().filter(
+            pk=credential_id,
+            table_id=table_id,
+        ).first()
         if credential is None:
             raise TableContextInvalid("Table context is unavailable.")
-        Table.objects.select_for_update().get(pk=credential.table_id)
         if credential.revoked_at is None:
             credential.revoked_at = now
             credential.save(update_fields=("revoked_at", "updated_at"))
