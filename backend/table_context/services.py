@@ -272,7 +272,7 @@ def resolve_session_credential(raw_credential):
 
     return {
         "business_id": session.table.business_id,
-        "table_id": session.table_id,
+        "table_id": session.qr_credential.table_id,
         "table_session_id": session.pk,
         "expires_at": session.expires_at,
     }
