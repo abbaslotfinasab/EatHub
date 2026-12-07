@@ -106,6 +106,12 @@ class TableSessionRepository(Protocol):
 
 
 class HandoffRepository(Protocol):
+    # A one-time opaque code may discover its bound tenant exactly once;
+    # every operation after that resolution is tenant-scoped.
+    def resolve_unconsumed_by_digest(
+        self, *, code_digests: tuple[str, ...], now: datetime
+    ) -> HandoffRecord | None: ...
+
     def create(
         self, *, business_id: int, session_id: int, code_digest: str,
         key_version: str, expires_at: datetime
