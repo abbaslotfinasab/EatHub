@@ -149,7 +149,7 @@ def resolve_qr_token(raw_token):
 
     with transaction.atomic():
         credential = (
-            TableQrCredential.objects.select_for_update()
+            TableQrCredential.objects.select_for_update(of=("self",))
             .select_related("table", "table__business")
             .filter(token_digest__in=list(candidates.values()), revoked_at__isnull=True)
             .first()
