@@ -166,3 +166,5 @@ the existing `TenantContextResolver`. The transport layer must supply the
 bearer token from the Authorization header; this authenticator does not accept
 tool arguments or client-supplied actor/tenant claims. OAuth scope enforcement
 remains a separate per-capability gate before Dispatcher invocation.
+
+The capability adapter now requires an explicit `OAuthScopePolicy` and a trusted context factory result carrying both the server-resolved `ExecutionContext` and validated OAuth scopes. It checks the per-capability OAuth scope before schema validation/Dispatcher invocation; the Dispatcher then independently enforces EatHub RBAC permissions from the live Membership. Missing scope policy or insufficient scope fails closed and never reaches the handler.
