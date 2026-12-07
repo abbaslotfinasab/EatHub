@@ -27,7 +27,6 @@ class ExternalIdentityLinkingRepository(Protocol):
         *,
         challenge_digest: str,
         user_id: int,
-        provider_namespace: str,
         key: ExternalIdentityKey,
         now: datetime,
         verified_at: datetime,
@@ -35,8 +34,8 @@ class ExternalIdentityLinkingRepository(Protocol):
         """Atomically consume a matching live challenge and link the identity.
 
         The transaction must verify challenge digest, initiating user,
-        provider namespace, expiry and unused state. It must then create a
-        verified mapping or reactivate a revoked mapping owned by the same
+        key.provider_namespace, expiry and unused state. It must then create
+        a verified mapping or reactivate a revoked mapping owned by the same
         user. A key reserved by another user must fail generically. The
         database unique constraint is the final concurrency arbiter.
         """
@@ -49,7 +48,7 @@ class ExternalIdentityLinkingRepository(Protocol):
         user_id: int,
         revoked_at: datetime,
     ) -> ExternalIdentityRecord | None:
-        """Revoke only the caller's mapping; return None for non-owned/missing."""
+        """Revoke only the caller mapping; return None for non-owned/missing."""
         ...
 
     def list_for_user(
@@ -57,3 +56,4 @@ class ExternalIdentityLinkingRepository(Protocol):
     ) -> tuple[ExternalIdentityRecord, ...]:
         """List retained mappings for the canonical user, including tombstones."""
         ...
+
