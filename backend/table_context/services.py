@@ -236,7 +236,7 @@ def consume_handoff_code(raw_code):
 
     return TrustedTableSession(
         business_id=session.table.business_id,
-        table_id=session.table_id,
+        table_id=session.qr_credential.table_id,
         table_session_id=session.pk,
         expires_at=session.expires_at,
         bearer_credential=bearer,
