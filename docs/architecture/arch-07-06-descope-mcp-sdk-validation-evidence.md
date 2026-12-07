@@ -46,3 +46,14 @@ Use a newly created, non-production Descope project and synthetic users only. Do
 
 Descope remains the conditional POC lead because the official Python MCP SDK is specifically designed for MCP and documents issuer, audience, signature, expiry and scope validation. It is **not yet approved as a production validator**. A synthetic-token test is the next evidence gate; no live provider adapter should be merged before that gate and the remaining claim-policy gaps are closed.
 
+
+## Additional Resource and client validation details — 2026-12-07
+
+The current Descope Resource documentation clarifies two important details for the implementation:
+
+- An access token's `aud` may contain multiple audiences. Accept only when the configured canonical EatHub MCP Resource URL is present in the audience claim. Do not compare the entire multi-audience claim to a single string, and do not derive the expected resource from an untrusted `Host` or `X-Forwarded-Host` header.
+- Descope documents an optional authorized-client check using the `azp` claim. If EatHub chooses to restrict callers to an allow-list, require `azp` to be present, stable, and a member of the configured allow-list; missing or unknown values must fail closed. Confirm the actual claim shape on a synthetic token from the exact Resource configuration before enabling this policy.
+
+This refines the general token-validation language: issuer must match the configured issuer exactly; the canonical EatHub resource must be included in `aud`; client restriction is an explicit configured policy using a documented and verified claim. OAuth scopes are still separately enforced by EatHub's capability policy and do not replace live EatHub RBAC.
+
+Source: https://docs.descope.com/resources
