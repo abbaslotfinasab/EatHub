@@ -83,6 +83,15 @@ class TableSession(BaseModel):
 
     class Meta:
         db_table = "table_context_session"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(session_token_digest__isnull=True, session_key_version__isnull=True, token_issued_at__isnull=True)
+                    | Q(session_token_digest__isnull=False, session_key_version__isnull=False, token_issued_at__isnull=False)
+                ),
+                name="table_ctx_session_token_state_ck",
+            ),
+        ]
         indexes = [
             models.Index(fields=("qr_credential", "expires_at"), name="table_ctx_session_qr_exp_ix"),
             models.Index(fields=("qr_credential", "revoked_at"), name="table_ctx_session_qr_rev_ix"),
