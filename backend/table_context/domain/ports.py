@@ -62,6 +62,12 @@ class TableRepository(Protocol):
 
 
 class QrCredentialRepository(Protocol):
+    # The opaque QR digest is the sole bootstrap lookup allowed to discover a
+    # tenant. All subsequent operations must carry the resolved business_id.
+    def resolve_active_by_digest(
+        self, *, token_digest: str
+    ) -> QrCredentialRecord | None: ...
+
     def get_active_by_digest(
         self, *, business_id: int, token_digest: str
     ) -> QrCredentialRecord | None: ...
