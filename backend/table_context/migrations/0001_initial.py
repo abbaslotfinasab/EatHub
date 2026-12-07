@@ -98,8 +98,8 @@ class Migration(migrations.Migration):
             model_name="tablesession",
             constraint=models.CheckConstraint(
                 condition=(
-                    Q(("session_token_digest__isnull", True), ("session_key_version__isnull", True), ("token_issued_at__isnull", True))
-                    | Q(("session_token_digest__isnull", False), ("session_key_version__isnull", False), ("token_issued_at__isnull", False))
+                    Q(session_token_digest__isnull=True, session_key_version__isnull=True, token_issued_at__isnull=True)
+                    | Q(session_token_digest__isnull=False, session_key_version__isnull=False, token_issued_at__isnull=False)
                 ),
                 name="table_ctx_session_token_state_ck",
             ),
