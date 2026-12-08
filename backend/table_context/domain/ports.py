@@ -80,7 +80,7 @@ class QrCredentialRepository(Protocol):
     def create(
         self, *, business_id: int, table_id: int, token_digest: str,
         key_version: str, issued_at: datetime, actor_id: int | None
-    ) -> QrCredentialRecord: ...
+    ) -> QrCredentialRecord | None: ...
 
     def revoke(
         self, *, business_id: int, credential_id: int, revoked_at: datetime
@@ -91,10 +91,15 @@ class TableSessionRepository(Protocol):
     def create(
         self, *, business_id: int, credential_id: int,
         expires_at: datetime
-    ) -> TableSessionRecord: ...
+    ) -> TableSessionRecord | None: ...
 
     def get_active_by_digest(
         self, *, business_id: int, token_digest: str, now: datetime
+    ) -> TableSessionRecord | None: ...
+
+    def issue_token(
+        self, *, business_id: int, session_id: int, token_digest: str,
+        key_version: str, issued_at: datetime
     ) -> TableSessionRecord | None: ...
 
     def revoke(
@@ -116,7 +121,7 @@ class HandoffRepository(Protocol):
     def create(
         self, *, business_id: int, session_id: int, code_digest: str,
         key_version: str, expires_at: datetime
-    ) -> HandoffRecord: ...
+    ) -> HandoffRecord | None: ...
 
     def consume_once(
         self, *, business_id: int, code_digests: tuple[str, ...],
