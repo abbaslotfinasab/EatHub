@@ -1,36 +1,34 @@
 # ARCH-07.09 — Guest TableSession Binding for Remote MCP
 
-**Status:** Provider-neutral contract proposal; not production-ready  
-**Branch:** `feat/mcp-trusted-table-session-context`  
+**Status:** Provider-neutral contract implemented in draft PR #386; provider issuance remains unresolved  
 **Related:** ARCH-07.06 OAuth provider decision, ARCH-07.07 TableContext runtime, ARCH-07.09 Remote MCP
 
 ## 1. Problem
 
-The current MCP spike authenticates restaurant members only. Its OAuth authenticator resolves a validated `(issuer, subject)` through ExternalIdentity and then resolves live Membership/RBAC. It cannot represent a QR guest: a TableSession is short-lived table context, not a durable customer identity, and must not be inserted into ExternalIdentity.
+The current MCP spike authenticates restaurant members through a validated (issuer, subject) ExternalIdentity mapping and live Membership/RBAC. A QR guest is different: TableSession is short-lived table context, not a durable customer identity, and must never be inserted into ExternalIdentity.
 
-The MCP SDK 2.3.0 low-level `ServerRequestContext` exposes the underlying transport request. For Streamable HTTP this can make Authorization headers available, but headers are client-controlled. MCP `_meta`, transport session IDs, connection IDs, client information and arbitrary headers are not business identity or authority.
+The pinned MCP Python SDK 2.3.0 low-level ServerRequestContext exposes the underlying transport request. For Streamable HTTP this can make Authorization headers available, but headers remain client-controlled. MCP _meta, transport session IDs, connection IDs, client information and arbitrary headers are not business identity or authority.
 
 ## 2. Decision: signed access-token binding, not a custom MCP header
 
 A guest invocation MUST present a normally validated OAuth access token whose signed/cryptographically validated claims bind it to one exact EatHub TableSession. The resource server then resolves that session against current database state on every tool call.
 
 Do not:
-- accept a raw TableSession bearer in tool arguments, MCP `_meta`, query parameters or an invented custom header;
+- accept a raw TableSession bearer in tool arguments, MCP _meta, query parameters or an invented custom header;
 - treat an MCP transport session ID or HTTP header as a TableSession;
 - trust a model-supplied business/table/session/actor field;
 - map a guest to a durable Customer/User/ExternalIdentity;
 - rely on a signed table-session ID without verifying that the authorization server only issues it after validating the one-time handoff.
 
 The OAuth authorization-server integration must redeem/validate the one-time handoff server-side before issuing a guest access token. The access token must carry a provider-signed binding to the exact session. The exact provider claim encoding is an adapter detail, but its semantic contract is:
-
-- principal kind is exactly `anonymous_customer`;
-- a single non-empty `table_session_id` binding is present;
+- principal kind is exactly anonymous_customer;
+- a single canonical positive table_session_id binding is present;
 - guest tokens do not simultaneously carry a restaurant-member identity mode;
 - subject is session-scoped/pseudonymous and MUST NOT be mapped to an EatHub User;
 - issuer, resource audience, token type, client identity, scopes and temporal claims are validated independently;
 - token/session binding is immutable for the access-token lifetime; refreshing must re-check session state and preserve the binding only while the TableSession remains active.
 
-The provider adapter must prove that the binding claim is cryptographically covered by the access token or returned by authenticated introspection. It must not infer the binding from an unsigned request header or unverified token payload.
+The provider adapter must prove that the binding claim is cryptographically covered by the access token or returned by authenticated introspection. It must not infer the binding from an unsigned request header or unverified token payload. The current draft defines this provider-neutral validator contract but does not implement a provider adapter or claim issuer.
 
 ## 3. Authorization flow contract
 
@@ -38,39 +36,45 @@ The provider adapter must prove that the binding claim is cryptographically cove
 2. The handoff is delivered through a trusted first-party authorization/bootstrap flow. It is never sent to the LLM or included in MCP tool input.
 3. The authorization-server integration validates and atomically consumes the handoff before authorizing a guest grant. The resulting authorization transaction is bound to the exact TableSession ID.
 4. The authorization server issues a short-lived OAuth access token with the signed guest binding described above. The provider-specific POC must demonstrate PKCE S256, resource/audience binding, token refresh/revocation and client allow-listing.
-5. On every MCP tool call, the resource server validates the access token, checks the guest principal mode, then resolves the bound TableSession through `table_context.services.resolve_session_credential` or a dedicated tenant-scoped read port. The lookup must verify session expiry/revocation and QR/table/business active state.
-6. Only the server-resolved result may populate immutable `ExecutionContext`:
-   - `actor_type=ANONYMOUS_CUSTOMER`;
-   - `actor_id` is a session-scoped opaque value, not a durable customer ID;
-   - `tenant.business_id` and `tenant.table_session_id` come from persisted TableSession state;
-   - `channel=mcp`;
+5. On every MCP tool call, the resource server validates the access token, checks the guest principal mode, then resolves the bound TableSession through table_context.services.resolve_table_session_id. This service calls a narrow active-session reader and verifies that the handoff-issued session is still unexpired, unrevoked, and attached to an active QR credential, table and business.
+6. Only the server-resolved result may populate immutable ExecutionContext:
+   - actor_type=ANONYMOUS_CUSTOMER;
+   - actor_id is a session-scoped opaque value, not a durable customer ID;
+   - tenant.business_id and tenant.table_session_id come from persisted TableSession state;
+   - channel=mcp;
    - request/correlation IDs are generated by trusted server infrastructure;
    - permissions are empty unless a future explicitly reviewed guest policy defines otherwise.
-7. CapabilityDispatcher remains the only execution path. Its `TenantMode.TABLE_SESSION`, allowed actor, ownership, consent, confirmation, audit, rate-limit and idempotency checks remain authoritative.
+7. CapabilityDispatcher remains the only execution path. Its TenantMode.TABLE_SESSION, allowed actor, ownership, consent, confirmation, audit, rate-limit and idempotency checks remain authoritative.
 
 ## 4. Token projection contract
 
-Extend the provider-neutral validated-token projection only after the provider POC proves the claim contract. The projection should expose a typed principal mode, and a guest session binding only when the token is validated:
-
-- `principal_kind: restaurant_member | anonymous_customer`;
-- `table_session_id: opaque bounded identifier | None`;
-- `issuer, subject, audience/resource, client_id, scopes, issued_at, expires_at` remain validated fields.
+The provider-neutral ValidatedAccessToken projection requires an explicit typed principal mode:
+- principal_kind: RESTAURANT_MEMBER or ANONYMOUS_CUSTOMER;
+- table_session_id: canonical positive bounded identifier only for ANONYMOUS_CUSTOMER;
+- issuer, subject, audience/resource, client_id, scopes, issued_at and expires_at remain validated fields.
 
 Validation rules:
 - restaurant-member mode requires the current ExternalIdentity + active User + live Membership path and MUST reject a guest session binding;
 - anonymous-customer mode requires a session binding and MUST bypass ExternalIdentity/User/Membership lookup;
 - missing, conflicting or unknown principal modes fail closed;
-- a guest binding with a mismatched token subject/session binding, invalid issuer/audience/client, unsupported token type or missing required scope fails closed;
+- a guest token binding mismatch, invalid issuer/audience/client, unsupported token type or missing required scope fails closed;
 - provider revocation/disconnect must be checked where supported; regardless, database session revocation/expiry is checked on every invocation;
 - the validator projection is constructible only by the reviewed provider adapter, never from untrusted input.
 
+The current draft tests the typed projection and member/guest branch separation. Provider-specific cryptographic claim verification remains gated on provider selection and a synthetic-account POC.
+
 ## 5. Session resolver and context factory
 
-The guest context factory receives only the validated-token projection and trusted request metadata. It calls the table-context application boundary using the token-bound session credential/reference, not model input.
+Implemented in draft PR #386:
+- ResolveActiveTableSession accepts only a positive integer session locator from the already-validated token projection.
+- DjangoActiveTableSessionReader requires the handoff-issued session token digest/key version/issued timestamp to exist, then checks session expiry/revocation and QR credential, table and business active state in the database.
+- table_context.services.resolve_table_session_id returns only business_id, table_id, table_session_id and expires_at. It never returns a raw QR, handoff or session secret.
+- GuestTableSessionContextResolver constructs ANONYMOUS_CUSTOMER + TABLE_SESSION-compatible ExecutionContext with no ExternalIdentity lookup and no durable customer ID.
+- McpOAuthTrustedContextFactory extracts only the Authorization bearer for token validation. X-Business-Id is only a restaurant-member selector; guest context ignores it. Request/correlation IDs are generated server-side; MCP _meta, protocol request ID and transport session ID are ignored.
+- OAuthMcpContextAuthenticator keeps member and guest resolution paths separate.
+- McpCapabilityAdapter resolves trusted context before scope checks, schema validation and dispatch. Permission failures return a stable non-retryable authentication error; integration tests assert a mismatched session never reaches CapabilityDispatcher.
 
-Prefer a narrow application port such as `resolve_active_session_by_id(session_id, now)` for the signed ID claim rather than storing or replaying the raw session bearer. If reusing the existing bearer resolver, the OAuth authorization grant must securely retain the session bearer outside the LLM/request metadata path; this storage design must be explicitly reviewed and must not persist raw bearer material. Do not weaken the existing digest-only persistence invariant.
-
-The resolver returns a minimal DTO containing business ID, table ID, session ID and expiry. It must not return raw QR, handoff or session secrets. All inactive, expired, revoked, missing or mismatched records return one generic authorization failure without leaking cross-tenant existence.
+All inactive, expired, revoked, missing or mismatched records return one generic authorization failure without leaking cross-tenant existence.
 
 ## 6. Provider and rollout gates
 
@@ -84,11 +88,11 @@ ARCH-07.06 has no selected OAuth provider. Descope is only a conditional POC lea
 
 No production MCP route may be mounted and no guest capability may be published until all security, durable-port, operational and exact-head CI gates pass and a separate release approval is given.
 
-## 7. Immediate implementation sequence
+## 7. Implementation sequence
 
-1. Complete provider-neutral token principal-mode contract and tests (no vendor dependency).
-2. Add a narrow active TableSession read port keyed by signed session ID, with PostgreSQL tests for expiry, revocation, QR/table/business deactivation and no cross-tenant disclosure.
-3. Implement a guest context factory and negative dispatcher-boundary tests.
-4. Only after provider selection/POC, implement the token issuer/validator adapter and real handoff-to-grant binding.
-5. Add durable audit/rate-limit/idempotency adapters and real implemented capability registration.
-6. Review ASGI lifespan, HTTPS, concurrency, observability and client compatibility; keep the route unmounted until release approval.
+- [x] Define provider-neutral token principal-mode contract and negative tests.
+- [x] Add active TableSession read path keyed by the signed session ID, including lifecycle tests for expiry, revocation and inactive QR/table/business state.
+- [x] Implement guest context factory, OAuth principal-mode branch, trusted transport extraction and dispatcher-boundary tests.
+- [ ] Complete provider selection/POC and implement cryptographic claim issuer/validator + one-time handoff-to-grant binding.
+- [ ] Add durable audit/rate-limit/idempotency adapters and real implemented capability registration.
+- [ ] Add full PostgreSQL concurrency/revocation-vs-dispatch tests; review ASGI lifespan, HTTPS, observability and ChatGPT/Claude compatibility. Keep the route unmounted until release approval.
