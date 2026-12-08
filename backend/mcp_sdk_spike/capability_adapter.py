@@ -23,7 +23,11 @@ from mcp.types import (
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
-from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError, OAuthScopePolicy
+from mcp_sdk_spike.token_validation_contract import (
+    AccessTokenValidationError,
+    OAuthScopeDeniedError,
+    OAuthScopePolicy,
+)
 
 from capabilities.types import (
     Availability,
@@ -194,7 +198,7 @@ class McpCapabilityAdapter:
                 structured_content=dict(result.data),
                 is_error=False,
             )
-        except PermissionError:
+        except (PermissionError, AccessTokenValidationError):
             correlation_id = (
                 execution_context.correlation_id
                 if "execution_context" in locals()
