@@ -37,9 +37,23 @@ class FakePrincipalResolver:
         )
 
 
+class FakeGuestContextResolver:
+    def __init__(self):
+        self.calls = []
+
+    def resolve(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(
+            execution=SimpleNamespace(channel="mcp", actor_type="anonymous_customer"),
+            client_id=kwargs["token"].client_id,
+            oauth_scopes=kwargs["token"].scopes,
+        )
+
+
 class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
     def setUp(self):
         now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+        self.now = now
         self.validated = ValidatedAccessToken(
             issuer="https://identity.example.test",
             subject="opaque-subject",
@@ -143,6 +157,56 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
     def test_provider_validation_failure_stops_before_identity_lookup(self):
         self.validator.error = AccessTokenValidationError()
         with self.assertRaises(AccessTokenValidationError):
+            self.authenticate()
+        self.assertEqual(self.principal_resolver.calls, [])
+
+    def test_guest_token_uses_table_session_resolver_not_external_identity(self):
+        guest = ValidatedAccessToken(
+            issuer=self.validated.issuer,
+            subject="session-scoped-subject",
+            audience=self.validated.audience,
+            client_id=self.validated.client_id,
+            principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+            scopes=frozenset({"menu:read"}),
+            issued_at=self.now,
+            expires_at=self.now + timedelta(minutes=5),
+            table_session_id="42",
+        )
+        guest_resolver = FakeGuestContextResolver()
+        authenticator = OAuthMcpContextAuthenticator(
+            token_validator=FakeTokenValidator(token=guest),
+            principal_resolver=self.principal_resolver,
+            guest_context_resolver=guest_resolver,
+            expected_issuer="https://identity.example.test",
+            expected_audience="https://api.eathub.example",
+            allowed_client_ids=frozenset({"mcp-client"}),
+        )
+        result = authenticator.authenticate(
+            bearer_token="opaque-bearer-token",
+            business_selector="untrusted-business-selector",
+            request_id="request-guest",
+            correlation_id="correlation-guest",
+            disclosure_purpose="restaurant_service",
+        )
+        self.assertEqual(len(guest_resolver.calls), 1)
+        self.assertEqual(guest_resolver.calls[0]["token"].table_session_id, "42")
+        self.assertEqual(guest_resolver.calls[0]["request_id"], "request-guest")
+        self.assertEqual(self.principal_resolver.calls, [])
+        self.assertEqual(result.context.execution.actor_type, "anonymous_customer")
+
+    def test_guest_token_fails_closed_without_guest_resolver(self):
+        self.validator.token = ValidatedAccessToken(
+            issuer=self.validated.issuer,
+            subject="session-scoped-subject",
+            audience=self.validated.audience,
+            client_id=self.validated.client_id,
+            principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+            scopes=self.validated.scopes,
+            issued_at=self.now,
+            expires_at=self.now + timedelta(minutes=5),
+            table_session_id="42",
+        )
+        with self.assertRaises(PermissionError):
             self.authenticate()
         self.assertEqual(self.principal_resolver.calls, [])
 
