@@ -31,7 +31,7 @@ class TableContextLifecycleTests(TestCase):
         self.table = Table.objects.create(business=self.business, label="T-01")
 
     def test_qr_and_session_secrets_are_stored_only_as_digests(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         credential = TableQrCredential.objects.get(pk=issued.credential_id)
         self.assertNotEqual(credential.token_digest, issued.raw_token)
         self.assertEqual(len(credential.token_digest), 64)
@@ -55,21 +55,21 @@ class TableContextLifecycleTests(TestCase):
         self.assertEqual(context["table_session_id"], session.pk)
 
     def test_each_scan_creates_an_independent_session(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         first = resolve_qr_token(issued.raw_token)
         second = resolve_qr_token(issued.raw_token)
         self.assertNotEqual(first.table_session_id, second.table_session_id)
 
     def test_handoff_can_be_consumed_only_once(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
         consume_handoff_code(resolved.handoff_code)
         with self.assertRaises(TableContextInvalid):
             consume_handoff_code(resolved.handoff_code)
 
     def test_qr_rotation_revokes_the_previous_credential(self):
-        first = issue_qr_credential(table_id=self.table.pk)
-        second = issue_qr_credential(table_id=self.table.pk)
+        first = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
+        second = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         self.assertEqual(
             TableQrCredential.objects.filter(table=self.table, revoked_at__isnull=True).count(),
             1,
@@ -79,7 +79,7 @@ class TableContextLifecycleTests(TestCase):
         self.assertEqual(resolve_qr_token(second.raw_token).table_id, self.table.pk)
 
     def test_expired_handoff_is_rejected(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
         TableHandoffCode.objects.filter(table_session_id=resolved.table_session_id).update(
             expires_at=timezone.now() - timedelta(seconds=1)
@@ -88,14 +88,14 @@ class TableContextLifecycleTests(TestCase):
             consume_handoff_code(resolved.handoff_code)
 
     def test_inactive_business_or_table_cannot_resolve(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         self.table.is_active = False
         self.table.save(update_fields=("is_active", "updated_at"))
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
 
     def test_revoked_qr_invalidates_existing_handoff(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
         TableQrCredential.objects.filter(pk=issued.credential_id).update(
             revoked_at=timezone.now()
@@ -104,7 +104,7 @@ class TableContextLifecycleTests(TestCase):
             consume_handoff_code(resolved.handoff_code)
 
     def test_expired_session_credential_is_rejected(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
         trusted = consume_handoff_code(resolved.handoff_code)
         TableSession.objects.filter(pk=trusted.table_session_id).update(
@@ -114,7 +114,7 @@ class TableContextLifecycleTests(TestCase):
             resolve_session_credential(trusted.bearer_credential)
 
     def test_revoked_session_credential_is_rejected(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
         trusted = consume_handoff_code(resolved.handoff_code)
         TableSession.objects.filter(pk=trusted.table_session_id).update(
@@ -124,28 +124,28 @@ class TableContextLifecycleTests(TestCase):
             resolve_session_credential(trusted.bearer_credential)
 
     def test_inactive_business_cannot_resolve_existing_qr(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         self.business.is_active = False
         self.business.save(update_fields=("is_active", "updated_at"))
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
 
     def test_explicit_qr_revocation_invalidates_resolution_and_handoff(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
-        revoke_qr_credential(credential_id=issued.credential_id)
+        revoke_qr_credential(business_id=self.business.pk, credential_id=issued.credential_id)
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
         with self.assertRaises(TableContextInvalid):
             consume_handoff_code(resolved.handoff_code)
 
     def test_session_revocation_is_scoped_to_one_guest(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         first = resolve_qr_token(issued.raw_token)
         second = resolve_qr_token(issued.raw_token)
         first_session = consume_handoff_code(first.handoff_code)
         second_session = consume_handoff_code(second.handoff_code)
-        revoke_table_session(table_session_id=first_session.table_session_id)
+        revoke_table_session(business_id=self.business.pk, table_session_id=first_session.table_session_id)
         with self.assertRaises(TableContextInvalid):
             resolve_session_credential(first_session.bearer_credential)
         self.assertEqual(
@@ -154,10 +154,10 @@ class TableContextLifecycleTests(TestCase):
         )
 
     def test_table_deactivation_revokes_credentials_and_sessions(self):
-        issued = issue_qr_credential(table_id=self.table.pk)
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
         trusted = consume_handoff_code(resolved.handoff_code)
-        deactivate_table(table_id=self.table.pk)
+        deactivate_table(business_id=self.business.pk, table_id=self.table.pk)
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
         with self.assertRaises(TableContextInvalid):
@@ -183,7 +183,7 @@ class HandoffConcurrencyTests(TransactionTestCase):
     def test_only_one_concurrent_handoff_consumer_succeeds(self):
         business = Business.objects.create(name="Concurrent Handoff Test")
         table = Table.objects.create(business=business, label="T-LOCK")
-        issued = issue_qr_credential(table_id=table.pk)
+        issued = issue_qr_credential(business_id=business.pk, table_id=table.pk)
         resolved = resolve_qr_token(issued.raw_token)
         barrier = Barrier(2)
 
