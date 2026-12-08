@@ -194,6 +194,17 @@ class McpCapabilityAdapter:
                 structured_content=dict(result.data),
                 is_error=False,
             )
+        except PermissionError:
+            correlation_id = (
+                execution_context.correlation_id
+                if "execution_context" in locals()
+                else ""
+            )
+            return self._error(
+                code="AUTHENTICATION_REQUIRED",
+                message="The MCP request is not authorized.",
+                correlation_id=correlation_id,
+            )
         except OAuthScopeDeniedError:
             correlation_id = (
                 execution_context.correlation_id
