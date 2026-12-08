@@ -12,6 +12,7 @@ from mcp.types import CallToolRequestParams
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.composition import build_trusted_mcp_context_factory
 from mcp_sdk_spike.token_validation_contract import (
+    AccessTokenValidationError,
     OAuthScopePolicy,
     OAuthScopeRequirement,
     TokenPrincipalKind,
@@ -20,10 +21,13 @@ from mcp_sdk_spike.token_validation_contract import (
 
 
 class TokenValidator:
-    def __init__(self, token):
+    def __init__(self, token, error=None):
         self.token = token
+        self.error = error
 
     def validate_access_token(self, **_kwargs):
+        if self.error is not None:
+            raise self.error
         return self.token
 
 
@@ -71,7 +75,7 @@ class GuestMcpDispatchBoundaryTests(unittest.TestCase):
             table_session_id="42",
         )
 
-    def build_adapter(self, *, resolved_session_id):
+    def build_adapter(self, *, resolved_session_id, token_error=None):
         definition = CapabilityDefinition(
             capability_id="menu.search_items",
             version="1.0.0",
@@ -104,7 +108,7 @@ class GuestMcpDispatchBoundaryTests(unittest.TestCase):
         registry.register(definition)
         dispatcher = Dispatcher()
         context_factory = build_trusted_mcp_context_factory(
-            token_validator=TokenValidator(self.token),
+            token_validator=TokenValidator(self.token, error=token_error),
             principal_resolver=MemberResolver(),
             expected_issuer="https://identity.example.test",
             expected_audience="https://api.eathub.example",
@@ -152,6 +156,25 @@ class GuestMcpDispatchBoundaryTests(unittest.TestCase):
                 result.structured_content["error"]["code"],
                 "AUTHENTICATION_REQUIRED",
             )
+            self.assertEqual(dispatcher.calls, [])
+        asyncio.run(run())
+
+    def test_invalid_bearer_is_auth_denied_and_never_dispatched(self):
+        async def run():
+            adapter, dispatcher = self.build_adapter(
+                resolved_session_id=42,
+                token_error=AccessTokenValidationError(),
+            )
+            result = await adapter.call_tool(
+                self.request_context(),
+                CallToolRequestParams(name="menu.search_items", arguments={"query": "pizza"}),
+            )
+            self.assertTrue(result.is_error)
+            self.assertEqual(
+                result.structured_content["error"]["code"],
+                "AUTHENTICATION_REQUIRED",
+            )
+            self.assertFalse(result.structured_content["error"]["retryable"])
             self.assertEqual(dispatcher.calls, [])
         asyncio.run(run())
 
