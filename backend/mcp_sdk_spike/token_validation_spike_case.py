@@ -21,6 +21,7 @@ class ValidatedAccessTokenTests(unittest.TestCase):
             "subject": "opaque-subject",
             "audience": "https://api.eathub.example",
             "client_id": "mcp-client",
+            "principal_kind": TokenPrincipalKind.RESTAURANT_MEMBER,
             "scopes": frozenset({"mcp:read"}),
             "issued_at": self.now,
             "expires_at": self.now + timedelta(minutes=5),
