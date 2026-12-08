@@ -126,3 +126,14 @@ Commit `63184b88290f89a9e52756f164efe71b906a660d` changes `DjangoTableRepository
 Commit `899ef0eaa29a718442e99660cfb1480daa52eb92` adds a regression test proving QR issuance fails closed when the Business is inactive.
 
 **Scope limitation:** this is only the Business → Table prefix for IssueQrCredential and DeactivateTable. RevokeQrCredential, RevokeTableSession, QR scan/session creation, handoff consumption, Business deactivation, and guest dispatch still do not implement the full canonical chain. No TOCTOU guarantee or production readiness claim follows from this slice. PostgreSQL CI for the exact head is pending.
+
+## 10. QR revocation implementation slice
+
+Commit series based on `79f11b46169d5bf00e741997e483725f08f1e54a` adds a first serialized revocation path:
+
+- `RevokeQrCredential` performs a tenant-scoped locator read, then locks/revalidates the active Business → Table parent chain through `DjangoTableRepository.lock_for_tenant`, and finally revokes the QR credential.
+- `DjangoQrCredentialRepository.revoke` now locks only the target credential row with `select_for_update(of=("self",))`, rechecks tenant ownership and active parent state, then updates the row.
+- The domain port exposes the tenant-scoped QR locator; runtime composition injects the Table repository.
+- Application regression coverage includes tenant mismatch and inactive-Business fail-closed behavior.
+
+**Scope limitation:** this is only the QR-revocation path. It does not serialize QR bootstrap/session creation, handoff consumption, session revocation, table deactivation descendants, Business deactivation, or guest dispatch. It is not a completed lifecycle protocol and creates no dispatch-time TOCTOU guarantee. Exact-head CI must pass before this slice is considered validated.
