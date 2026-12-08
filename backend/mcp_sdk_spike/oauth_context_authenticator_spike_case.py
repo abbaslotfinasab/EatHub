@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from mcp_sdk_spike.oauth_context_authenticator import OAuthMcpContextAuthenticator
 from mcp_sdk_spike.token_validation_contract import (
     AccessTokenValidationError,
+    TokenPrincipalKind,
     ValidatedAccessToken,
 )
 
@@ -44,6 +45,7 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
             subject="opaque-subject",
             audience="https://api.eathub.example",
             client_id="mcp-client",
+            principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
             scopes=frozenset({"menu:read"}),
             issued_at=now,
             expires_at=now + timedelta(minutes=5),
@@ -101,6 +103,7 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
                 subject="opaque-subject",
                 audience="https://api.eathub.example",
                 client_id="mcp-client",
+                principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
                 scopes=frozenset({"menu:read"}),
                 issued_at=self.validated.issued_at,
                 expires_at=self.validated.expires_at,
@@ -110,6 +113,7 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
                 subject="opaque-subject",
                 audience="https://other-api.example",
                 client_id="mcp-client",
+                principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
                 scopes=frozenset({"menu:read"}),
                 issued_at=self.validated.issued_at,
                 expires_at=self.validated.expires_at,
@@ -127,6 +131,7 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
             subject=self.validated.subject,
             audience=self.validated.audience,
             client_id="unapproved-client",
+            principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
             scopes=self.validated.scopes,
             issued_at=self.validated.issued_at,
             expires_at=self.validated.expires_at,
