@@ -89,6 +89,9 @@ class CustomUserAdmin(UserAdmin):
 
 @admin.register(Business)
 class BusinessAdmin(admin.ModelAdmin):
+    # Business deactivation must go through the shared lifecycle lock protocol.
+    # Keep the toggle unavailable in admin until that service is implemented.
+    readonly_fields = ("is_active",)
 
     list_display = (
         "id",
