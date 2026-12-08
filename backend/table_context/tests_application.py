@@ -1,0 +1,165 @@
+from datetime import datetime, timezone as datetime_timezone
+from unittest.mock import patch
+
+from django.test import TestCase
+
+from accounts.models import Business
+from table_context.application.use_cases import (
+    DeactivateTable,
+    IssueQrCredential,
+    RevokeQrCredential,
+    TableUnavailable,
+)
+from table_context.infrastructure.repositories import (
+    DjangoHandoffRepository,
+    DjangoQrCredentialRepository,
+    DjangoTableRepository,
+    DjangoTableSessionRepository,
+    DjangoUnitOfWork,
+)
+from table_context.models import Table, TableQrCredential
+
+
+class FixedClock:
+    def now(self):
+        return datetime(2026, 12, 8, 12, 0, tzinfo=datetime_timezone.utc)
+
+
+class FixedMaterial:
+    def __init__(self, token, digest):
+        self.token = token
+        self.digest = digest
+
+    def issue_qr(self):
+        return self.token, self.digest, "test-v1"
+
+
+class TableContextApplicationUseCaseTests(TestCase):
+    def setUp(self):
+        self.business = Business.objects.create(name="Application Use Case Test")
+        self.table = Table.objects.create(business=self.business, label="APP-01")
+        self.other_business = Business.objects.create(name="Other Tenant")
+        self.other_table = Table.objects.create(
+            business=self.other_business, label="APP-01"
+        )
+        self.tables = DjangoTableRepository()
+        self.qrs = DjangoQrCredentialRepository()
+        self.sessions = DjangoTableSessionRepository()
+        self.uow = DjangoUnitOfWork
+        self.clock = FixedClock()
+
+    def test_issue_qr_rotates_existing_credential_and_returns_raw_once(self):
+        first = self.qrs.create(
+            business_id=self.business.pk,
+            table_id=self.table.pk,
+            token_digest="a" * 64,
+            key_version="v1",
+            issued_at=self.clock.now(),
+            actor_id=None,
+        )
+        use_case = IssueQrCredential(
+            tables=self.tables,
+            credentials=self.qrs,
+            uow_factory=self.uow,
+            clock=self.clock,
+            material=FixedMaterial("new-raw-token", "b" * 64),
+        )
+        result = use_case.execute(
+            business_id=self.business.pk, table_id=self.table.pk, actor_id=None
+        )
+        self.assertEqual(result.raw_token, "new-raw-token")
+        self.assertFalse(
+            TableQrCredential.objects.get(pk=first.credential_id).revoked_at is None
+        )
+        self.assertEqual(
+            TableQrCredential.objects.filter(
+                table=self.table, revoked_at__isnull=True
+            ).count(),
+            1,
+        )
+
+    def test_issue_qr_cannot_cross_tenant_boundary(self):
+        use_case = IssueQrCredential(
+            tables=self.tables,
+            credentials=self.qrs,
+            uow_factory=self.uow,
+            clock=self.clock,
+            material=FixedMaterial("raw-token", "c" * 64),
+        )
+        with self.assertRaises(TableUnavailable):
+            use_case.execute(
+                business_id=self.other_business.pk,
+                table_id=self.table.pk,
+                actor_id=None,
+            )
+        self.assertFalse(
+            TableQrCredential.objects.filter(table=self.table).exists()
+        )
+
+    def test_issue_qr_rejects_inactive_business(self):
+        self.business.is_active = False
+        self.business.save(update_fields=("is_active", "updated_at"))
+        use_case = IssueQrCredential(
+            tables=self.tables,
+            credentials=self.qrs,
+            uow_factory=self.uow,
+            clock=self.clock,
+            material=FixedMaterial("raw-token", "d" * 64),
+        )
+        with self.assertRaises(TableUnavailable):
+            use_case.execute(
+                business_id=self.business.pk, table_id=self.table.pk, actor_id=None
+            )
+
+    def test_revoke_qr_is_tenant_scoped(self):
+        credential = self.qrs.create(
+            business_id=self.business.pk,
+            table_id=self.table.pk,
+            token_digest="e" * 64,
+            key_version="v1",
+            issued_at=self.clock.now(),
+            actor_id=None,
+        )
+        use_case = RevokeQrCredential(
+            credentials=self.qrs, uow_factory=self.uow, clock=self.clock
+        )
+        with self.assertRaises(TableUnavailable):
+            use_case.execute(
+                business_id=self.other_business.pk,
+                credential_id=credential.credential_id,
+            )
+        self.assertIsNone(
+            TableQrCredential.objects.get(pk=credential.credential_id).revoked_at
+        )
+
+    def test_deactivate_table_revokes_qrs_and_sessions_within_tenant(self):
+        credential = self.qrs.create(
+            business_id=self.business.pk,
+            table_id=self.table.pk,
+            token_digest="f" * 64,
+            key_version="v1",
+            issued_at=self.clock.now(),
+            actor_id=None,
+        )
+        session = self.sessions.create(
+            business_id=self.business.pk,
+            credential_id=credential.credential_id,
+            expires_at=datetime(2026, 12, 9, 12, 0, tzinfo=datetime_timezone.utc),
+        )
+        use_case = DeactivateTable(
+            tables=self.tables,
+            credentials=self.qrs,
+            sessions=self.sessions,
+            uow_factory=self.uow,
+            clock=self.clock,
+        )
+        use_case.execute(business_id=self.business.pk, table_id=self.table.pk)
+        self.table.refresh_from_db()
+        self.assertFalse(self.table.is_active)
+        self.assertIsNotNone(
+            TableQrCredential.objects.get(pk=credential.credential_id).revoked_at
+        )
+        from table_context.models import TableSession
+        self.assertIsNotNone(
+            TableSession.objects.get(pk=session.session_id).revoked_at
+        )
