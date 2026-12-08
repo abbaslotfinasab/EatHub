@@ -100,3 +100,20 @@ Until every checklist item is implemented and tested:
 - the MCP SDK spike is not a production MCP integration;
 - green CI does not establish production readiness;
 - no production OAuth provider, guest grant issuer, durable port adapters, or public MCP route is implied.
+## 8. Source inspection findings on the current branch
+
+The following are concrete gaps observed in the current implementation; this section is a code-review record, not a claim that fixes have landed:
+
+- IssueQrCredential locks the Table through DjangoTableRepository.lock_for_tenant, then bulk-revokes QR credentials. The adapter uses select_for_update() together with select_related('business') without an explicit lock target, so PostgreSQL may lock joined Business and Table rows as part of one query; this does not provide the documented explicit Business-first ordering.
+- DeactivateTable locks the Table, then bulk-updates QR credentials and Sessions. It does not explicitly acquire Business first or lock descendant rows in the documented order.
+- RevokeQrCredential and RevokeTableSession use bulk UPDATE operations without acquiring Business/Table/QR parent locks first.
+- ResolveQrToken performs an unlocked digest lookup, then creates Session and Handoff rows. Its later create methods re-check active flags in SQL, but the parent rows are not locked, so a concurrent revoke/deactivation is not serialized by the shared protocol.
+- ConsumeHandoffCode locks only the matching Handoff row (select_for_update(of=('self',))) before issuing the session bearer. It does not lock/revalidate Business → Table → QR → Session first.
+- DjangoActiveTableSessionReader is an unlocked SELECT; it is a point-in-time check and cannot prevent revocation after resolution but before handler execution.
+- BusinessAdmin is a plain ModelAdmin with no custom save_model/delete behavior or tenant-root lock. The Business model has no deactivation service in the inspected accounts model. Admin changes to is_active therefore bypass any TableContext-specific lifecycle protocol unless a common Business save/deactivation boundary is introduced.
+- CapabilityDispatcher synchronously invokes RateLimiter, AuditSink and IdempotencyStore as well as the handler. No production adapters or production registration/composition root were identified in the MCP spike; the adapter test case registers a synthetic menu.search_items definition and uses a fake dispatcher.
+- McpCapabilityAdapter.call_tool is async but directly calls the synchronous context factory and dispatcher. The ASGI composition module is explicitly a test harness and does not introduce a thread-sensitive worker boundary.
+
+### Implementation implication
+
+Do not patch only the TableContext repositories. First introduce a shared Business lifecycle lock service/port and route Business deactivation (including admin changes) through it; then refactor all TableContext use cases and the dispatch guard to the same explicit lock protocol. Consider disabling direct admin edits to Business.is_active until that service exists. Add a real production composition root and classify handlers/adapters before allowing any handler to execute while locks are held.
