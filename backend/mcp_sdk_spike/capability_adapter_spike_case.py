@@ -172,8 +172,6 @@ class McpCapabilityAdapterTests(unittest.TestCase):
 
         asyncio.run(run())
 
-
-
     def test_missing_oauth_scope_is_denied_before_dispatch(self):
         async def run():
             adapter, dispatcher = self._build(oauth_scopes=frozenset())
@@ -181,6 +179,22 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 result = await client.call_tool("menu.search_items", {"query": "pizza"})
                 self.assertTrue(result.is_error)
                 self.assertEqual(result.structured_content["error"]["code"], "OAUTH_SCOPE_DENIED")
+                self.assertEqual(dispatcher.calls, [])
+        asyncio.run(run())
+
+    def test_authentication_failure_is_not_reported_as_retryable_internal_error(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            adapter._context_factory.resolve = lambda _ctx: (_ for _ in ()).throw(
+                PermissionError("do not leak provider or session details")
+            )
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool("menu.search_items", {"query": "pizza"})
+                self.assertTrue(result.is_error)
+                error = result.structured_content["error"]
+                self.assertEqual(error["code"], "AUTHENTICATION_REQUIRED")
+                self.assertFalse(error["retryable"])
+                self.assertNotIn("provider", error["message"])
                 self.assertEqual(dispatcher.calls, [])
         asyncio.run(run())
 
