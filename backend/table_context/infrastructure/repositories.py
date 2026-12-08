@@ -74,6 +74,14 @@ class DjangoQrCredentialRepository:
         ).first()
         return _credential_record(row) if row else None
 
+    def get_for_tenant(self, *, business_id, credential_id):
+        # Locator only: callers must lock Business → Table before mutation,
+        # then re-read this credential under its own row lock.
+        row = TableQrCredential.objects.select_related("table").filter(
+            pk=credential_id, table__business_id=business_id,
+        ).first()
+        return _credential_record(row) if row else None
+
     def get_active_by_digest(self, *, business_id, token_digest):
         row = TableQrCredential.objects.select_related("table", "table__business").filter(
             token_digest=token_digest, table__business_id=business_id,
@@ -102,11 +110,21 @@ class DjangoQrCredentialRepository:
         return _credential_record(row)
 
     def revoke(self, *, business_id, credential_id, revoked_at):
-        updated = TableQrCredential.objects.filter(
-            pk=credential_id, table__business_id=business_id,
+        # Caller owns Business and Table locks. Lock the child explicitly and
+        # revalidate ownership/activity before changing its state.
+        row = TableQrCredential.objects.select_for_update(of=("self",)).filter(
+            pk=credential_id,
+            table__business_id=business_id,
             revoked_at__isnull=True,
-        ).update(revoked_at=revoked_at, updated_at=revoked_at)
-        return updated == 1
+            table__is_active=True,
+            table__business__is_active=True,
+        ).first()
+        if row is None:
+            return False
+        row.revoked_at = revoked_at
+        row.updated_at = revoked_at
+        row.save(update_fields=("revoked_at", "updated_at"))
+        return True
 
 
 class DjangoTableSessionRepository:
