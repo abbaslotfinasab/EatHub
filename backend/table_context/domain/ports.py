@@ -69,6 +69,10 @@ class QrCredentialRepository(Protocol):
         self, *, token_digest: str
     ) -> QrCredentialRecord | None: ...
 
+    def get_for_tenant(
+        self, *, business_id: int, credential_id: int
+    ) -> QrCredentialRecord | None: ...
+
     def get_active_by_digest(
         self, *, business_id: int, token_digest: str
     ) -> QrCredentialRecord | None: ...
