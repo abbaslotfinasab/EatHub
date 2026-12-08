@@ -136,6 +136,25 @@ class DjangoTableSessionRepository:
         )
         return _session_record(row) if row else None
 
+    def issue_token(self, *, business_id, session_id, token_digest, key_version, issued_at):
+        row = TableSession.objects.select_for_update().filter(
+            pk=session_id,
+            qr_credential__table__business_id=business_id,
+            session_token_digest__isnull=True,
+            revoked_at__isnull=True,
+            expires_at__gt=issued_at,
+            qr_credential__revoked_at__isnull=True,
+            qr_credential__table__is_active=True,
+            qr_credential__table__business__is_active=True,
+        ).first()
+        if row is None:
+            return None
+        row.session_token_digest = token_digest
+        row.session_key_version = key_version
+        row.token_issued_at = issued_at
+        row.save(update_fields=("session_token_digest", "session_key_version", "token_issued_at", "updated_at"))
+        return _session_record(row)
+
     def revoke(self, *, business_id, session_id, revoked_at):
         updated = TableSession.objects.filter(
             pk=session_id, qr_credential__table__business_id=business_id,
