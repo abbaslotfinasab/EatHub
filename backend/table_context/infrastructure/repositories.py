@@ -8,6 +8,7 @@ from django.db import transaction
 from table_context.domain.ports import (
     HandoffRecord, QrCredentialRecord, TableRecord, TableSessionRecord,
 )
+from accounts.models import Business
 from table_context.models import Table, TableHandoffCode, TableQrCredential, TableSession
 
 
@@ -46,8 +47,16 @@ class DjangoTableRepository:
         return _table_record(row) if row else None
 
     def lock_for_tenant(self, *, business_id, table_id):
-        row = Table.objects.select_for_update().select_related("business").filter(
-            pk=table_id, business_id=business_id
+        # Every table lifecycle writer starts at the tenant root. Lock only the
+        # requested row at each step so JOIN lock expansion cannot invert order.
+        business = Business.objects.select_for_update(of=("self",)).filter(
+            pk=business_id, is_active=True
+        ).first()
+        if business is None:
+            return None
+        row = Table.objects.select_for_update(of=("self",)).select_related("business").filter(
+            pk=table_id, business_id=business_id, is_active=True,
+            business__is_active=True,
         ).first()
         return _table_record(row) if row else None
 
