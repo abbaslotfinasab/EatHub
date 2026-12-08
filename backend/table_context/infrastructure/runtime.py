@@ -22,8 +22,12 @@ from table_context.application.use_cases import (
     ResolveQrToken,
     ResolveSessionCredential,
     RevokeQrCredential,
-    RevokeTableSession,
     SecretMaterial,
+)
+from table_context.application.session_revocation import RevokeTableSession
+from table_context.infrastructure.session_revocation import (
+    DjangoQrCredentialRevocationLockRepository,
+    DjangoTableSessionRevocationRepository,
 )
 from table_context.infrastructure.repositories import (
     DjangoHandoffRepository,
@@ -168,7 +172,9 @@ def build_resolve_session_credential() -> ResolveSessionCredential:
 
 def build_revoke_table_session() -> RevokeTableSession:
     return RevokeTableSession(
-        sessions=DjangoTableSessionRepository(),
+        tables=DjangoTableRepository(),
+        credentials=DjangoQrCredentialRevocationLockRepository(),
+        sessions=DjangoTableSessionRevocationRepository(),
         uow_factory=DjangoUnitOfWork,
         clock=DjangoClock(),
     )
