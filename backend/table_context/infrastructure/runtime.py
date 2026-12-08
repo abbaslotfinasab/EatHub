@@ -117,6 +117,7 @@ def build_issue_qr_credential() -> IssueQrCredential:
 
 def build_revoke_qr_credential() -> RevokeQrCredential:
     return RevokeQrCredential(
+        tables=DjangoTableRepository(),
         credentials=DjangoQrCredentialRepository(),
         uow_factory=DjangoUnitOfWork,
         clock=DjangoClock(),
