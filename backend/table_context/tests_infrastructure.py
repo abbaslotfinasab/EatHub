@@ -90,6 +90,7 @@ class DjangoTableContextRepositoryTests(TestCase):
             session_id=session.session_id,
             code_digest="b" * 64,
             key_version="v1",
+            created_at=self.now,
             expires_at=self.now + timedelta(minutes=5),
         ))
         handoff = self.handoffs.create(
