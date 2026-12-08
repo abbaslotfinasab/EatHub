@@ -6,7 +6,11 @@ from mcp_sdk_spike.trusted_context_factory import McpOAuthTrustedContextFactory
 
 
 class Headers(dict):
-    pass
+    def __init__(self, values=None):
+        super().__init__((key.lower(), value) for key, value in (values or {}).items())
+
+    def get(self, key, default=None):
+        return super().get(key.lower(), default)
 
 
 class FakeAuthenticator:
