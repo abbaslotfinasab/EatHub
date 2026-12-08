@@ -12,10 +12,11 @@ from mcp.types import CallToolRequestParams
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.composition import build_trusted_mcp_context_factory
 from mcp_sdk_spike.token_validation_contract import (
+    OAuthScopePolicy,
+    OAuthScopeRequirement,
     TokenPrincipalKind,
     ValidatedAccessToken,
 )
-from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy, OAuthScopeRequirement
 
 
 class TokenValidator:
@@ -93,7 +94,9 @@ class GuestMcpDispatchBoundaryTests(unittest.TestCase):
             tenant_mode=TenantMode.TABLE_SESSION,
             effect=Effect.READ,
             risk=Risk.LOW,
-            required_scopes=frozenset({"menu.read"}),
+            # Guest access is controlled by actor type + TABLE_SESSION tenant
+            # policy and OAuth scopes, never by granting member RBAC permissions.
+            required_scopes=frozenset(),
             allowed_disclosure_purposes=frozenset({"restaurant_service"}),
             availability=Availability.IMPLEMENTED,
         )
