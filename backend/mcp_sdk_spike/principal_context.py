@@ -7,7 +7,11 @@ constructs VerifiedExternalPrincipal. Never construct it from MCP tool arguments
 from dataclasses import dataclass
 from typing import Protocol
 
-from accounts.application.tenant_context import TenantContextResolver
+from accounts.application.tenant_context import (
+    BusinessAccessDeniedError,
+    BusinessContextRequiredError,
+    TenantContextResolver,
+)
 from capabilities.types import ActorContext, ActorType, ExecutionContext, TenantContext
 
 
@@ -78,7 +82,7 @@ class McpPrincipalContextResolver:
             raise PermissionError("The MCP principal is not trusted.")
 
         if not business_selector:
-            raise ValueError("A restaurant context is required.")
+            raise PermissionError("The MCP principal is not authorized.")
 
         user_id = self._identity_users.resolve_active_user_id(
             issuer=principal.issuer,
@@ -88,15 +92,19 @@ class McpPrincipalContextResolver:
             raise PermissionError("The MCP principal is not authorized.")
 
         if not request_id or not correlation_id or not disclosure_purpose:
-            raise ValueError("Trusted invocation metadata is incomplete.")
+            raise PermissionError("The MCP principal is not authorized.")
 
         # business_selector is only a selector. The live Membership + Business
         # lookup is the authorization decision; client/model-supplied permissions
         # and tenant IDs are never accepted.
-        tenant = self._tenants.resolve(
-            user_id=user_id,
-            business_id=business_selector,
-        )
+        try:
+            tenant = self._tenants.resolve(
+                user_id=user_id,
+                business_id=business_selector,
+            )
+        except (BusinessAccessDeniedError, BusinessContextRequiredError) as exc:
+            raise PermissionError("The MCP principal is not authorized.") from exc
+
         execution = ExecutionContext(
             actor=ActorContext(
                 actor_type=ActorType.RESTAURANT_MEMBER,
