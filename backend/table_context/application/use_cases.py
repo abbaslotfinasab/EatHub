@@ -197,6 +197,7 @@ class ResolveQrToken:
                 session_id=session.session_id,
                 code_digest=code_digest,
                 key_version=key_version,
+                created_at=now,
                 expires_at=min(session.expires_at, now + self.handoff_ttl),
             )
             if handoff is None:
