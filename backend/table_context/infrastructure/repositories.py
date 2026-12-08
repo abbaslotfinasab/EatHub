@@ -16,7 +16,7 @@ from table_context.models import Table, TableHandoffCode, TableQrCredential, Tab
 
 
 def _table_record(row):
-    return TableRecord(row.pk, row.business_id, row.label, row.is_active)
+    return TableRecord(row.pk, row.business_id, row.label, row.is_active, row.business.is_active)
 
 
 def _credential_record(row):
