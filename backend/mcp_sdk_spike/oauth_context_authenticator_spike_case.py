@@ -110,6 +110,16 @@ class OAuthMcpContextAuthenticatorTests(unittest.TestCase):
         self.assertEqual(self.validator.calls, [])
         self.assertEqual(self.principal_resolver.calls, [])
 
+    def test_rejects_untyped_validator_projection_before_identity_lookup(self):
+        self.validator.token = SimpleNamespace(
+            issuer="https://identity.example.test",
+            audience="https://api.eathub.example",
+            client_id="mcp-client",
+        )
+        with self.assertRaises(PermissionError):
+            self.authenticate()
+        self.assertEqual(self.principal_resolver.calls, [])
+
     def test_rejects_wrong_issuer_or_audience_from_validator(self):
         for token in (
             ValidatedAccessToken(
