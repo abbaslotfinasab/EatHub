@@ -88,11 +88,26 @@ ARCH-07.06 has no selected OAuth provider. Descope is only a conditional POC lea
 
 No production MCP route may be mounted and no guest capability may be published until all security, durable-port, operational and exact-head CI gates pass and a separate release approval is given.
 
-## 7. Implementation sequence
+## 7. Dispatch-time revocation and async execution boundary
+
+The current resolver performs a point-in-time active-session read before the dispatcher runs. This closes stale-token and already-revoked-session cases, but it does **not** close the time-of-check/time-of-use race where a session is revoked after context resolution and before a sensitive handler completes. This gate remains open.
+
+The MCP SDK callback is async, while the current context factory, Django ORM adapters and CapabilityDispatcher are synchronous. Production composition must not invoke synchronous Django ORM directly from the event loop, and must not open a transaction in one worker thread then continue it in another.
+
+Required implementation contract:
+1. Move the entire synchronous critical section into one thread-sensitive worker call: authenticate and resolve the signed principal, open `transaction.atomic()`, lock/revalidate active Business → Table → QR credential → TableSession rows in a documented consistent order, authorize and invoke the synchronous Dispatcher, then commit/release locks before returning to the async MCP callback.
+2. Ensure every lifecycle mutation (session revoke, QR revoke/rotation, table deactivate and business deactivate) uses a compatible lock order/protocol. A revocation that wins the locks first must prevent dispatch; a dispatch that wins first may complete while holding locks, after which revocation commits. No sensitive handler may run after a revocation has committed.
+3. Keep lock duration bounded; handlers in this critical path must not perform unbounded external network calls. If a capability needs an external side effect, use an outbox/job pattern with a separately designed authorization/commit boundary rather than holding database locks over network I/O.
+4. Add PostgreSQL `TransactionTestCase` races for each revocation/deactivation path versus a sensitive dispatch, asserting the serialization outcome and exactly-once handler behavior.
+5. Prove the async boundary with an actual ASGI invocation under the pinned SDK and Django async-safety checks, not only direct unit tests.
+
+## 8. Implementation sequence
 
 - [x] Define provider-neutral token principal-mode contract and negative tests.
 - [x] Add active TableSession read path keyed by the signed session ID, including lifecycle tests for expiry, revocation and inactive QR/table/business state.
 - [x] Implement guest context factory, OAuth principal-mode branch, trusted transport extraction and dispatcher-boundary tests.
 - [ ] Complete provider selection/POC and implement cryptographic claim issuer/validator + one-time handoff-to-grant binding.
 - [ ] Add durable audit/rate-limit/idempotency adapters and real implemented capability registration.
+- [ ] Implement dispatch-time row-lock guard and a single thread-sensitive sync critical section across auth, transaction and Dispatcher; align lifecycle mutation lock order.
+- [ ] Add PostgreSQL revocation/deactivation-vs-dispatch races and real ASGI async-safety tests.
 - [ ] Add full PostgreSQL concurrency/revocation-vs-dispatch tests; review ASGI lifespan, HTTPS, observability and ChatGPT/Claude compatibility. Keep the route unmounted until release approval.
