@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from django.test import SimpleTestCase, override_settings
 
 from table_context.infrastructure.runtime import (
