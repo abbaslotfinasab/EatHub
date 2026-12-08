@@ -1,8 +1,4 @@
 """Narrow ORM adapters for serialized TableSession revocation."""
-from django.db import transaction
-
-from accounts.models import Business
-from table_context.domain.ports import _unused if False else TableSessionRecord
 from table_context.infrastructure.repositories import _session_record
 from table_context.models import TableQrCredential, TableSession
 
