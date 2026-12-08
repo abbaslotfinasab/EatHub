@@ -88,6 +88,10 @@ ARCH-07.06 has no selected OAuth provider. Descope is only a conditional POC lea
 
 No production MCP route may be mounted and no guest capability may be published until all security, durable-port, operational and exact-head CI gates pass and a separate release approval is given.
 
+
+
+**Normative lifecycle lock matrix:** see [ARCH-07.10 — TableContext lifecycle locking matrix](arch-07-10-table-context-locking-matrix.md). That document enumerates the QR issue/rotation, revoke, scan/session creation, handoff consumption, session revoke, table deactivation, business deactivation and sensitive-dispatch lock requirements. It is a design contract only; none of those new guarantees should be claimed until implemented and verified with PostgreSQL concurrency tests.
+
 ## 7. Dispatch-time revocation and async execution boundary
 
 The current resolver performs a point-in-time active-session read before the dispatcher runs. This closes stale-token and already-revoked-session cases, but it does **not** close the time-of-check/time-of-use race where a session is revoked after context resolution and before a sensitive handler completes. This gate remains open.
