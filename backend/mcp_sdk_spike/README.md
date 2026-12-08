@@ -86,10 +86,12 @@ The guest flow is not production-ready. No provider-specific claim issuer exists
 
 1. Select and explicitly approve an OAuth provider after a synthetic-account POC proves signed guest claim issuance only after one-time handoff redemption, PKCE S256, resource/audience binding, refresh rotation, revocation and JWKS rotation.
 2. Prove ChatGPT and Claude host compatibility separately against the real provider and HTTPS endpoint.
-3. Add a TableSession execution guard/locking strategy so revocation cannot race a sensitive handler after context resolution.
-4. Complete PostgreSQL tests for replay, cross-tenant behavior, secret redaction and revoke-vs-dispatch concurrency.
-5. Compose durable audit, rate-limit and idempotency implementations and real capability handlers.
-6. Review ASGI lifespan, TLS, request limits, concurrency, observability and operational failure modes.
-7. Keep production route unmounted until every security gate passes and a separate release approval is given.
+3. Add a TableSession execution guard/locking strategy so revocation cannot race a sensitive handler after context resolution. The current active-session reader is a point-in-time read only; it does not hold locks through Dispatcher execution.
+4. Resolve the async boundary before production: MCP SDK callbacks are async, while the current context factory, Django ORM adapters and CapabilityDispatcher are synchronous. Run the complete authenticate → lock/revalidate → authorize → dispatch transaction in one thread-sensitive synchronous unit (or use a fully async implementation); do not call synchronous Django ORM directly from the event loop or split a database transaction across worker threads.
+5. Define one lock order shared with lifecycle mutations (Business → Table → QR credential → TableSession), lock and revalidate the exact session and all parent active-state rows inside transaction.atomic(), then invoke the synchronous Dispatcher before releasing locks. Ensure every revocation/deactivation path participates in a compatible locking protocol; add PostgreSQL race tests for session revoke, QR revoke, table deactivate and business deactivate versus a sensitive dispatch.
+6. Complete PostgreSQL tests for replay, cross-tenant behavior, secret redaction and revoke-vs-dispatch concurrency.
+7. Compose durable audit, rate-limit and idempotency implementations and real capability handlers.
+8. Review ASGI lifespan, TLS, request limits, concurrency, observability and operational failure modes.
+9. Keep production route unmounted until every security gate passes and a separate release approval is given.
 
 Descope remains only a conditional POC lead; WorkOS is a fallback comparator. Neither is selected or approved. Do not create paid accounts, production tenants, credentials or production configuration without explicit approval.
