@@ -91,3 +91,22 @@ class TableSessionRevocationLockTests(TestCase):
             )
         self.session.refresh_from_db()
         self.assertIsNone(self.session.revoked_at)
+
+
+from unittest.mock import patch
+
+from django.test import SimpleTestCase
+
+from table_context import services
+
+
+class TableSessionRevocationFacadeTests(SimpleTestCase):
+    def test_unavailable_session_is_normalized_by_public_facade(self):
+        with patch("table_context.services.build_revoke_table_session") as builder:
+            builder.return_value.execute.side_effect = TableSessionUnavailable(
+                "Table session is unavailable."
+            )
+            with self.assertRaises(services.TableContextInvalid):
+                services.revoke_table_session(
+                    business_id=1, table_session_id=2
+                )
