@@ -58,7 +58,7 @@ class IssueQrCredential:
             table = self.tables.lock_for_tenant(
                 business_id=business_id, table_id=table_id
             )
-            if table is None or not table.is_active:
+            if table is None or not table.is_active or not table.business_is_active:
                 raise TableUnavailable("Table context is unavailable.")
             self.credentials.revoke_active_for_table(
                 business_id=business_id, table_id=table_id, revoked_at=now
