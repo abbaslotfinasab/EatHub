@@ -21,6 +21,12 @@ class CredentialMaterial(Protocol):
         """Return (raw token, keyed digest, key version)."""
 
 
+class SecretMaterial(Protocol):
+    def issue(self, purpose: str) -> tuple[str, str, str]: ...
+
+    def candidates(self, purpose: str, raw_value: str) -> tuple[str, ...]: ...
+
+
 @dataclass(frozen=True)
 class IssuedQrCredential:
     credential_id: int
@@ -131,3 +137,128 @@ class DeactivateTable:
             self.sessions.revoke_for_table(
                 business_id=business_id, table_id=table_id, revoked_at=now
             )
+
+
+
+@dataclass(frozen=True)
+class ResolvedTableContext:
+    business_id: int
+    table_id: int
+    table_session_id: int
+    session_expires_at: datetime
+    handoff_code: str
+    handoff_expires_at: datetime
+
+
+@dataclass(frozen=True)
+class TrustedSession:
+    business_id: int
+    table_id: int
+    table_session_id: int
+    expires_at: datetime
+    bearer_credential: str
+
+
+class ResolveQrToken:
+    """Resolve an opaque QR digest and create a fresh session + one-time handoff."""
+
+    def __init__(self, *, credentials: QrCredentialRepository,
+                 sessions: TableSessionRepository, handoffs, uow_factory,
+                 clock: Clock, material: SecretMaterial,
+                 session_ttl: datetime, handoff_ttl: datetime) -> None:
+        self.credentials, self.sessions, self.handoffs = credentials, sessions, handoffs
+        self.uow_factory, self.clock, self.material = uow_factory, clock, material
+        self.session_ttl, self.handoff_ttl = session_ttl, handoff_ttl
+
+    def execute(self, *, raw_token: str) -> ResolvedTableContext:
+        if not isinstance(raw_token, str) or not raw_token:
+            raise TableUnavailable("Table context is unavailable.")
+        candidates = self.material.candidates("qr", raw_token)
+        now = self.clock.now()
+        code, code_digest, key_version = self.material.issue("handoff")
+        with self.uow_factory():
+            credential = None
+            for digest in candidates:
+                credential = self.credentials.resolve_active_by_digest(token_digest=digest)
+                if credential is not None:
+                    break
+            if credential is None:
+                raise TableUnavailable("Table context is unavailable.")
+            session = self.sessions.create(
+                business_id=credential.business_id,
+                credential_id=credential.credential_id,
+                expires_at=now + self.session_ttl,
+            )
+            if session is None:
+                raise TableUnavailable("Table context is unavailable.")
+            handoff = self.handoffs.create(
+                business_id=credential.business_id,
+                session_id=session.session_id,
+                code_digest=code_digest,
+                key_version=key_version,
+                expires_at=min(session.expires_at, now + self.handoff_ttl),
+            )
+            if handoff is None:
+                raise TableUnavailable("Table context is unavailable.")
+        return ResolvedTableContext(
+            credential.business_id, credential.table_id, session.session_id,
+            session.expires_at, code, handoff.expires_at,
+        )
+
+
+class ConsumeHandoffCode:
+    """Consume one-time handoff and atomically attach a fresh bearer digest."""
+
+    def __init__(self, *, handoffs, sessions: TableSessionRepository,
+                 uow_factory, clock: Clock, material: SecretMaterial) -> None:
+        self.handoffs, self.sessions = handoffs, sessions
+        self.uow_factory, self.clock, self.material = uow_factory, clock, material
+
+    def execute(self, *, raw_code: str) -> TrustedSession:
+        if not isinstance(raw_code, str) or not raw_code:
+            raise TableUnavailable("Handoff code is unavailable.")
+        candidates = self.material.candidates("handoff", raw_code)
+        now = self.clock.now()
+        bearer, digest, key_version = self.material.issue("session")
+        with self.uow_factory():
+            handoff = None
+            # The digest candidate tuple is passed together so the adapter can
+            # lock and consume the matching handoff in one SQL operation.
+            handoff = self.handoffs.consume_once(
+                business_id=0, code_digests=candidates, now=now
+            )
+            if handoff is None:
+                raise TableUnavailable("Handoff code is unavailable.")
+            session = self.sessions.issue_token(
+                business_id=handoff.business_id,
+                session_id=handoff.session_id,
+                token_digest=digest,
+                key_version=key_version,
+                issued_at=now,
+            )
+            if session is None:
+                raise TableUnavailable("Handoff code is unavailable.")
+        return TrustedSession(
+            session.business_id, session.table_id, session.session_id,
+            session.expires_at, bearer,
+        )
+
+
+class ResolveSessionCredential:
+    """Resolve a bearer digest into trusted, server-derived table context."""
+
+    def __init__(self, *, sessions: TableSessionRepository,
+                 clock: Clock, material: SecretMaterial) -> None:
+        self.sessions, self.clock, self.material = sessions, clock, material
+
+    def execute(self, *, raw_credential: str):
+        if not isinstance(raw_credential, str) or not raw_credential:
+            raise TableUnavailable("Table session is unavailable.")
+        now = self.clock.now()
+        for digest in self.material.candidates("session", raw_credential):
+            session = self.sessions.get_active_by_digest(
+                business_id=0, token_digest=digest, now=now
+            )
+            if session is not None:
+                return session
+        raise TableUnavailable("Table session is unavailable.")
