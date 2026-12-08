@@ -1,6 +1,4 @@
 from datetime import datetime, timezone as datetime_timezone
-from unittest.mock import patch
-
 from django.test import TestCase
 
 from accounts.models import Business
@@ -11,13 +9,12 @@ from table_context.application.use_cases import (
     TableUnavailable,
 )
 from table_context.infrastructure.repositories import (
-    DjangoHandoffRepository,
     DjangoQrCredentialRepository,
     DjangoTableRepository,
     DjangoTableSessionRepository,
     DjangoUnitOfWork,
 )
-from table_context.models import Table, TableQrCredential
+from table_context.models import Table, TableQrCredential, TableSession
 
 
 class FixedClock:
@@ -39,9 +36,6 @@ class TableContextApplicationUseCaseTests(TestCase):
         self.business = Business.objects.create(name="Application Use Case Test")
         self.table = Table.objects.create(business=self.business, label="APP-01")
         self.other_business = Business.objects.create(name="Other Tenant")
-        self.other_table = Table.objects.create(
-            business=self.other_business, label="APP-01"
-        )
         self.tables = DjangoTableRepository()
         self.qrs = DjangoQrCredentialRepository()
         self.sessions = DjangoTableSessionRepository()
@@ -68,8 +62,8 @@ class TableContextApplicationUseCaseTests(TestCase):
             business_id=self.business.pk, table_id=self.table.pk, actor_id=None
         )
         self.assertEqual(result.raw_token, "new-raw-token")
-        self.assertFalse(
-            TableQrCredential.objects.get(pk=first.credential_id).revoked_at is None
+        self.assertIsNotNone(
+            TableQrCredential.objects.get(pk=first.credential_id).revoked_at
         )
         self.assertEqual(
             TableQrCredential.objects.filter(
@@ -159,7 +153,6 @@ class TableContextApplicationUseCaseTests(TestCase):
         self.assertIsNotNone(
             TableQrCredential.objects.get(pk=credential.credential_id).revoked_at
         )
-        from table_context.models import TableSession
         self.assertIsNotNone(
             TableSession.objects.get(pk=session.session_id).revoked_at
         )
