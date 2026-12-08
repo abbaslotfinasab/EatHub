@@ -225,7 +225,7 @@ class ConsumeHandoffCode:
             # The digest candidate tuple is passed together so the adapter can
             # lock and consume the matching handoff in one SQL operation.
             handoff = self.handoffs.consume_once(
-                business_id=0, code_digests=candidates, now=now
+                business_id=None, code_digests=candidates, now=now
             )
             if handoff is None:
                 raise TableUnavailable("Handoff code is unavailable.")
@@ -257,7 +257,7 @@ class ResolveSessionCredential:
         now = self.clock.now()
         for digest in self.material.candidates("session", raw_credential):
             session = self.sessions.get_active_by_digest(
-                business_id=0, token_digest=digest, now=now
+                business_id=None, token_digest=digest, now=now
             )
             if session is not None:
                 return session
