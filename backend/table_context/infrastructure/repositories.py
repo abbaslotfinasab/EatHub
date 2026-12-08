@@ -181,12 +181,10 @@ class DjangoHandoffRepository:
         ).first()
         return _handoff_record(row) if row else None
 
-    def create(self, *, business_id, session_id, code_digest, key_version, expires_at):
-        from django.utils import timezone
-
+    def create(self, *, business_id, session_id, code_digest, key_version, created_at, expires_at):
         session = TableSession.objects.filter(
             pk=session_id, qr_credential__table__business_id=business_id,
-            revoked_at__isnull=True, expires_at__gt=timezone.now(),
+            revoked_at__isnull=True, expires_at__gt=created_at,
             qr_credential__revoked_at__isnull=True,
             qr_credential__table__is_active=True,
             qr_credential__table__business__is_active=True,
