@@ -5,13 +5,14 @@ from datetime import datetime
 from typing import Callable, Protocol
 
 from table_context.domain.ports import UnitOfWork
+from table_context.application.use_cases import TableUnavailable
 
 
 class Clock(Protocol):
     def now(self) -> datetime: ...
 
 
-class TableSessionUnavailable(Exception):
+class TableSessionUnavailable(TableUnavailable):
     """The requested session or one of its parents is unavailable."""
 
 
