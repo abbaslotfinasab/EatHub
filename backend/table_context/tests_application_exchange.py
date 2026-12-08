@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 from django.test import SimpleTestCase
 
@@ -43,7 +43,7 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         handoffs.create.return_value = SimpleNamespace(
             expires_at=self.clock.now() + timedelta(minutes=5)
         )
-        uow = Mock()
+        uow = MagicMock()
         use_case = ResolveQrToken(
             credentials=credentials, sessions=sessions, handoffs=handoffs,
             uow_factory=lambda: uow, clock=self.clock, material=self.material,
@@ -68,7 +68,7 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         sessions, handoffs = Mock(), Mock()
         use_case = ResolveQrToken(
             credentials=credentials, sessions=sessions, handoffs=handoffs,
-            uow_factory=lambda: Mock(), clock=self.clock, material=self.material,
+            uow_factory=lambda: MagicMock(), clock=self.clock, material=self.material,
             session_ttl=timedelta(minutes=60), handoff_ttl=timedelta(minutes=5),
         )
         with self.assertRaises(TableUnavailable):
