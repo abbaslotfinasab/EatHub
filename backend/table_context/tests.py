@@ -163,6 +163,46 @@ class TableContextLifecycleTests(TestCase):
         with self.assertRaises(TableContextInvalid):
             resolve_session_credential(trusted.bearer_credential)
 
+    def test_public_admin_services_require_and_enforce_tenant_scope(self):
+        other_business = Business.objects.create(name="Unrelated Tenant")
+
+        with self.assertRaises(TableContextInvalid):
+            issue_qr_credential(
+                business_id=other_business.pk,
+                table_id=self.table.pk,
+            )
+        self.assertFalse(TableQrCredential.objects.filter(table=self.table).exists())
+
+        issued = issue_qr_credential(
+            business_id=self.business.pk,
+            table_id=self.table.pk,
+        )
+        with self.assertRaises(TableContextInvalid):
+            revoke_qr_credential(
+                business_id=other_business.pk,
+                credential_id=issued.credential_id,
+            )
+
+        resolved = resolve_qr_token(issued.raw_token)
+        trusted = consume_handoff_code(resolved.handoff_code)
+        with self.assertRaises(TableContextInvalid):
+            revoke_table_session(
+                business_id=other_business.pk,
+                table_session_id=trusted.table_session_id,
+            )
+        with self.assertRaises(TableContextInvalid):
+            deactivate_table(
+                business_id=other_business.pk,
+                table_id=self.table.pk,
+            )
+
+        self.table.refresh_from_db()
+        self.assertTrue(self.table.is_active)
+        self.assertEqual(
+            resolve_session_credential(trusted.bearer_credential)["table_session_id"],
+            trusted.table_session_id,
+        )
+
     def test_malformed_tokens_fail_closed(self):
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token("not-a-real-token")
