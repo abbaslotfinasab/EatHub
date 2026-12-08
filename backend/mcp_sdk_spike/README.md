@@ -1,18 +1,14 @@
 # ARCH-07.09 — MCP Python SDK Spike
 
-This directory is an isolated compatibility harness. It is **not** imported by
-Django, does not register EatHub capabilities, and must never be deployed as
-the production MCP endpoint.
+**Status:** Isolated compatibility and trust-boundary spike only. Not a production MCP endpoint.
 
-## Candidate
+This directory is not imported by the production Django ASGI module, does not mount a public route, and must never be deployed as the production MCP endpoint.
 
-Pin the official MCP Python SDK to `mcp[cli]==2.3.0` for this spike only.
-The official SDK requires Python 3.11+; EatHub's backend CI currently runs
-Python 3.12. The 2.x SDK supports both the 2026-07-28 protocol and earlier
-handshake-era clients, with automatic protocol discovery/fallback.
+## SDK candidate
+
+The spike pins the official MCP Python SDK to mcp[cli]==2.3.0. The official SDK requires Python 3.11+; backend CI currently runs Python 3.12. The 2.x SDK supports the 2026-07-28 protocol and earlier handshake-era clients, with automatic protocol discovery/fallback.
 
 Sources:
-
 - SDK releases: https://github.com/modelcontextprotocol/python-sdk/releases
 - SDK protocol versions: https://py.sdk.modelcontextprotocol.io/protocol-versions/
 - SDK low-level Server: https://py.sdk.modelcontextprotocol.io/v2/advanced/low-level-server/
@@ -20,155 +16,80 @@ Sources:
 - OpenAI MCP transport guide: https://developers.openai.com/api/docs/guides/tools-connectors-mcp
 - Claude remote MCP connector requirements: https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
 
-## Why the low-level Server
+## Low-level Server choice
 
-The SDK's high-level `MCPServer` advertises Tools, Resources and Prompts
-capabilities even when no Resources or Prompts are registered. EatHub's
-ARCH-07.09 contract deliberately starts with tools only, so the spike uses
-the low-level `Server` with exactly `on_list_tools` and `on_call_tool`
-handlers. Its capabilities follow the handlers and therefore omit Resources
-and Prompts.
+The high-level MCPServer advertises Tools, Resources and Prompts even when Resources and Prompts are not registered. EatHub's initial contract is tools-only, so the spike uses the low-level Server with exactly on_list_tools and on_call_tool handlers.
 
-Important trade-off: low-level `Server` advertises an input schema but does
-not validate incoming tool arguments against it. The spike fixture therefore
-performs narrow local validation. Production must use the canonical schemas
-and the existing Capability Dispatcher as the validation/policy authority;
-the MCP adapter must not create a second business-validation layer.
+The low-level Server advertises an input schema but does not validate incoming tool arguments against it. The adapter therefore validates against the canonical schema and then delegates to CapabilityDispatcher, which independently revalidates and remains authoritative for business policy and handler execution.
 
 ## Run
 
-From `backend/`:
+From backend/:
 
 ```bash
 python -m pip install -r requirements-mcp-spike.txt
 python -m unittest discover -s mcp_sdk_spike -p '*_spike_case.py' -v
 ```
 
-The tests cover:
+The isolated suite covers:
+- modern and legacy MCP protocol discovery;
+- tool allow-listing and unknown-tool denial;
+- canonical schema validation and authority-field rejection;
+- loopback Streamable HTTP;
+- ASGI path routing and explicit lifespan startup/shutdown;
+- member OAuth context resolution;
+- guest TableSession context construction and dispatcher boundary;
+- token principal-mode exclusivity and OAuth scope policy;
+- rejection of untrusted MCP metadata and client-selected tenant/session fields.
 
-- modern protocol discovery (`2026-07-28`) and legacy handshake
-  (`2025-11-25`);
-- exact tool discovery and tool invocation;
-- rejection of unknown tools and authority-shaped extra arguments;
-- absence of Resources and Prompts capabilities;
-- a real Streamable HTTP exchange over loopback only;
-- ASGI path routing, exact-prefix matching, explicit MCP lifespan startup
-  and shutdown, and fail-closed startup behavior.
+The HTTP harness binds only to 127.0.0.1. It does not certify ChatGPT/Claude host compatibility, TLS, public hostname reachability or production OAuth.
 
-The HTTP harness binds only to `127.0.0.1`; the SDK's localhost DNS-rebinding
-protections remain enabled. It does not test OAuth, TLS, a public hostname,
-ChatGPT account-level connector setup, or Anthropic cloud reachability.
+## ASGI composition spike
 
-## ASGI composition spike (ARCH-07.09)
+asgi_composition.py routes only the configured MCP path prefix to the SDK's Starlette app and delegates other scopes to the existing Django ASGI callable. It explicitly enters the MCP app's lifespan on startup and exits on shutdown.
 
-`asgi_composition.py` is a dependency-light composition harness. It routes
-only the configured MCP path prefix to the SDK's Starlette app and delegates
-all other scopes to the existing Django ASGI callable. It explicitly enters
-the MCP app's Starlette lifespan context on root ASGI startup and exits it on
-shutdown; a plain mounted child app is not assumed to receive lifespan events.
+The helper is not wired into EatHub/asgi.py, does not create a public route, and is not a production deployment entrypoint. Production still requires reviewed process lifecycle, graceful shutdown, observability, timeouts, concurrency limits, trusted authentication and durable operational ports.
 
-The MCP app must be constructed with the same configured path (for example,
-`streamable_http_path="/mcp/v1"`) passed to `McpDjangoASGI`. The helper is
-not wired into `EatHub/asgi.py`, does not create a public route, and is not
-a production-ready deployment entrypoint. A production integration still
-needs review of server process lifecycle, graceful shutdown, observability,
-timeouts, concurrency limits, trusted auth/context and durable operational
-ports.
+## Dispatcher-backed capability adapter
 
-## Integration risks still open
+capability_adapter.py maps an explicit publication allow-list to canonical capability definitions. It publishes only definitions marked IMPLEMENTED and delegates accepted calls to CapabilityDispatcher.
 
-1. Do not import or mount this harness from the production Django ASGI module.
-   It is a contract spike only; the deployment/lifespan model requires a
-   separate reviewed decision.
-2. ChatGPT and Claude compatibility must be validated against the actual
-   intended product surfaces and OAuth flow. A loopback SDK test is not a
-   host compatibility certification.
-3. Claude's cloud-hosted custom connectors require the MCP server to be
-   reachable from Anthropic's cloud over standard HTTPS port 443. This is a
-   later staging test, not part of this local spike.
-4. OAuth resource validation, trusted Actor/Tenant/TableSession resolution,
-   durable audit/rate-limit/idempotency, real capability handlers and the
-   explicit publication allow-list remain hard gates.
+The adapter requires a TrustedMcpContextFactory. It resolves context before OAuth scope checks, schema validation and Dispatcher invocation. Tool arguments are never passed to the context factory. Authority-bearing fields (actor, user, tenant, membership, role, permissions, table/session, price, order/payment state, confirmation and request metadata) are rejected at the protocol edge.
 
-## Decision status
+CapabilityDispatcher remains the only execution path and independently enforces EatHub RBAC, consent, confirmation, rate limits, audit, idempotency and handler execution. It fails closed when mandatory rate-limit or audit backends are missing, and requires idempotency storage for writes/idempotent operations.
 
-`mcp==2.3.0` is the selected **spike candidate**, not yet an approved
-production dependency. Promote it only after the isolated CI job passes and
-the ASGI lifecycle/client compatibility questions above are resolved.
+## OAuth token boundary
 
+token_validation_contract.py defines a provider-neutral contract only. It does not decode JWTs, fetch JWKS, issue tokens or authenticate HTTP requests. A concrete provider adapter must verify signature/algorithm, exact issuer, resource audience membership, access-token type, expiry/not-before/issued-at, stable client identity, key rotation and provider revocation semantics before returning ValidatedAccessToken.
 
-## Dispatcher-backed capability adapter spike
+ValidatedAccessToken requires an explicit principal mode:
+- RESTAURANT_MEMBER: resolve exact (issuer, subject) through ExternalIdentity, active User and live Membership/RBAC.
+- ANONYMOUS_CUSTOMER: require a signed TableSession binding and bypass ExternalIdentity/User/Membership entirely.
 
-`capability_adapter.py` is an isolated adapter composition that maps an
-explicit publication allow-list to registered canonical capability
-definitions. It publishes only definitions marked `IMPLEMENTED`, carries the
-canonical input/output schemas and descriptive MCP annotations, and invokes
-`CapabilityDispatcher` exactly once for each accepted call.
+A restaurant-member token cannot carry a TableSession binding. Guest and member principals are mutually exclusive. Sensitive identifiers are redacted from repr; the raw bearer and raw provider claims are not retained. The projection is not proof by itself that validation occurred; only a reviewed server-side provider adapter may construct it.
 
-The adapter receives a `TrustedMcpContextFactory` as a dependency. The factory
-must derive `ExecutionContext` from authenticated server-side transport state;
-tool arguments are never passed to it. Authority-bearing fields (actor, user,
-tenant, membership, role, permissions, table/session, price, order/payment
-state, confirmation and request metadata) are rejected at the protocol edge.
-The adapter validates the canonical input schema at the protocol boundary;
-the Dispatcher revalidates it and remains authoritative for policy, rate
-limits, audit, idempotency and handler execution.
+OAuth scopes are separate from EatHub RBAC permission codes. OAuthScopePolicy requires an explicit per-capability mapping and fails closed if a mapping is missing.
 
-The spike tests cover discovery allow-listing, exclusion of `PROPOSED`
-capabilities, canonical Dispatcher delegation, authority-field rejection and
-unknown-tool denial.
+## Guest TableSession context bridge — draft PR #386
 
-This is not a production integration: no real capability is allow-listed,
-there is no OAuth validator/context factory, no durable production port
-composition, and no route is mounted in `EatHub/asgi.py`. Do not deploy or
-publish this adapter until trusted authentication, durable ports, a reviewed
-capability allow-list and host-level security tests are complete.
+The draft implements a provider-neutral guest context path:
+- The pinned MCP SDK 2.3.0 ServerRequestContext exposes the underlying Streamable HTTP request. HTTP headers, MCP _meta, protocol request IDs, transport session IDs and client metadata remain client-controlled and are not identity or authority.
+- McpOAuthTrustedContextFactory extracts only the Authorization bearer for cryptographic validation. X-Business-Id is a member tenant selector only; guest resolution ignores it. Request/correlation IDs are generated server-side.
+- A guest access token must contain a provider-signed principal_kind=anonymous_customer and canonical positive table_session_id binding. The actual provider token issuer/validator is not implemented because no OAuth provider has been selected.
+- table_context.services.resolve_table_session_id resolves that signed locator against current database state. The reader requires an issued session and checks expiry/revocation plus active QR credential, table and business state. It returns only server-derived business/table/session context and never a raw credential.
+- GuestTableSessionContextResolver builds ANONYMOUS_CUSTOMER + TABLE_SESSION ExecutionContext, with a session-scoped actor ID, no durable customer identity and empty RBAC permissions. OAuth scopes remain a separate gate.
+- OAuthMcpContextAuthenticator routes member and guest tokens to separate resolution paths. The MCP adapter returns a stable authentication denial and does not invoke Dispatcher for invalid bearer/session binding.
 
+The guest flow is not production-ready. No provider-specific claim issuer exists; the one-time handoff-to-OAuth-grant exchange is only an architecture contract; no production MCP route is mounted; and no guest capability is published.
 
-## Provider-neutral OAuth token boundary
+## Hard gates before production
 
-`token_validation_contract.py` defines the contract for a future provider
-adapter. It intentionally does not decode JWTs, fetch JWKS, issue tokens, or
-authenticate HTTP requests. A concrete adapter must verify the cryptographic
-signature, algorithm allow-list and exact issuer; require the configured
-resource URL to be present in the JWT `aud` claim (which may contain multiple
-audiences); validate token type, expiry/not-before/issued-at, stable client
-identity, key rotation and provider revocation semantics before returning the
-minimal `ValidatedAccessToken` projection. The projection carries the
-canonical configured resource URL, not the untrusted raw audience claim. The
-context authenticator additionally requires an explicit non-empty allow-list
-of trusted OAuth client IDs before resolving an EatHub identity.
+1. Select and explicitly approve an OAuth provider after a synthetic-account POC proves signed guest claim issuance only after one-time handoff redemption, PKCE S256, resource/audience binding, refresh rotation, revocation and JWKS rotation.
+2. Prove ChatGPT and Claude host compatibility separately against the real provider and HTTPS endpoint.
+3. Add a TableSession execution guard/locking strategy so revocation cannot race a sensitive handler after context resolution.
+4. Complete PostgreSQL tests for replay, cross-tenant behavior, secret redaction and revoke-vs-dispatch concurrency.
+5. Compose durable audit, rate-limit and idempotency implementations and real capability handlers.
+6. Review ASGI lifespan, TLS, request limits, concurrency, observability and operational failure modes.
+7. Keep production route unmounted until every security gate passes and a separate release approval is given.
 
-The projection redacts issuer, subject, audience, client ID and token ID from
-its representation and does not retain the bearer token or raw provider
-claims. It is a typed result contract, **not proof by itself** that validation
-occurred; only the reviewed server-side validator may construct it.
-
-`OAuthScopePolicy` requires an explicit, per-capability OAuth scope mapping
-and fails closed when a mapping is absent. OAuth scopes remain distinct from
-EatHub RBAC permission codes. A valid OAuth scope must never bypass the live
-ExternalIdentity lookup, active User check, TenantContextResolver, or
-CapabilityDispatcher.
-
-Tests run as part of the isolated MCP SDK spike:
-
-```bash
-python -m unittest mcp_sdk_spike.token_validation_spike_case -v
-```
-
-No provider SDK, production dependency, token endpoint, public route, ASGI
-integration, migration, secret, deployment, or write capability is added by
-this contract slice. The next implementation requires a selected provider
-adapter and dedicated cryptographic/negative protocol tests.
-
-
-`oauth_context_authenticator.py` composes that validator port with the
-existing `McpPrincipalContextResolver`: validate bearer token first, project
-only issuer/subject/audience/client/scopes, then resolve the exact
-ExternalIdentity mapping, active EatHub User and live Membership/RBAC through
-the existing `TenantContextResolver`. The transport layer must supply the
-bearer token from the Authorization header; this authenticator does not accept
-tool arguments or client-supplied actor/tenant claims. OAuth scope enforcement
-remains a separate per-capability gate before Dispatcher invocation.
-
-The capability adapter now requires an explicit `OAuthScopePolicy` and a trusted context factory result carrying both the server-resolved `ExecutionContext` and validated OAuth scopes. It checks the per-capability OAuth scope before schema validation/Dispatcher invocation; the Dispatcher then independently enforces EatHub RBAC permissions from the live Membership. Missing scope policy or insufficient scope fails closed and never reaches the handler.
+Descope remains only a conditional POC lead; WorkOS is a fallback comparator. Neither is selected or approved. Do not create paid accounts, production tenants, credentials or production configuration without explicit approval.
