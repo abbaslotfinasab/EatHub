@@ -242,3 +242,66 @@ class HandoffConcurrencyTests(TransactionTestCase):
             results = list(executor.map(lambda _: consume_once(), range(2)))
 
         self.assertEqual(sum(result is not None for result in results), 1)
+
+
+    def test_concurrent_qr_rotations_leave_exactly_one_active_credential(self):
+        business = Business.objects.create(name="Concurrent QR Rotation Test")
+        table = Table.objects.create(business=business, label="T-ROTATE")
+        barrier = Barrier(2)
+
+        def issue():
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5)
+                return issue_qr_credential(business_id=business.pk, table_id=table.pk)
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: issue(), range(2)))
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(
+            TableQrCredential.objects.filter(
+                table=table, revoked_at__isnull=True
+            ).count(),
+            1,
+        )
+
+    def test_table_deactivation_racing_qr_issue_leaves_no_active_credential(self):
+        business = Business.objects.create(name="Concurrent Table Deactivation Test")
+        table = Table.objects.create(business=business, label="T-DEACTIVATE")
+        barrier = Barrier(2)
+
+        def issue():
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5)
+                try:
+                    return issue_qr_credential(business_id=business.pk, table_id=table.pk)
+                except TableContextInvalid:
+                    return None
+            finally:
+                close_old_connections()
+
+        def deactivate():
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5)
+                deactivate_table(business_id=business.pk, table_id=table.pk)
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            issue_future = executor.submit(issue)
+            deactivate_future = executor.submit(deactivate)
+            issue_future.result()
+            deactivate_future.result()
+
+        table.refresh_from_db()
+        self.assertFalse(table.is_active)
+        self.assertFalse(
+            TableQrCredential.objects.filter(
+                table=table, revoked_at__isnull=True
+            ).exists()
+        )
