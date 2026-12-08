@@ -130,6 +130,16 @@ class TableContextLifecycleTests(TestCase):
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
 
+    def test_inactive_business_cannot_issue_or_rotate_qr(self):
+        self.business.is_active = False
+        self.business.save(update_fields=("is_active", "updated_at"))
+        with self.assertRaises(TableContextInvalid):
+            issue_qr_credential(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            )
+        self.assertFalse(TableQrCredential.objects.filter(table=self.table).exists())
+
     def test_explicit_qr_revocation_invalidates_resolution_and_handoff(self):
         issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
