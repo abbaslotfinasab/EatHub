@@ -120,7 +120,7 @@ class HandoffRepository(Protocol):
 
     def create(
         self, *, business_id: int, session_id: int, code_digest: str,
-        key_version: str, expires_at: datetime
+        key_version: str, created_at: datetime, expires_at: datetime
     ) -> HandoffRecord | None: ...
 
     def consume_once(
