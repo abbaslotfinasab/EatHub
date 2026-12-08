@@ -1,0 +1,102 @@
+# ARCH-07.10 — TableContext lifecycle locking matrix
+
+**Status:** Design contract only; implementation and PostgreSQL race tests are still required  
+**Related:** ARCH-07.07 TableContext runtime, ARCH-07.09 guest MCP TableSession binding
+
+## 1. Why this document exists
+
+The current TableContext code has multiple independently callable lifecycle use cases. Some lock only a Table, some lock a Handoff or Session row, and several perform bulk updates without first locking the parent resources. The MCP guest resolver performs an unlocked point-in-time read. Those paths do not yet establish a common serialization boundary for a sensitive guest dispatch.
+
+This document records the required lock protocol before code changes. It is not evidence that the protocol is implemented.
+
+## 2. Canonical lock order
+
+For operations that mutate or consume a tenant-owned table context, acquire row locks one resource class at a time in this order:
+
+1. Business
+2. Table
+3. QR credential
+4. TableSession
+5. HandoffCode
+
+Within a class, acquire multiple rows in ascending primary-key order. Use explicit select_for_update(of=('self',)) on each query so joined rows are not accidentally locked outside the documented order. Do not rely on select_related() to define lock order.
+
+The Business row is the tenant serialization root. Every guest dispatch and every lifecycle mutation affecting guest authorization must lock and re-check the Business row first. If Business is inactive, fail closed. A business deactivation that locks and marks the Business inactive therefore serializes against all dispatches for that tenant; it need not eagerly lock every descendant merely to make authorization fail closed, although cleanup/revocation may follow asynchronously.
+
+After acquiring the required parent locks, re-read and validate each child row by both its ID and parent relationship. A preliminary unlocked locator read may discover the tenant/resource IDs, but it conveys no authority and MUST be repeated under the canonical locks before acting.
+
+## 3. Lifecycle operation matrix
+
+| Operation | Locator read (non-authoritative) | Required locks before mutation/decision | Required revalidation |
+|---|---|---|---|
+| Issue/rotate QR | caller supplies business_id + table_id | Business → Table → existing QR credentials (PK order) | Business active; Table belongs to Business and active; revoke prior active credentials and create exactly one new active credential |
+| Revoke QR | credential ID + business selector | Business → owning Table → target QR credential | Exact tenant/table ownership; credential belongs to locked Table; current state still revocable |
+| QR scan / create session + handoff | HMAC digest resolves candidate credential and parent IDs | Business → Table → QR credential | Digest still matches; Business/Table/QR active; then create Session and Handoff atomically |
+| Consume handoff / issue session bearer | handoff digest resolves candidate chain | Business → Table → QR credential → TableSession → HandoffCode | Handoff unconsumed/unexpired; session unrevoked/unexpired and not previously issued; all parents active; consume and issue bearer digest atomically |
+| Revoke TableSession | session ID + tenant selector resolves parent IDs | Business → Table → QR credential → TableSession | Full parent chain matches; session still active; revoke only that session |
+| Deactivate Table | business_id + table_id | Business → Table → active QR credentials → active Sessions (PK order) | Table belongs to Business; mark inactive and revoke all active descendants atomically |
+| Deactivate Business | business ID | Business | Re-check active state; mark inactive while holding tenant root lock. Descendant cleanup may be asynchronous because every dispatch and lifecycle operation must fail on inactive Business under this lock |
+| Sensitive guest dispatch | signed token claim contains session ID; initial lookup discovers parent IDs only | Business → Table → QR credential → TableSession | Revalidate active Business/Table/QR/Session, token-session binding, OAuth/policy/scope and capability-specific ownership while locks remain held through the bounded synchronous critical handler |
+
+### Required race outcome
+
+For each operation above, PostgreSQL concurrency tests must establish:
+
+- If revoke/deactivate acquires the common ancestor lock first and commits, a later dispatch must fail before invoking the sensitive handler.
+- If dispatch acquires the locks first, it may finish its bounded synchronous database work; the mutation waits and commits only after dispatch releases locks.
+- No handler invocation may occur after a revocation/deactivation has committed.
+- Concurrent QR rotations leave exactly one active credential.
+- QR scan racing QR revoke/rotation either creates a session against a credential that was active at its serialized point or fails; it must never create a session after a revocation that won the lock order.
+- Handoff consumption remains single-use under concurrency and must not issue a bearer for a session whose parent chain became inactive first.
+
+## 4. Async boundary and transaction ownership
+
+The MCP SDK callback is async; the Django ORM and current context/dispatcher stack are synchronous. Production ASGI code must call one synchronous function through a single asgiref.sync.sync_to_async(..., thread_sensitive=True) boundary. That synchronous function owns the entire critical unit:
+
+1. validate the provider-issued access token and project a trusted principal;
+2. resolve locator IDs without treating them as authority;
+3. open transaction.atomic();
+4. lock and revalidate Business → Table → QR → Session;
+5. build server-authoritative ExecutionContext;
+6. enforce capability allow-list, OAuth scope, tenant/RBAC/guest policy, consent and confirmation;
+7. invoke bounded synchronous application work;
+8. commit/release locks and return a serializable result.
+
+Do not open a transaction in one worker and continue it in another. Do not call synchronous Django ORM from the event loop. Keep the ASGI callback free to await network/transport operations outside the transaction.
+
+## 5. Dispatcher and side-effect boundary
+
+CapabilityDispatcher.invoke() performs schema validation and policy checks, then calls RateLimiter, AuditSink, IdempotencyStore (for writes/deduplicated operations), and the capability handler. The current repository search did not identify production implementations of these ports or a production capability registration/composition root; the MCP adapter's test path uses a synthetic definition/handler.
+
+| Component | Current evidence | Gate |
+|---|---|---|
+| RateLimiter | Protocol and fail-closed dispatcher hook exist; production adapter not identified | Implement durable bounded adapter; document whether DB-local or external |
+| AuditSink | Protocol and fail-closed dispatcher hook exist; production adapter not identified | Define durable audit semantics and ensure audit failure behavior is transactionally correct |
+| IdempotencyStore | Protocol and write-path hook exist; production adapter not identified | Implement concurrency-safe durable store and define transaction boundary |
+| Capability handlers | No production registered capability composition found in the MCP spike branch; spike test uses synthetic handler | For each real handler, classify DB-only vs external I/O and latency bounds |
+| External effects | No production MCP capability path established | Use transactional outbox/job or a separately designed two-phase authorization boundary; never hold row locks across unbounded network calls |
+
+An outbox is not a blanket fix: the authorization decision, idempotency key, outbox row and business state transition must be committed atomically. The worker must re-check the relevant state or consume a durable authorization grant with explicit expiry/revocation semantics before performing an external effect.
+
+## 6. Implementation and test checklist
+
+- [ ] Add a Business repository/locking port and use explicit row-level lock methods.
+- [ ] Refactor all TableContext lifecycle use cases and adapters to the canonical order.
+- [ ] Locate and refactor every Business deactivation path to lock the Business row before changing active state.
+- [ ] Refactor QR digest bootstrap so locator resolution is followed by locked parent-chain revalidation before session creation.
+- [ ] Refactor handoff consume to lock/revalidate Business → Table → QR → Session → Handoff.
+- [ ] Add a transactional guest-dispatch guard using one thread-sensitive synchronous worker unit.
+- [ ] Identify and implement production RateLimiter, AuditSink and IdempotencyStore adapters.
+- [ ] Register at least one real guest-safe capability only after its handler is proven bounded and tenant/session-safe.
+- [ ] Add PostgreSQL TransactionTestCase races for QR issue/rotation, QR revoke, QR scan/session creation, handoff consumption, session revoke, table deactivate and business deactivate versus sensitive dispatch.
+- [ ] Add actual pinned-SDK ASGI invocation tests and Django async-safety checks.
+- [ ] Verify exact-head CI and security review. Keep production route unmounted until separate release approval.
+
+## 7. Explicit non-claims
+
+Until every checklist item is implemented and tested:
+- the lock order is a design contract, not an implemented guarantee;
+- point-in-time session lookup is not dispatch-time revocation protection;
+- the MCP SDK spike is not a production MCP integration;
+- green CI does not establish production readiness;
+- no production OAuth provider, guest grant issuer, durable port adapters, or public MCP route is implied.
