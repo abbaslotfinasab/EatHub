@@ -115,11 +115,41 @@ class TableContextApplicationUseCaseTests(TestCase):
             actor_id=None,
         )
         use_case = RevokeQrCredential(
-            credentials=self.qrs, uow_factory=self.uow, clock=self.clock
+            tables=self.tables,
+            credentials=self.qrs,
+            uow_factory=self.uow,
+            clock=self.clock,
         )
         with self.assertRaises(TableUnavailable):
             use_case.execute(
                 business_id=self.other_business.pk,
+                credential_id=credential.credential_id,
+            )
+        self.assertIsNone(
+            TableQrCredential.objects.get(pk=credential.credential_id).revoked_at
+        )
+
+
+    def test_revoke_qr_fails_closed_when_business_is_inactive(self):
+        credential = self.qrs.create(
+            business_id=self.business.pk,
+            table_id=self.table.pk,
+            token_digest="9" * 64,
+            key_version="v1",
+            issued_at=self.clock.now(),
+            actor_id=None,
+        )
+        self.business.is_active = False
+        self.business.save(update_fields=("is_active", "updated_at"))
+        use_case = RevokeQrCredential(
+            tables=self.tables,
+            credentials=self.qrs,
+            uow_factory=self.uow,
+            clock=self.clock,
+        )
+        with self.assertRaises(TableUnavailable):
+            use_case.execute(
+                business_id=self.business.pk,
                 credential_id=credential.credential_id,
             )
         self.assertIsNone(
