@@ -16,6 +16,7 @@ from mcp_sdk_spike.principal_context import (
 from mcp_sdk_spike.token_validation_contract import (
     OAuthAccessTokenValidator,
     TokenPrincipalKind,
+    ValidatedAccessToken,
 )
 
 
@@ -80,6 +81,9 @@ class OAuthMcpContextAuthenticator:
             expected_issuer=self._expected_issuer,
             expected_audience=self._expected_audience,
         )
+        if not isinstance(validated, ValidatedAccessToken):
+            raise PermissionError("The MCP access token is not trusted.")
+
         # The validator must verify that the configured resource URL is present
         # in the token's aud claim and project that canonical resource URL.
         if (
