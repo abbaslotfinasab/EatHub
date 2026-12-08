@@ -86,7 +86,7 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
             business_id=3, table_id=5, session_id=13,
             expires_at=self.clock.now() + timedelta(minutes=60),
         )
-        uow = Mock()
+        uow = MagicMock()
         use_case = ConsumeHandoffCode(
             handoffs=handoffs, sessions=sessions, uow_factory=lambda: uow,
             clock=self.clock, material=self.material,
@@ -114,7 +114,7 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         sessions = Mock()
         sessions.issue_token.return_value = None
         use_case = ConsumeHandoffCode(
-            handoffs=handoffs, sessions=sessions, uow_factory=lambda: Mock(),
+            handoffs=handoffs, sessions=sessions, uow_factory=lambda: MagicMock(),
             clock=self.clock, material=self.material,
         )
         with self.assertRaises(TableUnavailable):
