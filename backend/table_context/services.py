@@ -5,6 +5,7 @@ bootstrap operations may resolve tenant context only from opaque high-entropy
 credentials; callers must never provide authority-bearing tenant data.
 """
 from dataclasses import dataclass
+import re
 
 from table_context.application.use_cases import TableUnavailable
 from table_context.infrastructure.runtime import (
@@ -16,6 +17,10 @@ from table_context.infrastructure.runtime import (
     build_revoke_qr_credential,
     build_revoke_table_session,
 )
+
+
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+_HANDOFF_RE = re.compile(r"^[A-Za-z0-9_-]{32}$")
 
 
 class TableContextError(Exception):
@@ -77,6 +82,8 @@ def issue_qr_credential(*, business_id, table_id, actor_id=None):
 
 def resolve_qr_token(raw_token):
     """Resolve opaque QR material into a new session and one-time handoff."""
+    if not isinstance(raw_token, str) or not _TOKEN_RE.fullmatch(raw_token):
+        raise TableContextInvalid("Table context is unavailable.")
     resolved = _translate_unavailable(lambda: build_resolve_qr_token().execute(raw_token=raw_token))
     return TableResolution(
         business_id=resolved.business_id,
@@ -90,6 +97,8 @@ def resolve_qr_token(raw_token):
 
 def consume_handoff_code(raw_code):
     """Atomically exchange a one-time handoff for a session bearer."""
+    if not isinstance(raw_code, str) or not _HANDOFF_RE.fullmatch(raw_code):
+        raise TableContextInvalid("Handoff code is unavailable.")
     trusted = _translate_unavailable(lambda: build_consume_handoff_code().execute(raw_code=raw_code))
     return TrustedTableSession(
         business_id=trusted.business_id,
@@ -102,6 +111,8 @@ def consume_handoff_code(raw_code):
 
 def resolve_session_credential(raw_credential):
     """Resolve a bearer into server-derived context; never accept tenant claims."""
+    if not isinstance(raw_credential, str) or not _TOKEN_RE.fullmatch(raw_credential):
+        raise TableContextInvalid("Table session is unavailable.")
     session = _translate_unavailable(
         lambda: build_resolve_session_credential().execute(raw_credential=raw_credential)
     )
