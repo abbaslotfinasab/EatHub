@@ -118,3 +118,11 @@ The following are concrete gaps observed in the current implementation; this sec
 
 Do not patch only the TableContext repositories. First introduce a shared Business lifecycle lock service/port and route Business deactivation (including admin changes) through it; then refactor all TableContext use cases and the dispatch guard to the same explicit lock protocol. Consider disabling direct admin edits to Business.is_active until that service exists. Add a real production composition root and classify handlers/adapters before allowing any handler to execute while locks are held.
 - Follow-up guard committed after this review: `BusinessAdmin.readonly_fields = ("is_active",)` prevents admin users from changing Business activation until a shared lifecycle service exists. A focused admin regression test asserts the flag remains read-only. This is only an admin-surface guard; it does not serialize direct ORM updates or implement business deactivation.
+
+## 9. Partial implementation slice (not a completed lock protocol)
+
+Commit `63184b88290f89a9e52756f164efe71b906a660d` changes `DjangoTableRepository.lock_for_tenant` to acquire an active Business row lock first using `select_for_update(of=('self',))`, then lock the active tenant-owned Table row with the same explicit lock target. This removes the previous implicit joined-row lock expansion for the two use cases that already call this repository method: QR issue/rotation and Table deactivation.
+
+Commit `899ef0eaa29a718442e99660cfb1480daa52eb92` adds a regression test proving QR issuance fails closed when the Business is inactive.
+
+**Scope limitation:** this is only the Business → Table prefix for IssueQrCredential and DeactivateTable. RevokeQrCredential, RevokeTableSession, QR scan/session creation, handoff consumption, Business deactivation, and guest dispatch still do not implement the full canonical chain. No TOCTOU guarantee or production readiness claim follows from this slice. PostgreSQL CI for the exact head is pending.
