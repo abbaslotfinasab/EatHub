@@ -99,8 +99,11 @@ class McpCapabilityAdapterTests(unittest.TestCase):
         registry.register(_definition(availability=availability))
         dispatcher = _Dispatcher()
         context_factory = _ContextFactory()
-        context_factory.resolve = lambda _ctx: SimpleNamespace(
-            execution=context_factory.context, oauth_scopes=oauth_scopes
+        context_factory.resolve = lambda _ctx: (
+            context_factory.thread_ids.append(threading.get_ident())
+            or SimpleNamespace(
+                execution=context_factory.context, oauth_scopes=oauth_scopes
+            )
         )
         adapter = McpCapabilityAdapter(
             registry=registry,
