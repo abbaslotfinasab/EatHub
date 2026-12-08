@@ -84,20 +84,34 @@ class IssueQrCredential:
 
 
 class RevokeQrCredential:
+    """Revoke a QR only after serializing on its Business and Table parents."""
+
     def __init__(
         self,
         *,
+        tables: TableRepository,
         credentials: QrCredentialRepository,
         uow_factory: Callable[[], UnitOfWork],
         clock: Clock,
     ) -> None:
+        self.tables = tables
         self.credentials = credentials
         self.uow_factory = uow_factory
         self.clock = clock
 
     def execute(self, *, business_id: int, credential_id: int) -> None:
         with self.uow_factory():
-            if not self.credentials.revoke(
+            # This first read is a locator only. The parent chain is locked
+            # below, then the credential is re-read under its own row lock.
+            locator = self.credentials.get_for_tenant(
+                business_id=business_id, credential_id=credential_id
+            )
+            if locator is None:
+                raise TableUnavailable("Table context is unavailable.")
+            table = self.tables.lock_for_tenant(
+                business_id=business_id, table_id=locator.table_id
+            )
+            if table is None or not self.credentials.revoke(
                 business_id=business_id,
                 credential_id=credential_id,
                 revoked_at=self.clock.now(),
