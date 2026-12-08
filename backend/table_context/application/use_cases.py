@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from typing import Callable, Protocol
 
 from table_context.domain.ports import (
+    HandoffRepository,
     QrCredentialRepository,
     TableRepository,
     TableSessionRepository,
@@ -163,7 +164,7 @@ class ResolveQrToken:
     """Resolve an opaque QR digest and create a fresh session + one-time handoff."""
 
     def __init__(self, *, credentials: QrCredentialRepository,
-                 sessions: TableSessionRepository, handoffs, uow_factory,
+                 sessions: TableSessionRepository, handoffs: HandoffRepository, uow_factory: Callable[[], UnitOfWork],
                  clock: Clock, material: SecretMaterial,
                  session_ttl: timedelta, handoff_ttl: timedelta) -> None:
         self.credentials, self.sessions, self.handoffs = credentials, sessions, handoffs
@@ -209,8 +210,8 @@ class ResolveQrToken:
 class ConsumeHandoffCode:
     """Consume one-time handoff and atomically attach a fresh bearer digest."""
 
-    def __init__(self, *, handoffs, sessions: TableSessionRepository,
-                 uow_factory, clock: Clock, material: SecretMaterial) -> None:
+    def __init__(self, *, handoffs: HandoffRepository, sessions: TableSessionRepository,
+                 uow_factory: Callable[[], UnitOfWork], clock: Clock, material: SecretMaterial) -> None:
         self.handoffs, self.sessions = handoffs, sessions
         self.uow_factory, self.clock, self.material = uow_factory, clock, material
 
