@@ -34,10 +34,10 @@ class ValidatedAccessToken:
     subject: str = field(repr=False)
     audience: str = field(repr=False)
     client_id: str = field(repr=False)
+    principal_kind: TokenPrincipalKind
     scopes: frozenset[str]
     issued_at: datetime
     expires_at: datetime
-    principal_kind: TokenPrincipalKind = TokenPrincipalKind.RESTAURANT_MEMBER
     table_session_id: str | None = field(default=None, repr=False)
     token_id: str | None = field(default=None, repr=False)
 
@@ -91,9 +91,9 @@ class ValidatedAccessToken:
         return (
             "ValidatedAccessToken("
             "issuer=<redacted>, subject=<redacted>, audience=<redacted>, "
-            f"client_id=<redacted>, scopes={self.scopes!r}, "
-            f"issued_at={self.issued_at!r}, expires_at={self.expires_at!r}, "
-            f"principal_kind={self.principal_kind.value!r}, "
+            f"client_id=<redacted>, principal_kind={self.principal_kind.value!r}, "
+            f"scopes={self.scopes!r}, issued_at={self.issued_at!r}, "
+            f"expires_at={self.expires_at!r}, "
             "table_session_id=<redacted>, token_id=<redacted>)"
         )
 
@@ -112,16 +112,16 @@ class OAuthAccessTokenValidator(Protocol):
     - validate exp, nbf and iat with bounded clock skew;
     - validate token type, client identity, required protocol claims and
       revocation/session state where the provider supports it;
-    - cryptographically verify the principal-mode claim. For anonymous_customer,
-      verify the signed table-session binding claim and reject a simultaneous
-      restaurant-member identity mode. For restaurant_member, reject any
-      table-session binding claim;
+    - cryptographically verify the explicit principal-mode claim. For
+      anonymous_customer, verify the signed table-session binding claim and
+      reject a simultaneous restaurant-member identity mode. For
+      restaurant_member, reject any table-session binding claim;
     - reject unknown key IDs, algorithm confusion, unsigned tokens, malformed
       claims, missing resource audiences and ambiguous audience encodings;
     - never log or return the raw token or unfiltered provider claims.
 
     The returned value is a minimal, validated projection, not a raw JWT decode.
-    The principal mode and table-session binding are authority-bearing claims:
+    Principal mode and table-session binding are authority-bearing claims:
     callers must never construct this projection from request headers, MCP
     metadata, tool arguments, or an unverified token payload.
     """
