@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Protocol
 
 from table_context.domain.ports import (
@@ -165,7 +165,7 @@ class ResolveQrToken:
     def __init__(self, *, credentials: QrCredentialRepository,
                  sessions: TableSessionRepository, handoffs, uow_factory,
                  clock: Clock, material: SecretMaterial,
-                 session_ttl: datetime, handoff_ttl: datetime) -> None:
+                 session_ttl: timedelta, handoff_ttl: timedelta) -> None:
         self.credentials, self.sessions, self.handoffs = credentials, sessions, handoffs
         self.uow_factory, self.clock, self.material = uow_factory, clock, material
         self.session_ttl, self.handoff_ttl = session_ttl, handoff_ttl
@@ -262,3 +262,21 @@ class ResolveSessionCredential:
             if session is not None:
                 return session
         raise TableUnavailable("Table session is unavailable.")
+
+
+
+class RevokeTableSession:
+    """Revoke one session without affecting other scans at the same table."""
+
+    def __init__(self, *, sessions: TableSessionRepository,
+                 uow_factory: Callable[[], UnitOfWork], clock: Clock) -> None:
+        self.sessions, self.uow_factory, self.clock = sessions, uow_factory, clock
+
+    def execute(self, *, business_id: int, session_id: int) -> None:
+        with self.uow_factory():
+            if not self.sessions.revoke(
+                business_id=business_id,
+                session_id=session_id,
+                revoked_at=self.clock.now(),
+            ):
+                raise TableUnavailable("Table session is unavailable.")
