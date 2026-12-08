@@ -137,3 +137,16 @@ Commit series based on `79f11b46169d5bf00e741997e483725f08f1e54a` adds a first s
 - Application regression coverage includes tenant mismatch and inactive-Business fail-closed behavior.
 
 **Scope limitation:** this is only the QR-revocation path. It does not serialize QR bootstrap/session creation, handoff consumption, session revocation, table deactivation descendants, Business deactivation, or guest dispatch. It is not a completed lifecycle protocol and creates no dispatch-time TOCTOU guarantee. Exact-head CI must pass before this slice is considered validated.
+
+
+## 11. TableSession revocation implementation slice
+
+A narrow session-revocation path is now implemented in the application and infrastructure layers:
+
+- A tenant-scoped, non-authoritative session locator obtains the session's table and QR credential IDs.
+- The use case acquires the active Business → Table chain through `DjangoTableRepository.lock_for_tenant`.
+- A dedicated QR adapter locks only the exact QR row with `select_for_update(of=("self",))` and revalidates tenant, table, QR, and parent activity.
+- A dedicated session adapter then locks only the exact TableSession row, revalidates its QR binding and active parent chain, and revokes only that session.
+- The Django runtime builder now composes this ordered path. Focused regression tests cover success, cross-tenant access, inactive Business, inactive Table, and revoked QR.
+
+**Scope limitation:** this closes only the session-revocation mutation path. QR bootstrap/session creation, handoff consumption, Business deactivation, table-deactivation descendant locking, and guest-dispatch TOCTOU remain unresolved. The new tests and exact-head CI must pass before this slice is considered validated; this does not establish a complete lifecycle protocol or production readiness.
