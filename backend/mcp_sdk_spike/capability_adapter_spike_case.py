@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+import threading
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -34,14 +35,17 @@ class _Result:
 class _Dispatcher:
     def __init__(self):
         self.calls = []
+        self.thread_ids = []
 
     def invoke(self, **kwargs):
+        self.thread_ids.append(threading.get_ident())
         self.calls.append(kwargs)
         return _Result(data={"items": [{"id": "menu-1"}]})
 
 
 class _ContextFactory:
     def __init__(self):
+        self.thread_ids = []
         self.context = ExecutionContext(
             actor=ActorContext(
                 actor_type=ActorType.RESTAURANT_MEMBER,
@@ -56,6 +60,7 @@ class _ContextFactory:
         )
 
     def resolve(self, _request_context):
+        self.thread_ids.append(threading.get_ident())
         return SimpleNamespace(execution=self.context, oauth_scopes=frozenset({"menu:read"}))
 
 
@@ -152,6 +157,29 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                     dispatcher.calls[0]["context"].channel,
                     "mcp",
                 )
+
+        asyncio.run(run())
+
+    def test_sync_context_and_dispatch_run_off_the_event_loop_thread(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            event_loop_thread = threading.get_ident()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool(
+                    "menu.search_items",
+                    {"query": "pizza"},
+                )
+            self.assertFalse(result.is_error)
+            self.assertEqual(len(dispatcher.thread_ids), 1)
+            self.assertNotEqual(dispatcher.thread_ids[0], event_loop_thread)
+            self.assertNotEqual(
+                adapter._context_factory.thread_ids,
+                [event_loop_thread],
+            )
+            self.assertEqual(
+                adapter._context_factory.thread_ids,
+                dispatcher.thread_ids,
+            )
 
         asyncio.run(run())
 
