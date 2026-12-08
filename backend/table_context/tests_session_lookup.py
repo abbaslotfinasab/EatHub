@@ -12,6 +12,7 @@ from table_context.services import TableContextInvalid, resolve_table_session_id
 class ActiveTableSessionLookupTests(TestCase):
     def setUp(self):
         self.now = timezone.now()
+        self.session_counter = 0
         self.business = Business.objects.create(name="Guest Session Lookup")
         self.table = Table.objects.create(business=self.business, label="GUEST-01")
         self.credential = TableQrCredential.objects.create(
@@ -23,9 +24,10 @@ class ActiveTableSessionLookupTests(TestCase):
         self.reader = DjangoActiveTableSessionReader()
 
     def create_session(self, **overrides):
+        self.session_counter += 1
         values = {
             "qr_credential": self.credential,
-            "session_token_digest": "b" * 64,
+            "session_token_digest": f"{self.session_counter:064x}",
             "session_key_version": "test-v1",
             "token_issued_at": self.now - timedelta(minutes=5),
             "expires_at": self.now + timedelta(minutes=30),
