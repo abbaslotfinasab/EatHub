@@ -9,6 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Mapping, Protocol
 
+from asgiref.sync import sync_to_async
 from mcp.server import Server, ServerRequestContext
 from mcp.types import (
     CallToolRequestParams,
@@ -141,6 +142,19 @@ class McpCapabilityAdapter:
         return ListToolsResult(tools=tools)
 
     async def call_tool(
+        self,
+        ctx: ServerRequestContext,
+        params: CallToolRequestParams,
+    ) -> CallToolResult:
+        # Django ORM and CapabilityDispatcher are synchronous. Keep the entire
+        # synchronous invocation on one thread-sensitive worker; never execute
+        # these calls directly on the MCP event-loop thread.
+        return await sync_to_async(
+            self._call_tool_sync,
+            thread_sensitive=True,
+        )(ctx, params)
+
+    def _call_tool_sync(
         self,
         ctx: ServerRequestContext,
         params: CallToolRequestParams,
