@@ -93,13 +93,6 @@ class TableSessionRepository(Protocol):
         expires_at: datetime
     ) -> TableSessionRecord | None: ...
 
-    # This bootstrap lookup is permitted only after the caller has validated
-    # a signed OAuth guest-session binding. The session ID is a locator, not a
-    # secret; the returned record is still checked against current active state.
-    def resolve_active_by_id(
-        self, *, session_id: int, now: datetime
-    ) -> TableSessionRecord | None: ...
-
     def get_active_by_digest(
         self, *, business_id: int | None, token_digest: str, now: datetime
     ) -> TableSessionRecord | None: ...
