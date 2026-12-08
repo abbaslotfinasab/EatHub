@@ -94,7 +94,7 @@ class TableSessionRepository(Protocol):
     ) -> TableSessionRecord | None: ...
 
     def get_active_by_digest(
-        self, *, business_id: int, token_digest: str, now: datetime
+        self, *, business_id: int | None, token_digest: str, now: datetime
     ) -> TableSessionRecord | None: ...
 
     def issue_token(
@@ -124,7 +124,7 @@ class HandoffRepository(Protocol):
     ) -> HandoffRecord | None: ...
 
     def consume_once(
-        self, *, business_id: int, code_digests: tuple[str, ...],
+        self, *, business_id: int | None, code_digests: tuple[str, ...],
         now: datetime
     ) -> HandoffRecord | None: ...
 
