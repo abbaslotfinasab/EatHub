@@ -6,6 +6,7 @@ from mcp_sdk_spike.token_validation_contract import (
     OAuthScopeDeniedError,
     OAuthScopePolicy,
     OAuthScopeRequirement,
+    TokenPrincipalKind,
     ValidatedAccessToken,
 )
 
@@ -56,6 +57,38 @@ class ValidatedAccessTokenTests(unittest.TestCase):
             self.token(issued_at=datetime(2026, 12, 7, 12, 0))
         with self.assertRaises(ValueError):
             self.token(expires_at=self.now)
+
+    def test_guest_token_requires_canonical_table_session_binding(self):
+        valid = self.token(
+            principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+            table_session_id="42",
+        )
+        self.assertEqual(valid.principal_kind, TokenPrincipalKind.ANONYMOUS_CUSTOMER)
+        self.assertEqual(valid.table_session_id, "42")
+
+        for invalid in (None, "", "0", "042", "-42", "４２", "x" * 21):
+            with self.subTest(table_session_id=invalid):
+                with self.assertRaises(ValueError):
+                    self.token(
+                        principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+                        table_session_id=invalid,
+                    )
+
+    def test_member_token_cannot_carry_guest_session_binding(self):
+        with self.assertRaises(ValueError):
+            self.token(table_session_id="42")
+
+    def test_unknown_principal_mode_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.token(principal_kind="anonymous_customer", table_session_id="42")
+
+    def test_guest_session_binding_is_redacted_from_repr(self):
+        rendered = repr(self.token(
+            principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+            table_session_id="987654321",
+        ))
+        self.assertNotIn("987654321", rendered)
+        self.assertIn("anonymous_customer", rendered)
 
 
 class OAuthScopePolicyTests(unittest.TestCase):
