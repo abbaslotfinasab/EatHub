@@ -17,10 +17,14 @@ from table_context.infrastructure.runtime import (
     build_revoke_qr_credential,
     build_revoke_table_session,
 )
+from table_context.infrastructure.session_lookup_runtime import (
+    build_resolve_active_table_session,
+)
 
 
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _HANDOFF_RE = re.compile(r"^[A-Za-z0-9_-]{32}$")
+_SESSION_ID_RE = re.compile(r"^[1-9][0-9]{0,19}$")
 
 
 class TableContextError(Exception):
@@ -120,6 +124,35 @@ def resolve_session_credential(raw_credential):
         "business_id": session.business_id,
         "table_id": session.table_id,
         "table_session_id": session.session_id,
+        "expires_at": session.expires_at,
+    }
+
+
+def resolve_table_session_id(table_session_id):
+    """Resolve an ID only after its signed OAuth guest-binding claim is verified.
+
+    The ID is a locator, not a credential. Active state is rechecked in the
+    database on every call; the raw TableSession bearer is never persisted or
+    returned by this lookup.
+    """
+    if isinstance(table_session_id, bool):
+        raise TableContextInvalid("Table session is unavailable.")
+    if isinstance(table_session_id, int):
+        session_id = table_session_id
+        if session_id <= 0:
+            raise TableContextInvalid("Table session is unavailable.")
+    elif isinstance(table_session_id, str) and _SESSION_ID_RE.fullmatch(table_session_id):
+        session_id = int(table_session_id)
+    else:
+        raise TableContextInvalid("Table session is unavailable.")
+
+    session = _translate_unavailable(
+        lambda: build_resolve_active_table_session().execute(session_id=session_id)
+    )
+    return {
+        "business_id": session.business_id,
+        "table_id": session.table_id,
+        "table_session_id": session.table_session_id,
         "expires_at": session.expires_at,
     }
 
