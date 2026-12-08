@@ -17,6 +17,7 @@ class TableRecord:
     business_id: int
     label: str
     is_active: bool
+    business_is_active: bool
 
 
 @dataclass(frozen=True)
