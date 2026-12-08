@@ -124,16 +124,15 @@ class DjangoTableSessionRepository:
         return _session_record(row)
 
     def get_active_by_digest(self, *, business_id, token_digest, now):
-        row = (
-            TableSession.objects.select_related("qr_credential", "qr_credential__table")
-            .filter(
+        filters = dict(
                 session_token_digest=token_digest, revoked_at__isnull=True,
                 expires_at__gt=now, qr_credential__revoked_at__isnull=True,
-                qr_credential__table__business_id=business_id,
                 qr_credential__table__is_active=True,
                 qr_credential__table__business__is_active=True,
-            ).first()
-        )
+            )
+        if business_id is not None:
+            filters["qr_credential__table__business_id"] = business_id
+        row = TableSession.objects.select_related("qr_credential", "qr_credential__table").filter(**filters).first()
         return _session_record(row) if row else None
 
     def issue_token(self, *, business_id, session_id, token_digest, key_version, issued_at):
@@ -183,8 +182,13 @@ class DjangoHandoffRepository:
                 table_session__qr_credential__revoked_at__isnull=True,
                 table_session__qr_credential__table__is_active=True,
                 table_session__qr_credential__table__business__is_active=True,
-            ).first()
-        )
+            )
+        if business_id is not None:
+            filters["table_session__qr_credential__table__business_id"] = business_id
+        row = TableHandoffCode.objects.select_for_update(of=("self",)).select_related(
+            "table_session", "table_session__qr_credential",
+            "table_session__qr_credential__table",
+        ).filter(**filters).first()
         return _handoff_record(row) if row else None
 
     def create(
@@ -209,14 +213,13 @@ class DjangoHandoffRepository:
         return _handoff_record(row)
 
     def consume_once(self, *, business_id, code_digests, now):
-        row = (
+        filters = dict(
             TableHandoffCode.objects.select_for_update(of=("self",)).select_related(
                 "table_session", "table_session__qr_credential",
                 "table_session__qr_credential__table",
             ).filter(
                 code_digest__in=code_digests, consumed_at__isnull=True,
                 expires_at__gt=now,
-                table_session__qr_credential__table__business_id=business_id,
                 table_session__revoked_at__isnull=True,
                 table_session__expires_at__gt=now,
                 table_session__qr_credential__revoked_at__isnull=True,
