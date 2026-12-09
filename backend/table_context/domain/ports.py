@@ -77,6 +77,11 @@ class QrCredentialRepository(Protocol):
         self, *, business_id: int, token_digest: str
     ) -> QrCredentialRecord | None: ...
 
+    def lock_active_for_tenant(
+        self, *, business_id: int, table_id: int, credential_id: int,
+        token_digest: str
+    ) -> QrCredentialRecord | None: ...
+
     def revoke_active_for_table(
         self, *, business_id: int, table_id: int, revoked_at: datetime
     ) -> int: ...
