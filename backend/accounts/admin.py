@@ -99,12 +99,7 @@ class BusinessAdmin(admin.ModelAdmin):
     def deactivate_selected_businesses(self, request, queryset):
         deactivated = 0
         for business_id in queryset.values_list("pk", flat=True).iterator():
-            try:
-                deactivate_business().execute(business_id=business_id)
-            except Exception:
-                # Do not silently report partial success; Django admin logs the
-                # action and the operator can retry the remaining businesses.
-                raise
+            deactivate_business().execute(business_id=business_id)
             deactivated += 1
         self.message_user(request, f"Deactivated {deactivated} business(es); table QR and sessions revoked.")
 
