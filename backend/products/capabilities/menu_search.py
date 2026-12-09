@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from capabilities.registry import CapabilityDefinition
+from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType,
     Availability,
@@ -106,3 +106,10 @@ def build_guest_menu_search_capability(*, repository=None) -> CapabilityDefiniti
         rate_limit_class="guest_menu_search",
         availability=Availability.IMPLEMENTED,
     )
+
+
+def build_guest_menu_capability_registry(*, repository=None) -> CapabilityRegistry:
+    """Return an explicit registry containing only the implemented guest menu read."""
+    registry = CapabilityRegistry()
+    registry.register(build_guest_menu_search_capability(repository=repository))
+    return registry
