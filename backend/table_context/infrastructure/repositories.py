@@ -90,6 +90,22 @@ class DjangoQrCredentialRepository:
         ).first()
         return _credential_record(row) if row else None
 
+    def lock_active_for_tenant(
+        self, *, business_id, table_id, credential_id, token_digest
+    ):
+        # Caller must already hold Business → Table locks. This locks only the
+        # exact QR row and revalidates the full parent chain and original digest.
+        row = TableQrCredential.objects.select_for_update(of=("self",)).filter(
+            pk=credential_id,
+            token_digest=token_digest,
+            table_id=table_id,
+            table__business_id=business_id,
+            revoked_at__isnull=True,
+            table__is_active=True,
+            table__business__is_active=True,
+        ).first()
+        return _credential_record(row) if row else None
+
     def revoke_active_for_table(self, *, business_id, table_id, revoked_at):
         return TableQrCredential.objects.filter(
             table_id=table_id, table__business_id=business_id,
