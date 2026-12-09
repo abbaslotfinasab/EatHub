@@ -1,4 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Thread
 
 from django.core.exceptions import ValidationError
