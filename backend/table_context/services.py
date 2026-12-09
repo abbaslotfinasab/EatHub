@@ -113,6 +113,36 @@ def consume_handoff_code(raw_code):
     )
 
 
+
+
+@dataclass(frozen=True)
+class OAuthGuestSessionBinding:
+    """Minimal server-derived claims input for an OAuth provider adapter.
+
+    The one-time handoff is consumed and the TableSession is activated, but the
+    internal session bearer is deliberately not exposed to the OAuth flow.
+    """
+
+    table_session_id: int
+    expires_at: object
+
+
+def consume_handoff_for_oauth(raw_code):
+    """Consume a handoff for a provider-issued guest token.
+
+    This is an internal server-side integration seam, not a public endpoint.
+    The caller may add only the returned session ID and expiry as signed claims
+    after the OAuth provider has authenticated the authorization transaction.
+    Never forward the session bearer, QR token, handoff code, tenant ID or table
+    ID to a browser, MCP client, model, or provider custom-claim input.
+    """
+    trusted = consume_handoff_code(raw_code)
+    return OAuthGuestSessionBinding(
+        table_session_id=trusted.table_session_id,
+        expires_at=trusted.expires_at,
+    )
+
+
 def resolve_session_credential(raw_credential):
     """Resolve a bearer into server-derived context; never accept tenant claims."""
     if not isinstance(raw_credential, str) or not _TOKEN_RE.fullmatch(raw_credential):
