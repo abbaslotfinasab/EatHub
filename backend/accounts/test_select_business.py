@@ -10,6 +10,7 @@ from accounts.application.select_business import (
     SelectedBusinessNotFoundError,
 )
 from accounts.models import Business, Membership, User
+from accounts.composition import deactivate_business
 from accounts.services.business_service import BusinessService
 
 
@@ -134,7 +135,7 @@ class SelectBusinessAPITests(TestCase):
 
     def test_select_business_rejects_inactive_business(self):
         business = self.create_business(self.user, "Inactive Business Cafe")
-        Business.objects.filter(pk=business.pk).update(is_active=False)
+        deactivate_business().execute(business_id=business.pk)
 
         response = self.client.post(
             self.url,
