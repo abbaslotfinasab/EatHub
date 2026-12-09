@@ -159,7 +159,6 @@ class GuestMenuSearchCapabilityTests(TestCase):
         from datetime import timedelta
         from django.utils import timezone
         from capabilities.django_composition import build_django_capability_dispatcher
-        from capabilities.registry import CapabilityRegistry
         from capabilities.types import CapabilityError
         from table_context.models import Table, TableQrCredential, TableSession
 
