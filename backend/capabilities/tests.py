@@ -44,6 +44,11 @@ class FakeRateLimiter:
         self.calls.append((rate_limit_class, context.correlation_id))
 
 
+class FakeAtomicUnitOfWork:
+    def run(self, operation):
+        return operation()
+
+
 class FakeIdempotencyStore:
     def __init__(self):
         self.results = {}
@@ -73,7 +78,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
             policy=CapabilityPolicy(),
             audit_sink=self.audit,
             rate_limiter=self.rate_limiter,
-            idempotency_store=self.idempotency,
+            idempotency_store=self.idempotency, atomic_unit_of_work=FakeAtomicUnitOfWork(),
         )
         self.input_data = {"name": "guest"}
         self.context = ExecutionContext(
@@ -300,7 +305,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
         self.assert_code("IDEMPOTENCY_KEY_REQUIRED", lambda: self.invoke())
         self.dispatcher = CapabilityDispatcher(
             registry=self.registry, validator=JsonSchema202012Validator(), policy=CapabilityPolicy(),
-            audit_sink=self.audit, rate_limiter=self.rate_limiter, idempotency_store=None,
+            audit_sink=self.audit, rate_limiter=self.rate_limiter, idempotency_store=None, atomic_unit_of_work=FakeAtomicUnitOfWork(),
         )
         context = ExecutionContext(
             actor=self.context.actor, tenant=self.context.tenant, channel="test", disclosure_purpose="customer_restaurant_discovery", request_id="request-write",
