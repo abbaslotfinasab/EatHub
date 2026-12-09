@@ -82,7 +82,7 @@ The draft implements a provider-neutral guest context path:
 - GuestTableSessionContextResolver builds ANONYMOUS_CUSTOMER + TABLE_SESSION ExecutionContext, with a session-scoped actor ID, no durable customer identity and empty RBAC permissions. OAuth scopes remain a separate gate.
 - OAuthMcpContextAuthenticator routes member and guest tokens to separate resolution paths. The MCP adapter returns a stable authentication denial and does not invoke Dispatcher for invalid bearer/session binding.
 
-The guest flow is not production-ready. No provider-specific claim issuer exists; the one-time handoff-to-OAuth-grant exchange is only an architecture contract; no production MCP route is mounted; and no guest capability is published.
+The guest flow is not production-ready. The `build_guest_menu_mcp_capability_adapter` helper now registers and explicitly allow-lists only `menu.search_items@1.0.0` when a caller supplies the provider-neutral validator, principal resolver, OAuth scope policy and rate limiter. No provider-specific claim issuer exists; the one-time handoff-to-OAuth-grant exchange remains an architecture contract; and no production MCP route is mounted.
 
 ## Hard gates before production
 
@@ -97,3 +97,8 @@ The guest flow is not production-ready. No provider-specific claim issuer exists
 9. Keep production route unmounted until every security gate passes and a separate release approval is given.
 
 Descope remains only a conditional POC lead; WorkOS is a fallback comparator. Neither is selected or approved. Do not create paid accounts, production tenants, credentials or production configuration without explicit approval.
+
+
+## Guest menu adapter composition
+
+`django_adapter_composition.py` provides `build_guest_menu_mcp_capability_adapter(...)` as an explicit local/test composition. It binds the guest menu registry to the canonical `menu.search_items` MCP tool name and version, uses the Django-backed dispatcher with the mandatory TableSession lifecycle guard, and requires caller-supplied authentication/scope/rate-limit dependencies. It is not a production endpoint and must not be wired into `EatHub.asgi` until the remaining OAuth, Redis, host-compatibility and operational release gates are reviewed.
