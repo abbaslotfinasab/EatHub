@@ -179,8 +179,7 @@ class TableContextApplicationUseCaseTests(TestCase):
             issued_at=self.clock.now(),
             actor_id=None,
         )
-        self.business.is_active = False
-        self.business.save(update_fields=("is_active", "updated_at"))
+        deactivate_business().execute(business_id=self.business.pk)
         use_case = RevokeQrCredential(
             tables=self.tables,
             credentials=self.qrs,
