@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone as datetime_timezone
 from django.test import TestCase
 
 from accounts.models import Business
+from accounts.composition import deactivate_business
 from table_context.application.use_cases import (
     DeactivateTable,
     IssueQrCredential,
@@ -130,8 +131,7 @@ class TableContextApplicationUseCaseTests(TestCase):
         )
 
     def test_issue_qr_rejects_inactive_business(self):
-        self.business.is_active = False
-        self.business.save(update_fields=("is_active", "updated_at"))
+        deactivate_business().execute(business_id=self.business.pk)
         use_case = IssueQrCredential(
             tables=self.tables,
             credentials=self.qrs,
