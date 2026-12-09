@@ -164,7 +164,8 @@ class TableContextApplicationUseCaseTests(TestCase):
                 business_id=self.other_business.pk,
                 credential_id=credential.credential_id,
             )
-        self.assertIsNone(
+        # Business deactivation already revoked the credential atomically.
+        self.assertIsNotNone(
             TableQrCredential.objects.get(pk=credential.credential_id).revoked_at
         )
 
