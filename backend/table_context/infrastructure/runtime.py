@@ -155,6 +155,8 @@ def build_resolve_qr_token() -> ResolveQrToken:
 
 def build_consume_handoff_code() -> ConsumeHandoffCode:
     return ConsumeHandoffCode(
+        tables=DjangoTableRepository(),
+        credentials=DjangoQrCredentialRepository(),
         handoffs=DjangoHandoffRepository(),
         sessions=DjangoTableSessionRepository(),
         uow_factory=DjangoUnitOfWork,
