@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
 from accounts.models import User, Role, Membership, Business, Invitation, RolePermission, Permission
+from accounts.composition import deactivate_business
 
 
 @admin.register(User)
@@ -92,6 +93,20 @@ class BusinessAdmin(admin.ModelAdmin):
     # Business deactivation must go through the shared lifecycle lock protocol.
     # Keep the toggle unavailable in admin until that service is implemented.
     readonly_fields = ("is_active",)
+    actions = ("deactivate_selected_businesses",)
+
+    @admin.action(description="Deactivate selected businesses and revoke table access")
+    def deactivate_selected_businesses(self, request, queryset):
+        deactivated = 0
+        for business_id in queryset.values_list("pk", flat=True).iterator():
+            try:
+                deactivate_business().execute(business_id=business_id)
+            except Exception:
+                # Do not silently report partial success; Django admin logs the
+                # action and the operator can retry the remaining businesses.
+                raise
+            deactivated += 1
+        self.message_user(request, f"Deactivated {deactivated} business(es); table QR and sessions revoked.")
 
     list_display = (
         "id",
