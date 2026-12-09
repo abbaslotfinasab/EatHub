@@ -398,7 +398,11 @@ class HandoffConcurrencyTests(TransactionTestCase):
                 table_id=table.pk,
             )
             self.assertNotEqual(replacement.credential_id, issued.credential_id)
+            self.assertEqual(
+                TableQrCredential.objects.filter(
+                    table=table, revoked_at__isnull=True
+                ).count(),
+                1,
+            )
 
         self._assert_qr_scan_fails_after_serialized_mutation(rotate)
-        # Rotation itself must leave exactly one active credential.
-        # The helper's table is isolated to this test and no scan session exists.
