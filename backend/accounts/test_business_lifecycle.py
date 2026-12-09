@@ -2,7 +2,8 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import timedelta
 from threading import Event
 
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
+from django.core.exceptions import ValidationError
 from django.test import TestCase, TransactionTestCase
 from django.db import close_old_connections
 from django.utils import timezone
@@ -47,6 +48,15 @@ class BusinessLifecycleTests(TestCase):
         self.business.refresh_from_db()
         self.assertFalse(self.business.is_active)
 
+    def test_model_save_cannot_change_business_active_state(self):
+        self.business.is_active = False
+        with self.assertRaises(ValidationError):
+            self.business.save(update_fields=("is_active", "updated_at"))
+
+    def test_queryset_update_cannot_change_business_active_state(self):
+        with self.assertRaises(ValidationError):
+            Business.objects.filter(pk=self.business.pk).update(is_active=False)
+
 
 class BusinessLifecyclePostgresConcurrencyTests(TransactionTestCase):
     reset_sequences = True
@@ -61,6 +71,33 @@ class BusinessLifecyclePostgresConcurrencyTests(TransactionTestCase):
         self.session = TableSession.objects.create(
             qr_credential=self.qr, expires_at=timezone.now() + timedelta(hours=1),
         )
+
+    def test_database_trigger_rejects_direct_active_state_update(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL trigger enforcement is required")
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE accounts_business SET is_active = FALSE WHERE id = %s",
+                        [self.business.pk],
+                    )
+
+    def test_database_trigger_rejects_business_reactivation(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL trigger enforcement is required")
+
+        DeactivateBusiness(DjangoBusinessLifecycleRepository()).execute(
+            business_id=self.business.pk
+        )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE accounts_business SET is_active = TRUE WHERE id = %s",
+                        [self.business.pk],
+                    )
 
     def test_deactivation_waits_for_inflight_table_context_root_lock(self):
         if connection.vendor != "postgresql":
