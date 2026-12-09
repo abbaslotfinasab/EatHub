@@ -327,3 +327,20 @@ The factory does not select an OAuth vendor, implement JWT/JWKS validation, issu
 A composition test asserts the Django dispatcher cannot be constructed through this factory without the lifecycle guard and durable audit/idempotency adapters. The factory can be tested with an injected rate limiter; the default Redis path still requires explicitly configured Redis URL and per-class policies and fails closed otherwise.
 
 This closes the dependency-wiring gap for the isolated Django adapter factory only. It does not close OAuth provider integration, real guest menu capability, production ASGI routing, Redis live integration, or deployment gates.
+
+
+## 21. Guest menu search capability — first real DB-only read
+
+The guest menu read is implemented as the canonical `menu.search_items@1.0.0` capability in `products.capabilities.menu_search`.
+
+- Actor: `ANONYMOUS_CUSTOMER` only.
+- Tenant mode: `TABLE_SESSION`; business and session IDs are taken only from the trusted `ExecutionContext`.
+- Effect/risk: bounded `READ` / `LOW`; no write, consent or confirmation semantics are implied.
+- Disclosure purpose: `customer_menu_browsing`.
+- Input is limited to optional query (100 chars), category (80 chars), and page limit (1–20). The handler accepts no business, table, session, price, availability or customer identifiers.
+- The Django repository filters by the trusted business ID, active Business, same-business active Menu, and available MenuItem. It returns at most limit+1 rows to derive `has_more` without an unbounded count query.
+- The output is a minimal menu projection: item/menu identifiers and names, category, description, server-stored price string and optional image URL. No internal product/recipe links or inventory data are exposed.
+- The Django dispatcher composition enforces rate limit, audit and guest lifecycle guard. The guard holds Business → Table → QR → TableSession locks while the bounded DB-only handler executes. Revoked/expired/deactivated context fails closed.
+- `build_guest_menu_capability_registry` explicitly registers this implemented capability; there is no import-time global registration and the MCP publication allow-list must still opt in to expose it.
+
+Focused tests cover available-only filtering, tenant isolation, search/category filtering, bounded pagination, missing tenant context, guarded dispatcher execution and revoked-session rejection. Exact-head CI remains the authority for test status. This does not mount the production ASGI route, provide OAuth/JWKS verification or guest token issuance, validate live Redis, or enable guest writes.
