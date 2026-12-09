@@ -3,7 +3,7 @@ from datetime import timedelta
 from threading import Event
 
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
+from django.test import TestCase, TransactionTestCase
 from django.db import close_old_connections
 from django.utils import timezone
 
