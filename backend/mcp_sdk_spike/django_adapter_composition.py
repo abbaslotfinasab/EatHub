@@ -55,3 +55,40 @@ def build_django_mcp_capability_adapter(
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=publication_allowlist,
     )
+
+
+GUEST_MENU_PUBLICATION_ALLOWLIST = {
+    "menu.search_items": ("menu.search_items", "1.0.0"),
+}
+
+
+def build_guest_menu_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    oauth_scope_policy: OAuthScopePolicy,
+    rate_limiter=None,
+):
+    """Compose the single guest menu READ tool for an explicitly supplied auth boundary.
+
+    This is a local/test composition convenience, not a production OAuth provider
+    or ASGI route. The caller must still supply a reviewed token validator,
+    principal resolver, OAuth scope policy and rate limiter configuration.
+    """
+    from products.capabilities.menu_search import build_guest_menu_capability_registry
+
+    return build_django_mcp_capability_adapter(
+        registry=build_guest_menu_capability_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose="customer_menu_browsing",
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=GUEST_MENU_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+    )
