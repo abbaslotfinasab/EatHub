@@ -156,6 +156,12 @@ class JwksAccessTokenValidatorTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             JwksValidationConfig(
+                issuer="http://identity.example.test/",
+                audience=self.audience,
+                jwks_url="https://identity.example.test/jwks.json",
+            )
+        with self.assertRaises(ValueError):
+            JwksValidationConfig(
                 issuer=self.issuer,
                 audience=self.audience,
                 jwks_url="https://identity.example.test/jwks.json",
