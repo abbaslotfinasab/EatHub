@@ -47,13 +47,14 @@ class CapabilityDispatcher:
                  policy: CapabilityPolicy, audit_sink: AuditSink | None,
                  rate_limiter: RateLimiter | None,
                  idempotency_store: IdempotencyStore | None = None,
-                 guest_invocation_guard=None):
+                 atomic_unit_of_work=None, guest_invocation_guard=None):
         self._registry = registry
         self._validator = validator
         self._policy = policy
         self._audit_sink = audit_sink
         self._rate_limiter = rate_limiter
         self._idempotency_store = idempotency_store
+        self._atomic_unit_of_work = atomic_unit_of_work
         self._guest_invocation_guard = guest_invocation_guard
 
     def invoke(self, *, capability_id: str, version: str,
@@ -117,14 +118,27 @@ class CapabilityDispatcher:
                     f"{context.tenant.business_id or 'public'}:"
                     f"{context.tenant.table_session_id or 'no-session'}"
                 )
-                output = self._idempotency_store.execute_once(
-                    scope=scope, key=key, fingerprint=payload_digest(normalized_input), operation=execute,
-                )
+                if self._atomic_unit_of_work is None:
+                    raise CapabilityError(
+                        "AUDIT_TRANSACTION_UNAVAILABLE",
+                        "Capability execution is temporarily unavailable.",
+                        retryable=True,
+                    )
+
+                def execute_and_audit():
+                    result = self._idempotency_store.execute_once(
+                        scope=scope, key=key,
+                        fingerprint=payload_digest(normalized_input), operation=execute,
+                    )
+                    # Includes both first execution and idempotent replay. The
+                    # audit row and idempotency result commit or roll back together.
+                    self._audit_sink.record(audit_event(definition, context, "success"))
+                    return result
+
+                output = self._atomic_unit_of_work.run(execute_and_audit)
             else:
                 output = execute()
-
-            self._audit_sink.record(audit_event(definition, context, "success"))
-            return CapabilityResult(
+                return CapabilityResult(
                 data=output,
                 meta={
                     "capability": definition.capability_id,
