@@ -220,3 +220,30 @@ Descope's Anonymous Users documentation shows a session-token example with heade
 ### Decision status
 
 Descope remains the first conditional POC candidate, not selected or approved. WorkOS remains a comparator, not selected. No account, paid plan, project, management key, production credential, DNS or route has been created or changed. The existing legal eligibility, regional availability/reachability, privacy and commercial gates remain mandatory. The provider decision must still be recorded in a separately approved ADR amendment after synthetic-account tests.
+
+
+## 13. Evidence refinement — 2026-12-09 (MCP consent-flow custom claims)
+
+The official Descope MCP documentation now establishes two important facts more directly:
+
+- A Descope MCP Server User Consent Flow runs during the OAuth `/authorize` request. Custom Claims flow actions can add claims to the MCP access tokens, and the MCP resource URL is included in `aud`. Sources: https://docs.descope.com/agentic-identity-hub/core-components/mcp-servers/settings and https://docs.descope.com/mcp/bring-your-own-auth
+- Descope's BYO Auth documentation says Generic HTTP Connector response values can be used by Custom Claims actions. This makes a server-side EatHub handoff redemption connector a plausible route for deriving a signed `table_session_id` claim without exposing the internal session bearer. Source: https://docs.descope.com/bring-your-own-auth
+
+### More precise POC hypothesis
+
+Inside the Descope MCP User Consent Flow:
+1. Run the anonymous-user authentication path (or another non-persistent guest principal mechanism that Descope explicitly supports in this flow).
+2. Invoke a Generic HTTP Connector against a narrowly scoped EatHub server-to-server endpoint, passing the one-time handoff code only in a protected POST body.
+3. EatHub atomically consumes the handoff and returns only canonical `table_session_id` and `expires_at`; it must not return a session bearer, tenant ID, table ID, QR credential or raw internal token.
+4. A Custom Claims action copies only those validated response fields into the OAuth access token as `principal_kind=anonymous_customer` and `table_session_id`.
+5. The MCP OAuth authorization-code exchange issues the final access token. EatHub validates its real header, issuer, resource audience, client and scopes, then resolves the signed session binding live.
+
+This is now better supported as a flow-composition hypothesis, but the documentation does **not** prove that the Anonymous User creation template can be composed into the MCP User Consent Flow exactly as needed, nor that the anonymous session subject and custom claim values are preserved in the final MCP OAuth access token. Those remain POC pass/fail checks.
+
+### Descope configuration guardrails for EatHub
+
+- Disable "Include All Authorization Info in Access Tokens". Descope documents that enabling it can place all tenants, roles and permissions in access tokens regardless of requested/approved MCP scopes. EatHub must not put broad authorization snapshots into guest tokens; live EatHub authorization remains authoritative. Source: https://docs.descope.com/agentic-identity-hub/core-components/mcp-servers/settings
+- Configure a dedicated MCP Resource with the exact EatHub MCP URL as audience and a single least-privilege guest scope such as `eathub:menu:read`.
+- Enable CIMD only with explicit approved client domains after validating the actual ChatGPT/Claude metadata URLs; retain DCR only if a tested client requires it and protect registration with the provider's registration controls.
+- The Generic HTTP Connector must use TLS certificate verification, a narrowly scoped credential, bounded timeout/body size, rate-limited single-use handoff redemption and generic error handling. Do not put handoff codes in URLs, logs or connector debug output.
+- Never pass the EatHub TableSession ID from browser form input or user-controlled Flow input. It must come only from the authenticated server response to the consumed handoff.
