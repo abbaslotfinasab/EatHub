@@ -311,3 +311,19 @@ Tests:
 - Unit coverage verifies the dispatcher fails closed without a guest guard and delegates guarded guest calls when one is supplied.
 - Django coverage verifies active context, revoked session, and cross-business mismatch.
 - PostgreSQL TransactionTestCase races verify revocation blocks while a guest handler owns the lifecycle locks, and a revocation that wins first prevents handler invocation.
+
+## 20. Django MCP adapter composition wiring
+
+`mcp_sdk_spike.django_adapter_composition.build_django_mcp_capability_adapter` now composes the capability dispatcher with:
+- `DjangoGuestTableSessionInvocationGuard` (mandatory; no optional bypass in this composition);
+- `DjangoAuditSink`;
+- `DjangoIdempotencyStore`;
+- `CapabilityPolicy` and the canonical JSON Schema validator;
+- an explicitly supplied rate limiter, or the Redis adapter built from explicit Django settings;
+- the provider-neutral trusted OAuth context factory and explicit MCP publication allow-list.
+
+The factory does not select an OAuth vendor, implement JWT/JWKS validation, issue guest access tokens, mount an ASGI route, or enable production traffic. The provider-neutral token validator and member resolver remain injected contracts. The MCP ASGI wrapper remains an isolated harness, not the production `EatHub.asgi` entrypoint.
+
+A composition test asserts the Django dispatcher cannot be constructed through this factory without the lifecycle guard and durable audit/idempotency adapters. The factory can be tested with an injected rate limiter; the default Redis path still requires explicitly configured Redis URL and per-class policies and fails closed otherwise.
+
+This closes the dependency-wiring gap for the isolated Django adapter factory only. It does not close OAuth provider integration, real guest menu capability, production ASGI routing, Redis live integration, or deployment gates.
