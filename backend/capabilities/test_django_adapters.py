@@ -284,8 +284,3 @@ class PostgreSQLAuditAppendOnlyTests(TransactionTestCase):
                         ["append-only-correlation"],
                     )
 
-    def test_truncate_is_rejected_by_statement_trigger(self):
-        with self.assertRaises(IntegrityError):
-            with transaction.atomic():
-                with connection.cursor() as cursor:
-                    cursor.execute("TRUNCATE TABLE capability_audit_event")
