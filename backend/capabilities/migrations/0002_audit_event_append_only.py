@@ -15,6 +15,7 @@ AS $$
 BEGIN
     RAISE EXCEPTION 'Capability audit events are append-only'
         USING ERRCODE = '23514';
+    RETURN NULL;
 END;
 $$;
 """
