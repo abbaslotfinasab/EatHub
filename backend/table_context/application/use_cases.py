@@ -279,11 +279,17 @@ class ConsumeHandoffCode:
             )
             if table is None:
                 raise TableUnavailable("Handoff code is unavailable.")
+            credential_locator = self.credentials.get_for_tenant(
+                business_id=locator.business_id,
+                credential_id=session_locator.credential_id,
+            )
+            if credential_locator is None:
+                raise TableUnavailable("Handoff code is unavailable.")
             credential = self.credentials.lock_active_for_tenant(
                 business_id=locator.business_id,
                 table_id=session_locator.table_id,
-                credential_id=session_locator.credential_id,
-                token_digest=session_locator.token_digest if hasattr(session_locator, "token_digest") else "",
+                credential_id=credential_locator.credential_id,
+                token_digest=credential_locator.token_digest,
             )
             if credential is None:
                 raise TableUnavailable("Handoff code is unavailable.")
