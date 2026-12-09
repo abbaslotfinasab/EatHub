@@ -287,3 +287,27 @@ Focused tests now cover direct model-save rejection, QuerySet update rejection, 
 ### Security boundary and limitations
 
 The PostgreSQL trigger protects against accidental or unreviewed ORM/raw-SQL writes using the application's normal database connection. It is not a defense against a fully compromised database role that can execute arbitrary SQL and deliberately set the same custom transaction-local GUC. Production DB credentials must remain private to the application; privileged operators can still alter schema/triggers. The PostgreSQL trigger migration and exact-head CI must pass before this guard is considered validated. Guest dispatch TOCTOU, end-to-end QR bootstrap vs Business deactivation race, provider OAuth/JWKS, production ASGI composition, production adapter wiring and a real guest-safe capability remain open.
+
+## 19. Guest dispatch-time TableSession lifecycle guard
+
+The point-in-time active-session resolver is not sufficient for dispatch: a QR/session revocation or Business/Table deactivation could commit after context resolution and before a handler starts. The new `DjangoGuestTableSessionInvocationGuard` closes this window for bounded, database-only guest read handlers.
+
+Execution contract:
+- CapabilityDispatcher runs OAuth scope/policy checks and the configured rate limiter before entering the guard. No Redis/network call is made while lifecycle row locks are held.
+- For `ANONYMOUS_CUSTOMER + TABLE_SESSION`, the dispatcher fails closed when the guard is absent and rejects guest writes. Guest writes require a separately designed transactional command/outbox flow.
+- Guard takes a locator-only read to discover the persisted parent IDs, then locks and revalidates in canonical order: Business → Table → QR credential → TableSession.
+- The Business must still be active; Table must belong to that Business and be active; QR must still belong to that Table and be unrevoked; TableSession must still belong to that QR, have an issued token projection, be unrevoked and unexpired.
+- Expiry is checked after lock acquisition, so waiting on lifecycle locks cannot make an already expired session appear valid.
+- The handler and output validation execute before the transaction exits. Revoke/deactivation therefore either wins first and prevents handler execution, or waits until the bounded handler finishes.
+- The guard verifies the context's business/session IDs and the session-derived actor marker. No client or model argument is accepted as authority.
+
+Safety boundary:
+- The callback must be DB-only and bounded. Never perform LLM/network/POS/payment/messaging calls, queue publishing, or other external effects while locks are held.
+- The current guest dispatcher path only permits READ capabilities. Write handlers remain disabled until state mutation, idempotency and audit can be made transactionally consistent with an outbox.
+- Audit recording still occurs after the guarded callback; the guard does not claim atomic audit/write semantics.
+- The guard adapter and PostgreSQL race tests are implemented, but the production MCP ASGI composition has not yet wired this guard into its actual dispatcher instance. Keep the production route unmounted until that composition, a real guest-safe menu handler, OAuth/JWKS provider and operational gates are completed.
+
+Tests:
+- Unit coverage verifies the dispatcher fails closed without a guest guard and delegates guarded guest calls when one is supplied.
+- Django coverage verifies active context, revoked session, and cross-business mismatch.
+- PostgreSQL TransactionTestCase races verify revocation blocks while a guest handler owns the lifecycle locks, and a revocation that wins first prevents handler invocation.
