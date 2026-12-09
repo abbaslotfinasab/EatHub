@@ -138,7 +138,9 @@ class CapabilityDispatcher:
                 output = self._atomic_unit_of_work.run(execute_and_audit)
             else:
                 output = execute()
-                return CapabilityResult(
+                self._audit_sink.record(audit_event(definition, context, "success"))
+
+            return CapabilityResult(
                 data=output,
                 meta={
                     "capability": definition.capability_id,
