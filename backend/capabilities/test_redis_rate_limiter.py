@@ -83,3 +83,19 @@ class RateLimitPolicyTests(TestCase):
             RateLimitPolicy.from_mapping({"capacity": 12, "refill_per_second": 0.5}),
             RateLimitPolicy(capacity=12, refill_per_second=0.5, cost=1),
         )
+
+    def test_policy_rejects_non_finite_refill_rates(self):
+        for refill in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(refill=refill):
+                with self.assertRaises(ValueError):
+                    RateLimitPolicy.from_mapping({
+                        "capacity": 12,
+                        "refill_per_second": refill,
+                    })
+
+    def test_policy_rejects_refill_rate_that_overflows_float(self):
+        with self.assertRaises(ValueError):
+            RateLimitPolicy.from_mapping({
+                "capacity": 12,
+                "refill_per_second": 10 ** 10000,
+            })
