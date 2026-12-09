@@ -1,27 +1,27 @@
 from django.db import migrations
 
 
-CREATE_FUNCTION = r"""
+CREATE_FUNCTION = """
 CREATE OR REPLACE FUNCTION eathub_guard_business_active_state()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS '
 BEGIN
     IF OLD.is_active IS DISTINCT FROM NEW.is_active THEN
         IF OLD.is_active IS FALSE AND NEW.is_active IS TRUE THEN
-            RAISE EXCEPTION 'Business activation is irreversible'
-                USING ERRCODE = '23514';
+            RAISE EXCEPTION ''Business activation is irreversible''
+                USING ERRCODE = ''23514'';
         END IF;
 
-        IF current_setting('eathub.business_lifecycle_write', true) IS DISTINCT FROM 'on' THEN
-            RAISE EXCEPTION 'Business.is_active must be changed through the lifecycle service'
-                USING ERRCODE = '23514';
+        IF current_setting(''eathub.business_lifecycle_write'', true) IS DISTINCT FROM ''on'' THEN
+            RAISE EXCEPTION ''Business.is_active must be changed through the lifecycle service''
+                USING ERRCODE = ''23514'';
         END IF;
     END IF;
 
     RETURN NEW;
 END;
-$;
+';
 """
 
 CREATE_TRIGGER = """
