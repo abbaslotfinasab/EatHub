@@ -1,6 +1,8 @@
 """Composition root for Accounts application services."""
 
 from accounts.application.change_password import ChangePassword
+from accounts.application.deactivate_business import DeactivateBusiness
+from accounts.infrastructure.django.business_lifecycle_repository import DjangoBusinessLifecycleRepository
 from accounts.application.business_inventory_settings import (
     GetBusinessInventorySettings,
     UpdateBusinessInventorySettings,
@@ -95,3 +97,7 @@ def register_user() -> RegisterUser:
 
 def registration_token_pair(*, user_id: int) -> tuple[str, str]:
     return DjangoRegistrationTokenIssuer().issue(user_id=user_id)
+
+
+def deactivate_business() -> DeactivateBusiness:
+    return DeactivateBusiness(DjangoBusinessLifecycleRepository())
