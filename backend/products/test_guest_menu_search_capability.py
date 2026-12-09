@@ -6,7 +6,7 @@ from accounts.models import Business
 from capabilities.types import (
     ActorContext, ActorType, ExecutionContext, TenantContext,
 )
-from products.capabilities.menu_search import build_guest_menu_search_capability
+from products.capabilities.menu_search import (\n    build_guest_menu_capability_registry,\n    build_guest_menu_search_capability,\n)
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.models import Menu, MenuItem
 
