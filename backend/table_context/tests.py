@@ -8,6 +8,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import Business
+from accounts.composition import deactivate_business
 from table_context.models import Table, TableHandoffCode, TableQrCredential, TableSession
 from table_context.services import (
     TableContextInvalid,
@@ -125,8 +126,7 @@ class TableContextLifecycleTests(TestCase):
 
     def test_inactive_business_cannot_resolve_existing_qr(self):
         issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
-        self.business.is_active = False
-        self.business.save(update_fields=("is_active", "updated_at"))
+        deactivate_business().execute(business_id=self.business.pk)
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
 
