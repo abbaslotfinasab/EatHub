@@ -344,3 +344,10 @@ The guest menu read is implemented as the canonical `menu.search_items@1.0.0` ca
 - `build_guest_menu_capability_registry` explicitly registers this implemented capability; there is no import-time global registration and the MCP publication allow-list must still opt in to expose it.
 
 Focused tests cover available-only filtering, tenant isolation, search/category filtering, bounded pagination, missing tenant context, guarded dispatcher execution and revoked-session rejection. Exact-head CI remains the authority for test status. This does not mount the production ASGI route, provide OAuth/JWKS verification or guest token issuance, validate live Redis, or enable guest writes.
+
+ 
+## 22. Guest menu MCP publication composition
+
+The `build_guest_menu_mcp_capability_adapter(...)` helper in `mcp_sdk_spike.django_adapter_composition` now composes the explicit guest menu registry with the canonical MCP publication mapping `menu.search_items → menu.search_items@1.0.0`. It supplies the fixed `customer_menu_browsing` disclosure purpose and still requires caller-provided token validator, principal resolver, issuer, audience, client allow-list, OAuth scope policy and rate limiter.
+
+The adapter publishes only the allow-listed definition marked `IMPLEMENTED`; all calls still pass through the canonical Dispatcher and mandatory guest lifecycle guard. This makes the menu tool available from a locally composed MCP Server when supplied with test dependencies. It does not issue tokens, select an OAuth vendor, mount the ASGI route, or constitute a production-ready MCP endpoint. Production route and live provider/Redis/host validation remain blocked.
