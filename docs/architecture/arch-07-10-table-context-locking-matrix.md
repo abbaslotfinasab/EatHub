@@ -228,3 +228,26 @@ Commit `ad637fc4d075ddeba40790e4c9d054d18e9d0d87` adds an initial Redis-backed t
 Exact-head CI for `ad637fc4d075ddeba40790e4c9d054d18e9d0d87` passed all 7 checks: Backend CI / Django PostgreSQL 16, MCP OAuth Toolkit compatibility, MCP SDK / Python 3.12, Frontend CI, CodeQL Python and JavaScript/TypeScript, and associated check runs.
 
 The adapter is **not wired into a production MCP composition root**. Tests use a mocked Redis client; no live Redis integration/concurrency test is claimed. Redis configuration and per-class policy values remain deployment-owned. External Redis calls must occur outside any future Business/Table/QR/Session row-lock window; the dispatch design must not hold database locks while waiting on Redis. The canonical guest dispatch TOCTOU guard, real guest-safe handler, provider-specific OAuth/JWKS validator, audit/write atomicity and production ASGI wiring remain open. This slice does not make PR #386 production-ready and does not authorize route mounting, merge or deployment.
+
+
+## 16. Lifecycle-writer audit: Business and Table
+
+A targeted source audit of the current branch confirms the following supported table-context mutation paths:
+
+| Mutation | Current serialization | Finding |
+| --- | --- | --- |
+| Issue/rotate QR | `DjangoTableRepository.lock_for_tenant` acquires Business then active Table; QR revocation/creation occurs in the same unit of work | Follows Business → Table → QR ordering |
+| Revoke QR | Tenant locator, then Business → Table, then exact QR row lock/revalidation | Follows Business → Table → QR ordering |
+| Deactivate Table | Business → Table lock, then Table deactivation and QR/session bulk revocation in one unit of work | Parent locks serialize it with QR/session lifecycle writers; bulk child updates are not a dispatch guard |
+| Revoke TableSession | Locator, then Business → Table → QR → Session exact row locks | Follows canonical child ordering |
+| Resolve active session | Point-in-time read only; no lifecycle locks held for subsequent capability execution | Dispatch TOCTOU remains open |
+
+### Business active-state gap
+
+`Business.is_active` is a mutable Django model field. The Django admin marks it read-only, which prevents the ordinary admin form from toggling it, but this is not a persistence-level invariant: direct model saves, `QuerySet.update()`, scripts, or future application code can still change it without acquiring the Business row lock. The current accounts application repositories inspected for business profile and inventory settings do not constitute a dedicated active-state lifecycle protocol. No claim is made that all possible Business writers are serialized.
+
+**Required before dispatch locking is considered race-safe:** introduce one explicit Business lifecycle use case/repository that changes active state while locking the Business root first and applies the agreed QR/session invalidation policy in the same transaction; route every supported admin/API/job mutation through it; add tests proving competing Business deactivation and guest dispatch serialize. Audit remaining direct writers and prohibit bypasses in application code. The admin read-only field is a UI guard only, not a security boundary.
+
+### Dispatch design constraint
+
+A dispatch guard must not lock only the TableSession row. It must use the same Business → Table → QR → Session order as lifecycle writers, revalidate every active parent, and hold the relevant locks only across a bounded, database-local guest handler. Redis rate limiting, network calls, LLM calls, POS/payment calls and other external side effects must happen outside that row-lock window or be converted into a durable outbox workflow. Until the Business active-state writer gap and this transaction boundary are closed, the dispatch TOCTOU gate remains **not implemented**.
