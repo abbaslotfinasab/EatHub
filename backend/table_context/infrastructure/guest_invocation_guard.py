@@ -32,10 +32,13 @@ class DjangoGuestTableSessionInvocationGuard:
 
         business_id = self._positive_id(context.tenant.business_id)
         session_id = self._positive_id(context.tenant.table_session_id)
-        if business_id is None or session_id is None:
+        if (
+            business_id is None
+            or session_id is None
+            or context.actor.actor_id != f"table-session:{session_id}"
+        ):
             raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
 
-        now = timezone.now()
         with transaction.atomic():
             # Unlocked locator only. All authority is re-established under the
             # canonical parent-to-child lock order below.
@@ -69,6 +72,9 @@ class DjangoGuestTableSessionInvocationGuard:
             if credential is None:
                 raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
 
+            # Evaluate expiry only after lock acquisition; a long lock wait must
+            # not let a session that expired while waiting enter the handler.
+            now = timezone.now()
             session = TableSession.objects.select_for_update(of=("self",)).filter(
                 pk=session_id,
                 qr_credential_id=credential_id,
