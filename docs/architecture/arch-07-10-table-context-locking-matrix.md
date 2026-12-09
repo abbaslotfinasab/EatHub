@@ -84,11 +84,11 @@ An outbox is not a blanket fix: the authorization decision, idempotency key, out
 - [ ] Refactor all TableContext lifecycle use cases and adapters to the canonical order.
 - [ ] Locate and refactor every Business deactivation path to lock the Business row before changing active state.
 - [x] Refactor QR digest bootstrap so locator resolution is followed by locked Business → Table → QR revalidation before session + handoff creation (focused functional coverage added; PostgreSQL race proof remains open).
-- [ ] Refactor handoff consume to lock/revalidate Business → Table → QR → Session → Handoff.
+- [x] Refactor handoff consume to lock/revalidate Business → Table → QR → Session → Handoff (exact-head CI and lifecycle-race coverage pending).
 - [ ] Add a transactional guest-dispatch guard using one thread-sensitive synchronous worker unit.
 - [ ] Identify and implement production RateLimiter, AuditSink and IdempotencyStore adapters.
 - [ ] Register at least one real guest-safe capability only after its handler is proven bounded and tenant/session-safe.
-- [ ] Add PostgreSQL TransactionTestCase races for QR issue/rotation, QR revoke, QR scan/session creation, handoff consumption, session revoke, table deactivate and business deactivate versus sensitive dispatch.
+- [ ] Add PostgreSQL TransactionTestCase races for QR issue/rotation, QR revoke, QR scan/session creation, handoff consumption, session revoke, table deactivate and business deactivate versus sensitive dispatch (handoff-vs-QR-revoke and handoff-vs-session-revoke tests added; exact-head CI pending).
 - [ ] Add actual pinned-SDK ASGI invocation tests and Django async-safety checks.
 - [ ] Verify exact-head CI and security review. Keep production route unmounted until separate release approval.
 
@@ -156,3 +156,11 @@ A narrow session-revocation path is now implemented in the application and infra
 - The Django runtime builder now composes this ordered path. Focused regression tests cover success, cross-tenant access, inactive Business, inactive Table, and revoked QR.
 
 **Scope limitation:** this closes only the session-revocation mutation path. QR bootstrap/session creation, handoff consumption, Business deactivation, table-deactivation descendant locking, and guest-dispatch TOCTOU remain unresolved. The new tests and exact-head CI must pass before this slice is considered validated; this does not establish a complete lifecycle protocol or production readiness.
+
+## 12. Handoff exchange locking slice
+
+`ConsumeHandoffCode` now treats the handoff digest lookup and session lookup as locator-only reads, then acquires and revalidates the canonical chain in order: Business → Table → QR credential → TableSession → HandoffCode. The QR credential digest is taken from the credential record, not confused with the session bearer digest. The Handoff row is consumed only after all parent rows are locked and revalidated; the session bearer digest is issued in the same unit of work.
+
+PostgreSQL `TransactionTestCase` race coverage now pauses after the initial handoff locator read, lets QR revocation or TableSession revocation commit, and then resumes the exchange. Both cases assert that no bearer digest is issued and the handoff remains unconsumed. This models the mutation winning the common parent-lock order; it is not a proof for every lifecycle writer or for guest dispatch.
+
+**Scope limitation:** table deactivation descendant locking, Business deactivation, all direct ORM/admin mutation paths, and dispatch-time TOCTOU remain open. The new race tests must pass on the exact PR head before this slice is considered validated. No production MCP route or deployment is authorized.
