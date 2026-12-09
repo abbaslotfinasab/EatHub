@@ -209,7 +209,7 @@ The capabilities Django app now has an initial persistence slice:
 
 These adapters are not yet wired into a production MCP composition root or a real registered guest capability. The current Dispatcher writes its success audit event after `execute_once` returns, so audit persistence is durable but is **not yet atomic with a write handler's state transition**. That needs a dispatcher contract change (or transactional outbox) before any write capability is considered production-ready. Failure/denial audit is likewise best-effort only insofar as the sink itself is available; sink failures must continue to fail closed.
 
-No production RateLimiter implementation exists yet. Idempotency retention/cleanup policy, database-level audit tamper controls, PostgreSQL concurrency CI for this new adapter, production wiring, and the dispatch-time TableSession TOCTOU guard remain open. This slice does not change the Draft/Open status or authorize route mounting, merge, or deployment.
+A Redis RateLimiter adapter now exists but is not wired into production MCP composition and has only mocked-client tests. Idempotency retention/cleanup policy, database-level audit tamper controls, PostgreSQL concurrency CI for this new adapter, production wiring, and the dispatch-time TableSession TOCTOU guard remain open. This slice does not change the Draft/Open status or authorize route mounting, merge, or deployment.
 
 
 ## 15. Redis rate limiter implementation slice
