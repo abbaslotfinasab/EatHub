@@ -111,6 +111,15 @@ class TableSessionRepository(Protocol):
         key_version: str, issued_at: datetime
     ) -> TableSessionRecord | None: ...
 
+    def get_for_tenant(
+        self, *, business_id: int, session_id: int
+    ) -> TableSessionRecord | None: ...
+
+    def lock_unissued_active_for_tenant(
+        self, *, business_id: int, table_id: int, credential_id: int,
+        session_id: int, now: datetime
+    ) -> TableSessionRecord | None: ...
+
     def revoke(
         self, *, business_id: int, session_id: int, revoked_at: datetime
     ) -> bool: ...
@@ -132,9 +141,13 @@ class HandoffRepository(Protocol):
         key_version: str, created_at: datetime, expires_at: datetime
     ) -> HandoffRecord | None: ...
 
-    def consume_once(
-        self, *, business_id: int | None, code_digests: tuple[str, ...],
-        now: datetime
+    def get_unconsumed_by_digest(
+        self, *, code_digests: tuple[str, ...], now: datetime
+    ) -> HandoffRecord | None: ...
+
+    def consume_locked(
+        self, *, business_id: int, session_id: int, handoff_id: int,
+        code_digests: tuple[str, ...], now: datetime
     ) -> HandoffRecord | None: ...
 
 
