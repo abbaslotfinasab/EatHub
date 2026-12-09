@@ -210,3 +210,21 @@ The capabilities Django app now has an initial persistence slice:
 These adapters are not yet wired into a production MCP composition root or a real registered guest capability. The current Dispatcher writes its success audit event after `execute_once` returns, so audit persistence is durable but is **not yet atomic with a write handler's state transition**. That needs a dispatcher contract change (or transactional outbox) before any write capability is considered production-ready. Failure/denial audit is likewise best-effort only insofar as the sink itself is available; sink failures must continue to fail closed.
 
 No production RateLimiter implementation exists yet. Idempotency retention/cleanup policy, database-level audit tamper controls, PostgreSQL concurrency CI for this new adapter, production wiring, and the dispatch-time TableSession TOCTOU guard remain open. This slice does not change the Draft/Open status or authorize route mounting, merge, or deployment.
+
+
+## 15. Redis rate limiter implementation slice
+
+Commit `ad637fc4d075ddeba40790e4c9d054d18e9d0d87` adds an initial Redis-backed token-bucket adapter:
+
+- `RedisRateLimiter` executes a single Lua script so refill, consume and decision are atomic per bucket.
+- Bucket identity is derived only from server-resolved actor type/ID, business ID and TableSession ID; the canonical identity is SHA-256 hashed before use in the Redis key.
+- Rate-limit policy is selected by the capability's server-defined `rate_limit_class`; clients cannot select or override it through tool arguments.
+- Missing policy, missing Redis configuration and Redis errors fail closed with retryable capability errors.
+- `build_redis_rate_limiter()` reads explicit Django settings. `CAPABILITY_RATE_LIMIT_REDIS_URL` and non-empty `CAPABILITY_RATE_LIMIT_POLICIES_JSON` must be configured by the operator. No default quotas are invented.
+- Unit tests cover atomic-script invocation, per-session bucket separation, missing policy, backend failure, exhaustion and policy validation.
+
+### Validation and remaining gates
+
+Exact-head CI for `ad637fc4d075ddeba40790e4c9d054d18e9d0d87` passed all 7 checks: Backend CI / Django PostgreSQL 16, MCP OAuth Toolkit compatibility, MCP SDK / Python 3.12, Frontend CI, CodeQL Python and JavaScript/TypeScript, and associated check runs.
+
+The adapter is **not wired into a production MCP composition root**. Tests use a mocked Redis client; no live Redis integration/concurrency test is claimed. Redis configuration and per-class policy values remain deployment-owned. External Redis calls must occur outside any future Business/Table/QR/Session row-lock window; the dispatch design must not hold database locks while waiting on Redis. The canonical guest dispatch TOCTOU guard, real guest-safe handler, provider-specific OAuth/JWKS validator, audit/write atomicity and production ASGI wiring remain open. This slice does not make PR #386 production-ready and does not authorize route mounting, merge or deployment.
