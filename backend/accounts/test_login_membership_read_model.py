@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 from accounts.application.list_login_memberships import ListLoginMemberships
 from accounts.application.login_membership_read_model import LoginMembership
 from accounts.models import Business, Membership, User
+from accounts.composition import deactivate_business
 from accounts.services.business_service import BusinessService
 
 
@@ -81,7 +82,7 @@ class LoginMembershipsAPITests(TestCase):
             user=self.user,
             business=inactive_membership_business,
         ).update(is_active=False)
-        Business.objects.filter(pk=inactive_business.pk).update(is_active=False)
+        deactivate_business().execute(business_id=inactive_business.pk)
 
         response = self.login()
 
