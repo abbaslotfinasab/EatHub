@@ -164,3 +164,32 @@ A narrow session-revocation path is now implemented in the application and infra
 PostgreSQL `TransactionTestCase` race coverage now pauses after the initial handoff locator read, lets QR revocation or TableSession revocation commit, and then resumes the exchange. Both cases assert that no bearer digest is issued and the handoff remains unconsumed. This models the mutation winning the common parent-lock order; it is not a proof for every lifecycle writer or for guest dispatch.
 
 **Scope limitation:** table deactivation descendant locking, Business deactivation, all direct ORM/admin mutation paths, and dispatch-time TOCTOU remain open. The new race tests must pass on the exact PR head before this slice is considered validated. No production MCP route or deployment is authorized.
+
+
+## 13. Dispatch-boundary source inspection — implementation decision
+
+A fresh source inspection of this branch confirms that a dispatch guard must **not** be added as a broad `transaction.atomic()` wrapper around the current `CapabilityDispatcher.invoke()` yet.
+
+Observed execution order in `backend/capabilities/dispatcher.py`:
+
+1. Resolve capability, validate payload and apply policy.
+2. Call `RateLimiter.check()`.
+3. Call `IdempotencyStore.execute_once()` for writes/deduplicated operations; that callback executes the capability handler.
+4. Call `AuditSink.record()`.
+
+The three operational dependencies are currently Protocols only. No production implementations or real MCP capability registration/composition root were found in this branch. The end-to-end MCP guest test registers a synthetic `menu.search_items` handler and injects a fake Dispatcher. Therefore there is currently no production handler whose transaction/side-effect behavior can be safely classified.
+
+### Required dispatch split before locking
+
+- **Before the lock transaction:** perform network-bound OAuth/JWKS validation and any provider calls. Never hold database row locks while awaiting network I/O.
+- **Inside one synchronous, thread-sensitive worker transaction:** resolve locator IDs; acquire Business → Table → QR credential → TableSession locks; revalidate the signed session binding and active parent chain; construct trusted ExecutionContext; perform local authorization and invoke only a bounded, database-local application operation. The transaction must own the complete lock lifetime.
+- **Rate limiting:** decide whether the production limiter is DB-local or external. External Redis/network calls must happen outside the row-lock window; the final design must prevent moving an authorization decision across the trusted-context boundary.
+- **Idempotency:** the production store must be concurrency-safe and transactionally coordinated with the handler's state transition. A DB-local implementation may participate in the same transaction; a remote store must not wrap a DB transaction callback while holding TableContext locks.
+- **Audit:** define durable audit semantics explicitly. A DB-local audit row can be written in the same transaction; an external sink should receive a transactional outbox event after commit. Do not silently swallow audit failure or perform an unbounded network write under row locks.
+- **External handler effects:** do not hold Business/Table/QR/Session locks across payment, messaging, LLM, POS, or other remote calls. Persist an authorized command/outbox record atomically with the relevant state transition, then have a worker re-check the session/authorization grant according to an explicit expiry and revocation contract before performing the remote effect.
+
+### Decision / next implementation gate
+
+Do not add a superficial guard around the existing Dispatcher. First implement and test the production operational adapters and register one real guest-safe capability. Classify that handler as database-only or external-effecting, then split Dispatcher into preflight, bounded transactional execution, and post-commit delivery/audit as appropriate. Only then add the guest dispatch guard and PostgreSQL revoke/deactivate-vs-dispatch race tests.
+
+This is a deliberate security stop, not a completed feature. The current unlocked `DjangoActiveTableSessionReader` remains point-in-time only; dispatch-time revocation protection is still **not implemented**. PR #386 remains Draft/Open, and the production MCP route remains unmounted.
