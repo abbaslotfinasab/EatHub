@@ -192,3 +192,31 @@ This bake-off does not authorize:
 - Deploying a public MCP endpoint.
 - Changes to `main` or `production`.
 
+
+
+## 12. Evidence update — 2026-12-09 (Descope guest-session fit; not a decision)
+
+A fresh documentation review adds one potentially important capability to the Descope POC hypothesis:
+
+- Descope's MCP BYO Auth documentation describes the OAuth 2.1 authorization-code flow, a user-consent flow that can validate against an existing authentication system, custom claims, MCP resource audience and DCR/CIMD registration. Sources: https://docs.descope.com/mcp/bring-your-own-auth and https://docs.descope.com/agentic-identity-hub/core-components/mcp-servers/registration-methods
+- Descope documents Anonymous Users as a dedicated anonymous session JWT that does not create a standard user record with login IDs; it can carry custom claims and has a configured session lifetime. Source: https://docs.descope.com/management/user-management/anonymous-users
+- Descope documents that its External Authentication action creates a new user when the supplied loginId does not already exist. Do not use that action for EatHub guest table sessions unless a deliberate provider-side ephemeral-user lifecycle and deletion/retention policy is separately approved. Source: https://docs.descope.com/flows/actions/external-authentication
+- Descope's MCP Server Resource can place the MCP server URL in the access-token aud claim and define tool-level scopes. Source: https://docs.descope.com/resources/managing-resources
+
+### Candidate guest flow to prove (hypothesis only)
+
+1. The MCP client starts Descope's OAuth authorization-code + PKCE flow for the exact EatHub MCP resource.
+2. A Descope User Consent Flow calls a narrowly scoped EatHub server endpoint to redeem the one-time handoff. EatHub atomically consumes the code and returns only a short-lived, server-derived TableSession reference and expiry; no QR/handoff/session bearer is returned to the browser or model.
+3. The flow creates/uses a Descope anonymous session rather than a regular user record, and adds signed claims identifying principal_kind=anonymous_customer plus the exact canonical table_session_id.
+4. Descope completes OAuth authorization and issues an access token for the EatHub MCP resource with only the guest menu-read scope.
+5. EatHub validates the real OAuth access token's signature, issuer, audience, client and scopes, then resolves the signed TableSession ID against live database state and applies the existing dispatch lifecycle guard.
+
+This sequence is not yet proven to be supported end-to-end by Descope's MCP User Consent Flow. In particular, the POC must prove that the anonymous-user action can run in the MCP OAuth consent flow and that its signed anonymous/custom claims appear in the actual OAuth access token returned to the MCP client—not merely in a separate Descope session token. It must also prove that the handoff is consumed exactly once even if the flow is abandoned or retried.
+
+### Token-profile compatibility warning
+
+Descope's Anonymous Users documentation shows a session-token example with header typ=JWT, whereas the new isolated EatHub validator deliberately accepts only RFC 9068 access-token types at+jwt / application/at+jwt. That example is not proof of the MCP OAuth access-token header. The POC must inspect the actual access token returned by the MCP authorization-code flow. Do not weaken the resource-server validator to accept generic JWT or an ID/session token merely to make a demo pass; if the provider does not issue RFC 9068 access tokens, define and review an explicit provider-specific access-token discriminator and validation profile.
+
+### Decision status
+
+Descope remains the first conditional POC candidate, not selected or approved. WorkOS remains a comparator, not selected. No account, paid plan, project, management key, production credential, DNS or route has been created or changed. The existing legal eligibility, regional availability/reachability, privacy and commercial gates remain mandatory. The provider decision must still be recorded in a separately approved ADR amendment after synthetic-account tests.
