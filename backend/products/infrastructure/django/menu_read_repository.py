@@ -188,7 +188,7 @@ class DjangoMenuReadRepository:
 
 
     def search_table_session_menu_items(
-        self, *, business_id: int, query: str, category: str, limit: int,
+        self, *, business_id: int, query: str, category: str, offset: int, limit: int,
     ):
         """Return available menu items for one trusted TableSession tenant.
 
@@ -213,5 +213,5 @@ class DjangoMenuReadRepository:
             items = items.filter(menu__category__iexact=category)
 
         # Fetch one extra row to signal truncation without an unbounded count().
-        rows = tuple(items[: limit + 1])
+        rows = tuple(items[offset: offset + limit + 1])
         return tuple(self._public_menu_item_dto(row) for row in rows)
