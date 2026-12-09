@@ -9,21 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from capabilities.django_adapters import DjangoAuditSink, DjangoIdempotencyStore
-from capabilities.dispatcher import CapabilityDispatcher
-from capabilities.policy import CapabilityPolicy
+from capabilities.django_composition import build_django_capability_dispatcher
 from capabilities.registry import CapabilityRegistry
-from capabilities.redis_rate_limiter import build_redis_rate_limiter
-from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.composition import build_trusted_mcp_context_factory
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import (
     OAuthAccessTokenValidator,
     OAuthScopePolicy,
-)
-from table_context.infrastructure.guest_invocation_guard_runtime import (
-    build_guest_table_session_invocation_guard,
 )
 
 
@@ -49,14 +42,9 @@ def build_django_mcp_capability_adapter(
         allowed_client_ids=allowed_client_ids,
         disclosure_purpose=disclosure_purpose,
     )
-    dispatcher = CapabilityDispatcher(
+    dispatcher = build_django_capability_dispatcher(
         registry=registry,
-        validator=JsonSchema202012Validator(),
-        policy=CapabilityPolicy(),
-        audit_sink=DjangoAuditSink(),
-        rate_limiter=rate_limiter or build_redis_rate_limiter(),
-        idempotency_store=DjangoIdempotencyStore(),
-        guest_invocation_guard=build_guest_table_session_invocation_guard(),
+        rate_limiter=rate_limiter,
     )
     return McpCapabilityAdapter(
         registry=registry,
