@@ -30,6 +30,14 @@ class DjangoAuditSink:
         )
 
 
+class DjangoAtomicUnitOfWork:
+    """Couple domain writes, idempotency results and success audit in one DB transaction."""
+
+    def run(self, operation: Callable[[], Any]) -> Any:
+        with transaction.atomic():
+            return operation()
+
+
 class DjangoIdempotencyStore:
     """Execute and persist a JSON result exactly once per scope/key pair.
 
