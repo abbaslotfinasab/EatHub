@@ -251,3 +251,18 @@ A targeted source audit of the current branch confirms the following supported t
 ### Dispatch design constraint
 
 A dispatch guard must not lock only the TableSession row. It must use the same Business → Table → QR → Session order as lifecycle writers, revalidate every active parent, and hold the relevant locks only across a bounded, database-local guest handler. Redis rate limiting, network calls, LLM calls, POS/payment calls and other external side effects must happen outside that row-lock window or be converted into a durable outbox workflow. Until the Business active-state writer gap and this transaction boundary are closed, the dispatch TOCTOU gate remains **not implemented**.
+
+
+## 17. Business deactivation lifecycle implementation
+
+The first supported Business deactivation path is now implemented on this branch:
+
+- `DeactivateBusiness` application use case delegates to `DjangoBusinessLifecycleRepository`.
+- The repository opens one database transaction and locks the Business root first, then all tenant Tables ordered by primary key, active QR credentials ordered by primary key, and active TableSessions ordered by primary key.
+- It revokes active sessions, revokes active QR credentials, deactivates Tables, and finally marks the Business inactive before committing. This follows Business → Table → QR → Session and ensures a later reactivation is not exposed by this use case; previously issued table credentials cannot silently revive.
+- Django Admin exposes a bulk action that calls this use case; the `is_active` field remains read-only in the edit form. Business profile serializers and update use cases do not expose `is_active`.
+- Focused tests cover descendant revocation and repeat-deactivation fail-closed behavior.
+
+### Remaining enforcement and validation
+
+This does not make arbitrary direct ORM writes safe: a future `Business.save()`, `QuerySet.update(is_active=...)`, SQL script, or management command could still bypass the application use case. Supported application/admin writes must use the lifecycle boundary; direct low-level writes remain prohibited by convention until guarded at the persistence layer. A PostgreSQL concurrency test proving Business deactivation serializes against QR bootstrap/session issuance and the future guest dispatch guard is still required. Do not claim dispatch TOCTOU is closed or wire guest dispatch yet.
