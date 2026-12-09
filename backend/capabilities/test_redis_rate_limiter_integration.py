@@ -78,10 +78,20 @@ class RedisRateLimiterLiveIntegrationTests(TestCase):
         self.assertEqual(outcomes.count("limited"), 35)
 
     def test_real_redis_backend_failure_fails_closed(self):
-        self.client.close()
+        unavailable_client = Redis.from_url(
+            "redis://127.0.0.1:1/0",
+            socket_connect_timeout=0.1,
+            socket_timeout=0.1,
+        )
+        limiter = RedisRateLimiter(
+            client=unavailable_client,
+            policies={"menu.read": RateLimitPolicy(capacity=5, refill_per_second=0.001)},
+            key_prefix=self.prefix,
+            clock=lambda: 1_800_000_000.0,
+        )
         try:
             with self.assertRaises(CapabilityError) as raised:
-                self.limiter.check(rate_limit_class="menu.read", context=self.context)
+                limiter.check(rate_limit_class="menu.read", context=self.context)
             self.assertEqual(raised.exception.code, "RATE_LIMIT_BACKEND_UNAVAILABLE")
         finally:
-            self.client = Redis.from_url(REDIS_URL, decode_responses=False)
+            unavailable_client.close()
