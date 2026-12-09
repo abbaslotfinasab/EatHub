@@ -61,7 +61,8 @@ class TableSessionRevocationLockTests(TestCase):
                 business_id=self.other_business.pk, session_id=self.session.pk
             )
         self.session.refresh_from_db()
-        self.assertIsNone(self.session.revoked_at)
+        # Business deactivation already revoked the session atomically.
+        self.assertIsNotNone(self.session.revoked_at)
 
     def test_revoke_fails_closed_for_inactive_business(self):
         deactivate_business().execute(business_id=self.business.pk)
