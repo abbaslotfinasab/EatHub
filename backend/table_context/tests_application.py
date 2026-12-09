@@ -1,4 +1,4 @@
-from datetime import datetime, timezone as datetime_timezone
+from datetime import datetime, timedelta, timezone as datetime_timezone
 from django.test import TestCase
 
 from accounts.models import Business
@@ -10,12 +10,13 @@ from table_context.application.use_cases import (
     TableUnavailable,
 )
 from table_context.infrastructure.repositories import (
+    DjangoHandoffRepository,
     DjangoQrCredentialRepository,
     DjangoTableRepository,
     DjangoTableSessionRepository,
     DjangoUnitOfWork,
 )
-from table_context.models import Table, TableQrCredential, TableSession
+from table_context.models import Table, TableHandoffCode, TableQrCredential, TableSession
 
 
 class FixedClock:
@@ -181,15 +182,12 @@ class TableContextApplicationUseCaseTests(TestCase):
             tables=self.tables,
             credentials=self.qrs,
             sessions=self.sessions,
-            handoffs=__import__(
-                "table_context.infrastructure.repositories",
-                fromlist=["DjangoHandoffRepository"],
-            ).DjangoHandoffRepository(),
+            handoffs=DjangoHandoffRepository(),
             uow_factory=self.uow,
             clock=self.clock,
             material=FixedSecretMaterial("7" * 64),
-            session_ttl=__import__("datetime").timedelta(minutes=30),
-            handoff_ttl=__import__("datetime").timedelta(minutes=5),
+            session_ttl=timedelta(minutes=30),
+            handoff_ttl=timedelta(minutes=5),
         )
         result = use_case.execute(raw_token="opaque-qr-token")
         self.assertEqual(result.business_id, self.business.pk)
@@ -197,8 +195,7 @@ class TableContextApplicationUseCaseTests(TestCase):
         session = TableSession.objects.get(pk=result.table_session_id)
         self.assertEqual(session.qr_credential_id, credential.credential_id)
         self.assertTrue(
-            __import__("table_context.models", fromlist=["TableHandoffCode"])
-            .TableHandoffCode.objects.filter(
+            TableHandoffCode.objects.filter(
                 table_session=session, code_digest="h" * 64
             ).exists()
         )
@@ -221,15 +218,12 @@ class TableContextApplicationUseCaseTests(TestCase):
             tables=self.tables,
             credentials=self.qrs,
             sessions=self.sessions,
-            handoffs=__import__(
-                "table_context.infrastructure.repositories",
-                fromlist=["DjangoHandoffRepository"],
-            ).DjangoHandoffRepository(),
+            handoffs=DjangoHandoffRepository(),
             uow_factory=self.uow,
             clock=self.clock,
             material=FixedSecretMaterial("8" * 64),
-            session_ttl=__import__("datetime").timedelta(minutes=30),
-            handoff_ttl=__import__("datetime").timedelta(minutes=5),
+            session_ttl=timedelta(minutes=30),
+            handoff_ttl=timedelta(minutes=5),
         )
         with self.assertRaises(TableUnavailable):
             use_case.execute(raw_token="opaque-qr-token")
