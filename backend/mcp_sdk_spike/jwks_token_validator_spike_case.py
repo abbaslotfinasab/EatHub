@@ -139,6 +139,11 @@ class JwksAccessTokenValidatorTests(unittest.TestCase):
         )
         self.assert_untrusted(self.token(claims=member_claims))
 
+    def test_rejects_noncanonical_or_out_of_range_guest_session_ids(self):
+        for session_id in ("", "0", "00", "042", "-1", "+42", "４２", "9223372036854775808"):
+            with self.subTest(session_id=session_id):
+                self.assert_untrusted(self.token(claims=self.claims(table_session_id=session_id)))
+
     def test_supports_jwks_key_rotation_for_new_kid(self):
         next_private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.jwks.keys["key-2"] = next_private.public_key()
