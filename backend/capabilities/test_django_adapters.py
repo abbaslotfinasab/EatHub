@@ -1,7 +1,7 @@
 from threading import Event, Thread
 
 from django.core.exceptions import ValidationError
-from django.db import connection, close_old_connections
+from django.db import IntegrityError, connection, close_old_connections, transaction
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
@@ -245,3 +245,47 @@ class AtomicDispatchAuditTests(TestCase):
             ).count(),
             1,
         )
+
+
+
+class PostgreSQLAuditAppendOnlyTests(TransactionTestCase):
+    def setUp(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("Database-level audit immutability is enforced by PostgreSQL triggers.")
+        DjangoAuditSink().record(InvocationAuditEvent(
+            capability_id="menu.search_items",
+            version="1.0.0",
+            actor_type="anonymous_customer",
+            actor_id=None,
+            business_id="42",
+            channel="mcp",
+            request_id="append-only-request",
+            correlation_id="append-only-correlation",
+            outcome="success",
+            occurred_at=timezone.now(),
+        ))
+
+    def test_raw_sql_update_is_rejected_by_database_trigger(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE capability_audit_event SET outcome = 'failed' "
+                        "WHERE correlation_id = %s",
+                        ["append-only-correlation"],
+                    )
+
+    def test_raw_sql_delete_is_rejected_by_database_trigger(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "DELETE FROM capability_audit_event WHERE correlation_id = %s",
+                        ["append-only-correlation"],
+                    )
+
+    def test_truncate_is_rejected_by_statement_trigger(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("TRUNCATE TABLE capability_audit_event")
