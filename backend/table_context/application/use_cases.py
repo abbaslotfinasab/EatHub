@@ -175,13 +175,15 @@ class TrustedSession:
 
 
 class ResolveQrToken:
-    """Resolve an opaque QR digest and create a fresh session + one-time handoff."""
+    """Resolve QR digest, lock its tenant/table/credential chain, then bootstrap."""
 
-    def __init__(self, *, credentials: QrCredentialRepository,
-                 sessions: TableSessionRepository, handoffs: HandoffRepository, uow_factory: Callable[[], UnitOfWork],
-                 clock: Clock, material: SecretMaterial,
-                 session_ttl: timedelta, handoff_ttl: timedelta) -> None:
-        self.credentials, self.sessions, self.handoffs = credentials, sessions, handoffs
+    def __init__(self, *, tables: TableRepository, credentials: QrCredentialRepository,
+                 sessions: TableSessionRepository, handoffs: HandoffRepository,
+                 uow_factory: Callable[[], UnitOfWork], clock: Clock,
+                 material: SecretMaterial, session_ttl: timedelta,
+                 handoff_ttl: timedelta) -> None:
+        self.tables, self.credentials = tables, credentials
+        self.sessions, self.handoffs = sessions, handoffs
         self.uow_factory, self.clock, self.material = uow_factory, clock, material
         self.session_ttl, self.handoff_ttl = session_ttl, handoff_ttl
 
@@ -192,13 +194,33 @@ class ResolveQrToken:
         now = self.clock.now()
         code, code_digest, key_version = self.material.issue("handoff")
         with self.uow_factory():
-            credential = None
+            locator = None
+            matched_digest = None
             for digest in candidates:
-                credential = self.credentials.resolve_active_by_digest(token_digest=digest)
-                if credential is not None:
+                locator = self.credentials.resolve_active_by_digest(token_digest=digest)
+                if locator is not None:
+                    matched_digest = digest
                     break
+            if locator is None or matched_digest is None:
+                raise TableUnavailable("Table context is unavailable.")
+
+            # The digest lookup is locator-only. Every bootstrap must serialize
+            # against tenant/table lifecycle writers before the QR is trusted.
+            table = self.tables.lock_for_tenant(
+                business_id=locator.business_id, table_id=locator.table_id
+            )
+            if table is None:
+                raise TableUnavailable("Table context is unavailable.")
+            credential = self.credentials.lock_active_for_tenant(
+                business_id=locator.business_id,
+                table_id=locator.table_id,
+                credential_id=locator.credential_id,
+                token_digest=matched_digest,
+            )
             if credential is None:
                 raise TableUnavailable("Table context is unavailable.")
+
+            # Business → Table → QR locks remain held through both inserts.
             session = self.sessions.create(
                 business_id=credential.business_id,
                 credential_id=credential.credential_id,
