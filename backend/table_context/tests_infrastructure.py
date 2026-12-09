@@ -61,16 +61,31 @@ class DjangoTableContextRepositoryTests(TestCase):
             business_id=self.other_business.pk,
             token_digest="a" * 64,
         ))
-        self.assertFalse(self.qrs.revoke(
-            business_id=self.other_business.pk,
-            credential_id=credential.credential_id,
-            revoked_at=self.now,
-        ))
-        self.assertTrue(self.qrs.revoke(
-            business_id=self.business.pk,
-            credential_id=credential.credential_id,
-            revoked_at=self.now,
-        ))
+        with DjangoUnitOfWork():
+            self.assertIsNone(self.tables.lock_for_tenant(
+                business_id=self.other_business.pk,
+                table_id=self.table.pk,
+            ))
+        with DjangoUnitOfWork():
+            self.assertIsNotNone(self.tables.lock_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            ))
+            self.assertFalse(self.qrs.revoke(
+                business_id=self.other_business.pk,
+                credential_id=credential.credential_id,
+                revoked_at=self.now,
+            ))
+        with DjangoUnitOfWork():
+            self.assertIsNotNone(self.tables.lock_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            ))
+            self.assertTrue(self.qrs.revoke(
+                business_id=self.business.pk,
+                credential_id=credential.credential_id,
+                revoked_at=self.now,
+            ))
 
     def test_session_and_handoff_repositories_are_tenant_scoped_and_one_time(self):
         credential = self._create_credential()
@@ -102,23 +117,83 @@ class DjangoTableContextRepositoryTests(TestCase):
             expires_at=self.now + timedelta(minutes=5),
         )
         self.assertIsNotNone(handoff)
-        self.assertIsNone(self.handoffs.consume_once(
-            business_id=self.other_business.pk,
-            code_digests=("b" * 64,),
-            now=self.now,
-        ))
-        consumed = self.handoffs.consume_once(
-            business_id=self.business.pk,
-            code_digests=("b" * 64,),
-            now=self.now,
+
+        located = self.handoffs.get_unconsumed_by_digest(
+            code_digests=("b" * 64,), now=self.now
         )
-        self.assertIsNotNone(consumed)
-        self.assertEqual(consumed.consumed_at, self.now)
-        self.assertIsNone(self.handoffs.consume_once(
-            business_id=self.business.pk,
-            code_digests=("b" * 64,),
-            now=self.now,
+        self.assertEqual(located.handoff_id, handoff.handoff_id)
+        self.assertIsNone(self.sessions.get_for_tenant(
+            business_id=self.other_business.pk,
+            session_id=session.session_id,
         ))
+
+        with DjangoUnitOfWork():
+            self.assertIsNone(self.tables.lock_for_tenant(
+                business_id=self.other_business.pk,
+                table_id=self.table.pk,
+            ))
+            self.assertIsNone(self.handoffs.consume_locked(
+                business_id=self.other_business.pk,
+                session_id=session.session_id,
+                handoff_id=handoff.handoff_id,
+                code_digests=("b" * 64,),
+                now=self.now,
+            ))
+
+        with DjangoUnitOfWork():
+            self.assertIsNotNone(self.tables.lock_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            ))
+            self.assertIsNotNone(self.qrs.lock_active_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+                credential_id=credential.credential_id,
+                token_digest=credential.token_digest,
+            ))
+            self.assertIsNotNone(self.sessions.lock_unissued_active_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+                credential_id=credential.credential_id,
+                session_id=session.session_id,
+                now=self.now,
+            ))
+            consumed = self.handoffs.consume_locked(
+                business_id=self.business.pk,
+                session_id=session.session_id,
+                handoff_id=handoff.handoff_id,
+                code_digests=("b" * 64,),
+                now=self.now,
+            )
+            self.assertIsNotNone(consumed)
+            self.assertEqual(consumed.consumed_at, self.now)
+
+        with DjangoUnitOfWork():
+            self.assertIsNotNone(self.tables.lock_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            ))
+            self.assertIsNotNone(self.qrs.lock_active_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+                credential_id=credential.credential_id,
+                token_digest=credential.token_digest,
+            ))
+            self.assertIsNotNone(self.sessions.lock_unissued_active_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+                credential_id=credential.credential_id,
+                session_id=session.session_id,
+                now=self.now,
+            ))
+            self.assertIsNone(self.handoffs.consume_locked(
+                business_id=self.business.pk,
+                session_id=session.session_id,
+                handoff_id=handoff.handoff_id,
+                code_digests=("b" * 64,),
+                now=self.now,
+            ))
+
         self.assertFalse(self.sessions.revoke(
             business_id=self.other_business.pk,
             session_id=session.session_id,
@@ -135,9 +210,14 @@ class DjangoTableContextRepositoryTests(TestCase):
         found = self.qrs.resolve_active_by_digest(token_digest="a" * 64)
         self.assertEqual(found.business_id, self.business.pk)
         self.assertEqual(found.credential_id, credential.credential_id)
-        self.qrs.revoke(
-            business_id=self.business.pk,
-            credential_id=credential.credential_id,
-            revoked_at=self.now,
-        )
+        with DjangoUnitOfWork():
+            self.assertIsNotNone(self.tables.lock_for_tenant(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            ))
+            self.assertTrue(self.qrs.revoke(
+                business_id=self.business.pk,
+                credential_id=credential.credential_id,
+                revoked_at=self.now,
+            ))
         self.assertIsNone(self.qrs.resolve_active_by_digest(token_digest="a" * 64))
