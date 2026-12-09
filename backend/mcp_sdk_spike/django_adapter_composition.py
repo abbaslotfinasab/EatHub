@@ -11,6 +11,7 @@ from collections.abc import Mapping
 
 from capabilities.django_composition import build_django_capability_dispatcher
 from capabilities.registry import CapabilityRegistry
+from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.composition import build_trusted_mcp_context_factory
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
