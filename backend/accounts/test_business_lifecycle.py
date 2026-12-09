@@ -1,12 +1,17 @@
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from datetime import timedelta
+from threading import Event
 
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
+from django.db import close_old_connections
 from django.utils import timezone
 
 from accounts.application.deactivate_business import DeactivateBusiness, BusinessNotFoundError
 from accounts.infrastructure.django.business_lifecycle_repository import DjangoBusinessLifecycleRepository
 from accounts.models import Business
 from table_context.models import Table, TableQrCredential, TableSession
+from table_context.infrastructure.repositories import DjangoTableRepository, DjangoUnitOfWork
 
 
 class BusinessLifecycleTests(TestCase):
@@ -41,3 +46,73 @@ class BusinessLifecycleTests(TestCase):
             use_case.execute(business_id=self.business.pk)
         self.business.refresh_from_db()
         self.assertFalse(self.business.is_active)
+
+
+class BusinessLifecyclePostgresConcurrencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.business = Business.objects.create(name="Lifecycle Race", slug="lifecycle-race")
+        self.table = Table.objects.create(business=self.business, label="RACE-01")
+        self.qr = TableQrCredential.objects.create(
+            table=self.table, token_digest="c" * 64, key_version="v1",
+            issued_at=timezone.now(),
+        )
+        self.session = TableSession.objects.create(
+            qr_credential=self.qr, expires_at=timezone.now() + timedelta(hours=1),
+        )
+
+    def test_deactivation_waits_for_inflight_table_context_root_lock(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL row-lock semantics are required")
+
+        root_locked = Event()
+        release_writer = Event()
+        deactivation_started = Event()
+
+        def table_context_writer():
+            close_old_connections()
+            try:
+                with DjangoUnitOfWork():
+                    locked = DjangoTableRepository().lock_for_tenant(
+                        business_id=self.business.pk, table_id=self.table.pk
+                    )
+                    if locked is None:
+                        raise AssertionError("active table should be lockable")
+                    root_locked.set()
+                    if not release_writer.wait(timeout=10):
+                        raise TimeoutError("test did not release lifecycle writer")
+            finally:
+                close_old_connections()
+
+        def deactivate():
+            close_old_connections()
+            try:
+                deactivation_started.set()
+                DeactivateBusiness(DjangoBusinessLifecycleRepository()).execute(
+                    business_id=self.business.pk
+                )
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writer = pool.submit(table_context_writer)
+            self.assertTrue(root_locked.wait(timeout=5))
+            deactivation = pool.submit(deactivate)
+            self.assertTrue(deactivation_started.wait(timeout=5))
+            try:
+                with self.assertRaises(FutureTimeoutError):
+                    deactivation.result(timeout=0.2)
+            finally:
+                release_writer.set()
+            writer.result(timeout=5)
+            deactivation.result(timeout=5)
+
+        self.business.refresh_from_db()
+        self.table.refresh_from_db()
+        self.qr.refresh_from_db()
+        self.session.refresh_from_db()
+        self.assertFalse(self.business.is_active)
+        self.assertFalse(self.table.is_active)
+        self.assertIsNotNone(self.qr.revoked_at)
+        self.assertIsNotNone(self.session.revoked_at)
