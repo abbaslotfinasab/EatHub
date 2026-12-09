@@ -94,3 +94,118 @@ class GuestMenuSearchCapabilityTests(TestCase):
         with self.assertRaises(CapabilityError) as raised:
             self.capability.handler({"query": "", "category": "", "limit": 10}, context)
         self.assertEqual(raised.exception.code, "TENANT_CONTEXT_INVALID")
+
+
+    def test_dispatcher_executes_guest_menu_read_inside_session_guard(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from capabilities.django_composition import build_django_capability_dispatcher
+        from capabilities.registry import CapabilityRegistry
+        from table_context.models import Table, TableQrCredential, TableSession
+
+        class RateLimiter:
+            def check(self, **_kwargs):
+                return None
+
+        table = Table.objects.create(business=self.business, label="MENU-01")
+        credential = TableQrCredential.objects.create(
+            table=table,
+            token_digest="e" * 64,
+            key_version="v1",
+            issued_at=timezone.now(),
+        )
+        session = TableSession.objects.create(
+            qr_credential=credential,
+            session_token_digest="f" * 64,
+            session_key_version="v1",
+            token_issued_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(minutes=20),
+        )
+        context = ExecutionContext(
+            actor=ActorContext(
+                actor_type=ActorType.ANONYMOUS_CUSTOMER,
+                actor_id=f"table-session:{session.pk}",
+            ),
+            tenant=TenantContext(
+                business_id=str(self.business.pk),
+                table_session_id=str(session.pk),
+            ),
+            channel="mcp",
+            disclosure_purpose="customer_menu_browsing",
+            request_id="request-guarded-menu-1",
+            correlation_id="correlation-guarded-menu-1",
+        )
+        registry = build_guest_menu_capability_registry(
+            repository=DjangoMenuReadRepository(),
+        )
+        dispatcher = build_django_capability_dispatcher(
+            registry=registry,
+            rate_limiter=RateLimiter(),
+        )
+
+        result = dispatcher.invoke(
+            capability_id="menu.search_items",
+            version="1.0.0",
+            input_data={"query": "tomato", "category": "Food", "limit": 5},
+            context=context,
+        )
+
+        self.assertEqual([row["id"] for row in result.data["items"]], [self.soup.pk])
+        self.assertFalse(result.data["has_more"])
+
+    def test_dispatcher_rejects_menu_read_after_session_revocation(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from capabilities.django_composition import build_django_capability_dispatcher
+        from capabilities.registry import CapabilityRegistry
+        from capabilities.types import CapabilityError
+        from table_context.models import Table, TableQrCredential, TableSession
+
+        class RateLimiter:
+            def check(self, **_kwargs):
+                return None
+
+        table = Table.objects.create(business=self.business, label="MENU-02")
+        credential = TableQrCredential.objects.create(
+            table=table,
+            token_digest="g" * 64,
+            key_version="v1",
+            issued_at=timezone.now(),
+        )
+        session = TableSession.objects.create(
+            qr_credential=credential,
+            session_token_digest="h" * 64,
+            session_key_version="v1",
+            token_issued_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(minutes=20),
+            revoked_at=timezone.now(),
+        )
+        context = ExecutionContext(
+            actor=ActorContext(
+                actor_type=ActorType.ANONYMOUS_CUSTOMER,
+                actor_id=f"table-session:{session.pk}",
+            ),
+            tenant=TenantContext(
+                business_id=str(self.business.pk),
+                table_session_id=str(session.pk),
+            ),
+            channel="mcp",
+            disclosure_purpose="customer_menu_browsing",
+            request_id="request-guarded-menu-2",
+            correlation_id="correlation-guarded-menu-2",
+        )
+        registry = build_guest_menu_capability_registry(
+            repository=DjangoMenuReadRepository(),
+        )
+        dispatcher = build_django_capability_dispatcher(
+            registry=registry,
+            rate_limiter=RateLimiter(),
+        )
+
+        with self.assertRaises(CapabilityError):
+            dispatcher.invoke(
+                capability_id="menu.search_items",
+                version="1.0.0",
+                input_data={"query": "", "category": "", "limit": 5},
+                context=context,
+            )
