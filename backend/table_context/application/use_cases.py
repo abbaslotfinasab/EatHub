@@ -245,10 +245,13 @@ class ResolveQrToken:
 
 
 class ConsumeHandoffCode:
-    """Consume one-time handoff and atomically attach a fresh bearer digest."""
+    """Consume handoff under Business → Table → QR → Session → Handoff locks."""
 
-    def __init__(self, *, handoffs: HandoffRepository, sessions: TableSessionRepository,
-                 uow_factory: Callable[[], UnitOfWork], clock: Clock, material: SecretMaterial) -> None:
+    def __init__(self, *, tables: TableRepository, credentials: QrCredentialRepository,
+                 handoffs: HandoffRepository, sessions: TableSessionRepository,
+                 uow_factory: Callable[[], UnitOfWork], clock: Clock,
+                 material: SecretMaterial) -> None:
+        self.tables, self.credentials = tables, credentials
         self.handoffs, self.sessions = handoffs, sessions
         self.uow_factory, self.clock, self.material = uow_factory, clock, material
 
@@ -259,26 +262,61 @@ class ConsumeHandoffCode:
         now = self.clock.now()
         bearer, digest, key_version = self.material.issue("session")
         with self.uow_factory():
-            handoff = None
-            # The digest candidate tuple is passed together so the adapter can
-            # lock and consume the matching handoff in one SQL operation.
-            handoff = self.handoffs.consume_once(
-                business_id=None, code_digests=candidates, now=now
+            # The digest lookup is a locator only; all parents are locked and
+            # revalidated before the one-time handoff row is consumed.
+            locator = self.handoffs.get_unconsumed_by_digest(
+                code_digests=candidates, now=now
+            )
+            if locator is None:
+                raise TableUnavailable("Handoff code is unavailable.")
+            session_locator = self.sessions.get_for_tenant(
+                business_id=locator.business_id, session_id=locator.session_id
+            )
+            if session_locator is None:
+                raise TableUnavailable("Handoff code is unavailable.")
+            table = self.tables.lock_for_tenant(
+                business_id=locator.business_id, table_id=session_locator.table_id
+            )
+            if table is None:
+                raise TableUnavailable("Handoff code is unavailable.")
+            credential = self.credentials.lock_active_for_tenant(
+                business_id=locator.business_id,
+                table_id=session_locator.table_id,
+                credential_id=session_locator.credential_id,
+                token_digest=session_locator.token_digest if hasattr(session_locator, "token_digest") else "",
+            )
+            if credential is None:
+                raise TableUnavailable("Handoff code is unavailable.")
+            session = self.sessions.lock_unissued_active_for_tenant(
+                business_id=locator.business_id,
+                table_id=session_locator.table_id,
+                credential_id=credential.credential_id,
+                session_id=locator.session_id,
+                now=now,
+            )
+            if session is None:
+                raise TableUnavailable("Handoff code is unavailable.")
+            handoff = self.handoffs.consume_locked(
+                business_id=locator.business_id,
+                session_id=locator.session_id,
+                handoff_id=locator.handoff_id,
+                code_digests=candidates,
+                now=now,
             )
             if handoff is None:
                 raise TableUnavailable("Handoff code is unavailable.")
-            session = self.sessions.issue_token(
-                business_id=handoff.business_id,
-                session_id=handoff.session_id,
+            issued = self.sessions.issue_token(
+                business_id=locator.business_id,
+                session_id=session.session_id,
                 token_digest=digest,
                 key_version=key_version,
                 issued_at=now,
             )
-            if session is None:
+            if issued is None:
                 raise TableUnavailable("Handoff code is unavailable.")
         return TrustedSession(
-            session.business_id, session.table_id, session.session_id,
-            session.expires_at, bearer,
+            issued.business_id, issued.table_id, issued.session_id,
+            issued.expires_at, bearer,
         )
 
 
