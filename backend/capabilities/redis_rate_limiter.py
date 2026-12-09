@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -51,11 +52,17 @@ class RateLimitPolicy:
             raise ValueError("Rate-limit policy requires capacity and refill_per_second.")
         if (isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 1
                 or isinstance(cost, bool) or not isinstance(cost, int) or cost < 1
-                or isinstance(refill, bool) or not isinstance(refill, (int, float)) or refill <= 0):
+                or isinstance(refill, bool) or not isinstance(refill, (int, float))):
             raise ValueError("Rate-limit capacity, refill rate and cost must be positive numbers.")
+        try:
+            refill_value = float(refill)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise ValueError("Rate-limit refill rate must be finite and positive.") from exc
+        if not math.isfinite(refill_value) or refill_value <= 0:
+            raise ValueError("Rate-limit refill rate must be finite and positive.")
         if cost > capacity:
             raise ValueError("Rate-limit cost cannot exceed bucket capacity.")
-        return cls(capacity=capacity, refill_per_second=float(refill), cost=cost)
+        return cls(capacity=capacity, refill_per_second=refill_value, cost=cost)
 
 
 class RedisRateLimiter:
