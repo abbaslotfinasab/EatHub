@@ -175,7 +175,16 @@ class JwksAccessTokenValidator:
             if principal_kind == TokenPrincipalKind.RESTAURANT_MEMBER:
                 if session_id is not None:
                     raise AccessTokenValidationError("The MCP access token is not trusted.")
-            elif not isinstance(session_id, str):
+            elif (
+                not isinstance(session_id, str)
+                or not session_id.isascii()
+                or not session_id.isdecimal()
+                or session_id.startswith("0")
+                or len(session_id) > 19
+                or int(session_id) > 9223372036854775807
+            ):
+                # A guest binding is a canonical positive BigAutoField identifier,
+                # never a free-form provider subject or an unbounded lookup key.
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
 
             issued_at_epoch = claims["iat"]
