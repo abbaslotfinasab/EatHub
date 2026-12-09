@@ -83,7 +83,7 @@ An outbox is not a blanket fix: the authorization decision, idempotency key, out
 - [ ] Add a Business repository/locking port and use explicit row-level lock methods.
 - [ ] Refactor all TableContext lifecycle use cases and adapters to the canonical order.
 - [ ] Locate and refactor every Business deactivation path to lock the Business row before changing active state.
-- [ ] Refactor QR digest bootstrap so locator resolution is followed by locked parent-chain revalidation before session creation.
+- [x] Refactor QR digest bootstrap so locator resolution is followed by locked Business → Table → QR revalidation before session + handoff creation (focused functional coverage added; PostgreSQL race proof remains open).
 - [ ] Refactor handoff consume to lock/revalidate Business → Table → QR → Session → Handoff.
 - [ ] Add a transactional guest-dispatch guard using one thread-sensitive synchronous worker unit.
 - [ ] Identify and implement production RateLimiter, AuditSink and IdempotencyStore adapters.
@@ -100,7 +100,13 @@ Until every checklist item is implemented and tested:
 - the MCP SDK spike is not a production MCP integration;
 - green CI does not establish production readiness;
 - no production OAuth provider, guest grant issuer, durable port adapters, or public MCP route is implied.
-## 8. Source inspection findings on the current branch
+## 8. QR bootstrap lock slice — implementation status
+
+`ResolveQrToken` now treats the HMAC digest lookup as a locator only. Within one unit of work it acquires the Business → Table locks through `DjangoTableRepository.lock_for_tenant`, then locks/revalidates the exact QR credential row with `select_for_update(of=("self",))` and confirms the same digest, tenant, table, and active parent state. Session and one-time handoff creation occur before the transaction releases those locks.
+
+Focused application tests cover successful session/handoff creation and fail-closed behavior when the QR is no longer active at locked revalidation. This is not yet a PostgreSQL concurrency/race proof. QR bootstrap vs QR revoke/rotation race tests remain a release gate; do not mark the complete lifecycle matrix done.
+
+## 9. Source inspection findings on the current branch
 
 The following are concrete gaps observed in the current implementation; this section is a code-review record, not a claim that fixes have landed:
 
