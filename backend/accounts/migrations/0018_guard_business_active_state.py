@@ -1,11 +1,11 @@
 from django.db import migrations
 
 
-CREATE_GUARD = r"""
+CREATE_FUNCTION = r"""
 CREATE OR REPLACE FUNCTION eathub_guard_business_active_state()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $$
+AS $
 BEGIN
     IF OLD.is_active IS DISTINCT FROM NEW.is_active THEN
         IF OLD.is_active IS FALSE AND NEW.is_active IS TRUE THEN
@@ -21,28 +21,31 @@ BEGIN
 
     RETURN NEW;
 END;
-$$;
+$;
+"""
 
+CREATE_TRIGGER = """
 CREATE TRIGGER eathub_business_active_state_guard
 BEFORE UPDATE OF is_active ON accounts_business
 FOR EACH ROW
 EXECUTE FUNCTION eathub_guard_business_active_state();
 """
 
-DROP_GUARD = """
-DROP TRIGGER IF EXISTS eathub_business_active_state_guard ON accounts_business;
-DROP FUNCTION IF EXISTS eathub_guard_business_active_state();
-"""
-
 
 def install_guard(apps, schema_editor):
     if schema_editor.connection.vendor == "postgresql":
-        schema_editor.execute(CREATE_GUARD)
+        schema_editor.execute(CREATE_FUNCTION)
+        schema_editor.execute(CREATE_TRIGGER)
 
 
 def remove_guard(apps, schema_editor):
     if schema_editor.connection.vendor == "postgresql":
-        schema_editor.execute(DROP_GUARD)
+        schema_editor.execute(
+            "DROP TRIGGER IF EXISTS eathub_business_active_state_guard ON accounts_business"
+        )
+        schema_editor.execute(
+            "DROP FUNCTION IF EXISTS eathub_guard_business_active_state()"
+        )
 
 
 class Migration(migrations.Migration):
