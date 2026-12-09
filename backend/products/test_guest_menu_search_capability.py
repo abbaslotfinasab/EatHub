@@ -6,7 +6,10 @@ from accounts.models import Business
 from capabilities.types import (
     ActorContext, ActorType, ExecutionContext, TenantContext,
 )
-from products.capabilities.menu_search import (\n    build_guest_menu_capability_registry,\n    build_guest_menu_search_capability,\n)
+from products.capabilities.menu_search import (
+    build_guest_menu_capability_registry,
+    build_guest_menu_search_capability,
+)
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.models import Menu, MenuItem
 
@@ -100,7 +103,6 @@ class GuestMenuSearchCapabilityTests(TestCase):
         from datetime import timedelta
         from django.utils import timezone
         from capabilities.django_composition import build_django_capability_dispatcher
-        from capabilities.registry import CapabilityRegistry
         from table_context.models import Table, TableQrCredential, TableSession
 
         class RateLimiter:
