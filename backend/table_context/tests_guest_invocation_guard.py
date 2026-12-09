@@ -83,6 +83,24 @@ class GuestInvocationGuardTests(TestCase):
             self.guard.execute(context=context, operation=lambda: called.append(True))
         self.assertEqual(called, [])
 
+    def test_noncanonical_guest_context_ids_are_rejected_before_callback(self):
+        from dataclasses import replace
+        from capabilities.types import TenantContext
+
+        for value in ("0", "00", "042", "-1", "+1", "１２", "9223372036854775808"):
+            with self.subTest(value=value):
+                context = replace(
+                    self.context,
+                    tenant=TenantContext(
+                        business_id=value,
+                        table_session_id=str(self.session.pk),
+                    ),
+                )
+                called = []
+                with self.assertRaises(GuestTableSessionInvocationDenied):
+                    self.guard.execute(context=context, operation=lambda: called.append(True))
+                self.assertEqual(called, [])
+
 
 @skipUnless(connection.vendor == "postgresql", "PostgreSQL row-lock semantics are required.")
 class GuestInvocationGuardRaceTests(TransactionTestCase):
