@@ -193,3 +193,20 @@ The three operational dependencies are currently Protocols only. No production i
 Do not add a superficial guard around the existing Dispatcher. First implement and test the production operational adapters and register one real guest-safe capability. Classify that handler as database-only or external-effecting, then split Dispatcher into preflight, bounded transactional execution, and post-commit delivery/audit as appropriate. Only then add the guest dispatch guard and PostgreSQL revoke/deactivate-vs-dispatch race tests.
 
 This is a deliberate security stop, not a completed feature. The current unlocked `DjangoActiveTableSessionReader` remains point-in-time only; dispatch-time revocation protection is still **not implemented**. PR #386 remains Draft/Open, and the production MCP route remains unmounted.
+
+
+## 14. First durable Capability operational adapters
+
+The capabilities Django app now has an initial persistence slice:
+
+- `AuditEvent` stores immutable-by-application audit snapshots: capability/version, actor type and optional actor ID, business ID snapshot, channel, request/correlation IDs, outcome, and occurrence time. It deliberately uses identity snapshots rather than cascading foreign keys.
+- `DjangoAuditSink` persists the existing `InvocationAuditEvent` contract to PostgreSQL. Model save/delete and queryset update/delete paths reject mutation; database-owner/superuser access is outside this application-level guard and must be restricted operationally.
+- `IdempotencyRecord` has a unique (scope, key) constraint and stores the request fingerprint plus JSON result.
+- `DjangoIdempotencyStore` serializes competing requests with a transaction and row lock. It rejects key/fingerprint conflicts, replays completed JSON results, and rolls back the record if the operation raises. A committed incomplete row fails closed.
+- The operation callback executes inside the idempotency transaction and is therefore restricted to bounded database-local work. It must not perform network, LLM, messaging, POS, payment, or other irreversible external side effects.
+
+### Explicit remaining boundaries
+
+These adapters are not yet wired into a production MCP composition root or a real registered guest capability. The current Dispatcher writes its success audit event after `execute_once` returns, so audit persistence is durable but is **not yet atomic with a write handler's state transition**. That needs a dispatcher contract change (or transactional outbox) before any write capability is considered production-ready. Failure/denial audit is likewise best-effort only insofar as the sink itself is available; sink failures must continue to fail closed.
+
+No production RateLimiter implementation exists yet. Idempotency retention/cleanup policy, database-level audit tamper controls, PostgreSQL concurrency CI for this new adapter, production wiring, and the dispatch-time TableSession TOCTOU guard remain open. This slice does not change the Draft/Open status or authorize route mounting, merge, or deployment.
