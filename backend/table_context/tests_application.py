@@ -44,6 +44,32 @@ class FixedSecretMaterial:
         return ("one-time-handoff", "h" * 64, "test-v1")
 
 
+class RevokingDuringBootstrapCredentials:
+    """Simulate lifecycle state changing after the locator read, before QR lock."""
+
+    def __init__(self, repository, clock):
+        self.repository = repository
+        self.clock = clock
+
+    def resolve_active_by_digest(self, *, token_digest):
+        return self.repository.resolve_active_by_digest(token_digest=token_digest)
+
+    def lock_active_for_tenant(
+        self, *, business_id, table_id, credential_id, token_digest
+    ):
+        self.repository.revoke(
+            business_id=business_id,
+            credential_id=credential_id,
+            revoked_at=self.clock.now(),
+        )
+        return self.repository.lock_active_for_tenant(
+            business_id=business_id,
+            table_id=table_id,
+            credential_id=credential_id,
+            token_digest=token_digest,
+        )
+
+
 class TableContextApplicationUseCaseTests(TestCase):
     def setUp(self):
         self.business = Business.objects.create(name="Application Use Case Test")
@@ -200,7 +226,7 @@ class TableContextApplicationUseCaseTests(TestCase):
             ).exists()
         )
 
-    def test_qr_bootstrap_fails_if_credential_is_revoked_before_locked_revalidation(self):
+    def test_qr_bootstrap_revalidates_credential_after_locator_read(self):
         credential = self.qrs.create(
             business_id=self.business.pk,
             table_id=self.table.pk,
@@ -209,14 +235,9 @@ class TableContextApplicationUseCaseTests(TestCase):
             issued_at=self.clock.now(),
             actor_id=None,
         )
-        self.qrs.revoke(
-            business_id=self.business.pk,
-            credential_id=credential.credential_id,
-            revoked_at=self.clock.now(),
-        )
         use_case = ResolveQrToken(
             tables=self.tables,
-            credentials=self.qrs,
+            credentials=RevokingDuringBootstrapCredentials(self.qrs, self.clock),
             sessions=self.sessions,
             handoffs=DjangoHandoffRepository(),
             uow_factory=self.uow,
