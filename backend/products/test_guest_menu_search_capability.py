@@ -55,7 +55,7 @@ class GuestMenuSearchCapabilityTests(TestCase):
         )
 
     def test_returns_only_available_items_from_trusted_business(self):
-        result = self.capability.handler({"query": "", "category": "", "limit": 10}, self.context)
+        result = self.capability.handler({"query": "", "category": "", "limit": 10, "offset": 0}, self.context)
         self.assertEqual([item["id"] for item in result["items"]], [self.soup.pk])
         self.assertEqual(result["items"][0]["price"], "8.50")
         self.assertFalse(result["has_more"])
@@ -64,11 +64,11 @@ class GuestMenuSearchCapabilityTests(TestCase):
 
     def test_search_and_category_are_bounded_filters(self):
         result = self.capability.handler(
-            {"query": "tomato", "category": "Food", "limit": 10}, self.context,
+            {"query": "tomato", "category": "Food", "limit": 10, "offset": 0}, self.context,
         )
         self.assertEqual([item["name"] for item in result["items"]], ["Tomato Soup"])
         empty = self.capability.handler(
-            {"query": "tomato", "category": "Dessert", "limit": 10}, self.context,
+            {"query": "tomato", "category": "Dessert", "limit": 10, "offset": 0}, self.context,
         )
         self.assertEqual(empty["items"], [])
 
@@ -79,10 +79,19 @@ class GuestMenuSearchCapabilityTests(TestCase):
                 price=Decimal("4.00"), is_available=True,
             )
         result = self.capability.handler(
-            {"query": "", "category": "", "limit": 2}, self.context,
+            {"query": "", "category": "", "limit": 2, "offset": 0}, self.context,
         )
         self.assertEqual(len(result["items"]), 2)
         self.assertTrue(result["has_more"])
+        self.assertEqual(result["next_offset"], 2)
+        second_page = self.capability.handler(
+            {"query": "", "category": "", "limit": 2, "offset": 2}, self.context,
+        )
+        self.assertFalse(second_page["has_more"])
+        self.assertIsNone(second_page["next_offset"])
+        self.assertTrue(set(row["id"] for row in result["items"]).isdisjoint(
+            row["id"] for row in second_page["items"]
+        ))
 
     def test_handler_fails_closed_without_trusted_tenant(self):
         context = ExecutionContext(
@@ -148,7 +157,7 @@ class GuestMenuSearchCapabilityTests(TestCase):
         result = dispatcher.invoke(
             capability_id="menu.search_items",
             version="1.0.0",
-            input_data={"query": "tomato", "category": "Food", "limit": 5},
+            input_data={"query": "tomato", "category": "Food", "limit": 5, "offset": 0},
             context=context,
         )
 
@@ -207,6 +216,6 @@ class GuestMenuSearchCapabilityTests(TestCase):
             dispatcher.invoke(
                 capability_id="menu.search_items",
                 version="1.0.0",
-                input_data={"query": "", "category": "", "limit": 5},
+                input_data={"query": "", "category": "", "limit": 5, "offset": 0},
                 context=context,
             )
