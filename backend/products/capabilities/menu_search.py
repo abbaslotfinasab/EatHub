@@ -22,13 +22,14 @@ INPUT_SCHEMA = {
         "query": {"type": "string", "maxLength": 100, "default": ""},
         "category": {"type": "string", "maxLength": 80, "default": ""},
         "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+        "offset": {"type": "integer", "minimum": 0, "maximum": 1000, "default": 0},
     },
 }
 OUTPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["items", "has_more"],
+    "required": ["items", "has_more", "next_offset"],
     "properties": {
         "items": {
             "type": "array",
@@ -50,6 +51,7 @@ OUTPUT_SCHEMA = {
             },
         },
         "has_more": {"type": "boolean"},
+        "next_offset": {"type": ["integer", "null"], "minimum": 0},
     },
 }
 
@@ -65,10 +67,12 @@ def build_guest_menu_search_capability(*, repository=None) -> CapabilityDefiniti
             raise CapabilityError("TENANT_CONTEXT_INVALID", "A valid restaurant context is required.")
 
         limit = payload.get("limit", 10)
+        offset = payload.get("offset", 0)
         rows = read_repository.search_table_session_menu_items(
             business_id=int(business_id),
             query=payload.get("query", "").strip(),
             category=payload.get("category", "").strip(),
+            offset=offset,
             limit=limit,
         )
         has_more = len(rows) > limit
@@ -88,6 +92,7 @@ def build_guest_menu_search_capability(*, repository=None) -> CapabilityDefiniti
                 for item in visible
             ],
             "has_more": has_more,
+            "next_offset": offset + limit if has_more else None,
         }
 
     return CapabilityDefinition(
