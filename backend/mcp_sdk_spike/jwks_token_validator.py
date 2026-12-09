@@ -38,8 +38,11 @@ class JwksValidationConfig:
     network_timeout_seconds: float = 3.0
 
     def __post_init__(self) -> None:
-        if not self.issuer or not self.audience:
-            raise ValueError("Exact issuer and resource audience are required.")
+        issuer_url = urlparse(self.issuer)
+        if issuer_url.scheme != "https" or not issuer_url.netloc or issuer_url.username or issuer_url.password:
+            raise ValueError("Issuer must be an absolute HTTPS URL.")
+        if not self.audience:
+            raise ValueError("Exact resource audience is required.")
         parsed = urlparse(self.jwks_url)
         if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
             raise ValueError("JWKS URL must be an absolute HTTPS URL.")
@@ -151,7 +154,7 @@ class JwksAccessTokenValidator:
             authorized_party = claims.get("azp")
             if (
                 not isinstance(client_id, str)
-                or not client_id
+                or not client_id.strip()
                 or (authorized_party is not None and authorized_party != client_id)
             ):
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
@@ -189,7 +192,7 @@ class JwksAccessTokenValidator:
 
             subject = claims["sub"]
             issuer = claims["iss"]
-            if not isinstance(subject, str) or not subject or not isinstance(issuer, str):
+            if not isinstance(subject, str) or not subject.strip() or not isinstance(issuer, str):
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
 
             token_id = claims.get("jti")
