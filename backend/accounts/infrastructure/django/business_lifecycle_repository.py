@@ -1,6 +1,6 @@
 """Django persistence adapter for the Business lifecycle boundary."""
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import Business
@@ -46,6 +46,19 @@ class DjangoBusinessLifecycleRepository:
         Table.objects.filter(pk__in=table_ids, is_active=True).update(
             is_active=False, updated_at=now
         )
-        business.is_active = False
-        business.save(update_fields=("is_active", "updated_at"))
+        # The PostgreSQL trigger rejects every direct is_active transition unless
+        # this transaction explicitly enters the lifecycle write boundary.
+        with connection.cursor() as cursor:
+            if connection.vendor == "postgresql":
+                cursor.execute(
+                    "SELECT set_config(%s, %s, true)",
+                    ["eathub.business_lifecycle_write", "on"],
+                )
+            cursor.execute(
+                "UPDATE accounts_business SET is_active = FALSE, updated_at = %s "
+                "WHERE id = %s AND is_active = TRUE",
+                [now, business_id],
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("Business lifecycle root changed while locked.")
         return True
