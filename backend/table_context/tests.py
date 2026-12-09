@@ -13,6 +13,7 @@ from table_context.models import Table, TableHandoffCode, TableQrCredential, Tab
 from table_context.services import (
     TableContextInvalid,
     consume_handoff_code,
+    consume_handoff_for_oauth,
     deactivate_table,
     issue_qr_credential,
     resolve_qr_token,
@@ -67,6 +68,24 @@ class TableContextLifecycleTests(TestCase):
         consume_handoff_code(resolved.handoff_code)
         with self.assertRaises(TableContextInvalid):
             consume_handoff_code(resolved.handoff_code)
+
+    def test_oauth_handoff_returns_only_minimal_signed_session_binding(self):
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+
+        binding = consume_handoff_for_oauth(resolved.handoff_code)
+
+        self.assertEqual(binding.table_session_id, resolved.table_session_id)
+        self.assertEqual(binding.expires_at, resolved.session_expires_at)
+        self.assertFalse(hasattr(binding, "bearer_credential"))
+        self.assertFalse(hasattr(binding, "business_id"))
+        self.assertFalse(hasattr(binding, "table_id"))
+
+        session = TableSession.objects.get(pk=resolved.table_session_id)
+        self.assertIsNotNone(session.session_token_digest)
+        self.assertEqual(len(session.session_token_digest), 64)
+        with self.assertRaises(TableContextInvalid):
+            consume_handoff_for_oauth(resolved.handoff_code)
 
     def test_qr_rotation_revokes_the_previous_credential(self):
         first = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
