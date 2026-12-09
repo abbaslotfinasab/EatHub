@@ -1,5 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Thread
+
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.db import connection, close_old_connections
+from django.test import TestCase, TransactionTestCase
+from django.utils import timezone
 
 from capabilities.django_adapters import DjangoAuditSink, DjangoIdempotencyStore
 from capabilities.models import AuditEvent, IdempotencyRecord
@@ -21,7 +26,7 @@ class DjangoCapabilityAdapterTests(TestCase):
             request_id="req-1",
             correlation_id="corr-1",
             outcome="success",
-            occurred_at=__import__("django.utils.timezone", fromlist=["now"]).now(),
+            occurred_at=timezone.now(),
         )
 
     def test_audit_event_is_persisted_with_tenant_and_correlation_snapshots(self):
@@ -94,3 +99,59 @@ class DjangoCapabilityAdapterTests(TestCase):
                 operation=fail,
             )
         self.assertFalse(IdempotencyRecord.objects.filter(scope="scope", key="failed").exists())
+
+
+class DjangoIdempotencyConcurrencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def test_concurrent_same_key_executes_operation_once_on_postgresql(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("This concurrency guarantee is validated on PostgreSQL.")
+        entered_operation = Event()
+        release_operation = Event()
+        second_started = Event()
+        operation_calls = []
+        results = []
+        errors = []
+
+        def operation():
+            operation_calls.append("called")
+            entered_operation.set()
+            if not release_operation.wait(timeout=10):
+                raise RuntimeError("test synchronization timed out")
+            return {"created": True}
+
+        def invoke(is_second=False):
+            close_old_connections()
+            try:
+                if is_second:
+                    second_started.set()
+                result = DjangoIdempotencyStore().execute_once(
+                    scope="scope:tenant:42:session:9",
+                    key="same-key",
+                    fingerprint="d" * 64,
+                    operation=operation,
+                )
+                results.append(result)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                close_old_connections()
+
+        first = Thread(target=invoke)
+        first.start()
+        self.assertTrue(entered_operation.wait(timeout=10))
+
+        second = Thread(target=invoke, kwargs={"is_second": True})
+        second.start()
+        self.assertTrue(second_started.wait(timeout=10))
+        release_operation.set()
+
+        first.join(timeout=15)
+        second.join(timeout=15)
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(operation_calls, ["called"])
+        self.assertEqual(results, [{"created": True}, {"created": True}])
+        self.assertEqual(IdempotencyRecord.objects.count(), 1)
