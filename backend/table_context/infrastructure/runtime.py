@@ -141,6 +141,7 @@ def build_deactivate_table() -> DeactivateTable:
 def build_resolve_qr_token() -> ResolveQrToken:
     session_ttl, handoff_ttl = _ttls()
     return ResolveQrToken(
+        tables=DjangoTableRepository(),
         credentials=DjangoQrCredentialRepository(),
         sessions=DjangoTableSessionRepository(),
         handoffs=DjangoHandoffRepository(),
