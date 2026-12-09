@@ -406,3 +406,84 @@ class HandoffConcurrencyTests(TransactionTestCase):
             )
 
         self._assert_qr_scan_fails_after_serialized_mutation(rotate)
+
+    def _assert_handoff_fails_after_serialized_mutation(self, mutate):
+        business = Business.objects.create(name="Handoff Lifecycle Race Test")
+        table = Table.objects.create(business=business, label="T-HANDOFF-RACE")
+        issued = issue_qr_credential(business_id=business.pk, table_id=table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+        handoff_locator_read = Event()
+        mutation_committed = Event()
+
+        from table_context.application.use_cases import TableUnavailable
+        from table_context.infrastructure.runtime import build_consume_handoff_code
+
+        class PausingHandoffRepository:
+            def __init__(self, delegate):
+                self.delegate = delegate
+
+            def get_unconsumed_by_digest(self, *, code_digests, now):
+                # Pause after the untrusted locator read but before the
+                # canonical Business → Table → QR → Session → Handoff locks.
+                result = self.delegate.get_unconsumed_by_digest(
+                    code_digests=code_digests, now=now
+                )
+                handoff_locator_read.set()
+                if not mutation_committed.wait(timeout=10):
+                    raise AssertionError("Lifecycle mutation did not complete.")
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self.delegate, name)
+
+        consumer = build_consume_handoff_code()
+        consumer.handoffs = PausingHandoffRepository(consumer.handoffs)
+
+        def consume():
+            close_old_connections()
+            try:
+                try:
+                    return consumer.execute(raw_code=resolved.handoff_code)
+                except TableUnavailable:
+                    return None
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            consume_future = executor.submit(consume)
+            self.assertTrue(handoff_locator_read.wait(timeout=10))
+            try:
+                mutate(business, table, resolved)
+            finally:
+                mutation_committed.set()
+            result = consume_future.result(timeout=15)
+
+        self.assertIsNone(
+            result,
+            "A handoff must not issue a bearer after its lifecycle mutation commits.",
+        )
+        session = TableSession.objects.get(pk=resolved.table_session_id)
+        handoff = TableHandoffCode.objects.get(table_session=session)
+        self.assertIsNone(session.session_token_digest)
+        self.assertIsNone(handoff.consumed_at)
+
+    def test_handoff_exchange_after_winning_qr_revoke_issues_no_session_bearer(self):
+        def revoke_qr(business, table, resolved):
+            revoke_qr_credential(
+                business_id=business.pk,
+                credential_id=TableSession.objects.get(
+                    pk=resolved.table_session_id
+                ).qr_credential_id,
+            )
+
+        self._assert_handoff_fails_after_serialized_mutation(revoke_qr)
+
+    def test_handoff_exchange_after_winning_session_revoke_issues_no_bearer(self):
+        def revoke_session(business, table, resolved):
+            revoke_table_session(
+                business_id=business.pk,
+                table_session_id=resolved.table_session_id,
+            )
+
+        self._assert_handoff_fails_after_serialized_mutation(revoke_session)
+
