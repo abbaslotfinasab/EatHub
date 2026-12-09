@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from unittest import skipUnless
 
 from django.db import close_old_connections, connection
@@ -315,3 +315,90 @@ class HandoffConcurrencyTests(TransactionTestCase):
                 table=table, revoked_at__isnull=True
             ).exists()
         )
+
+
+    def _assert_qr_scan_fails_after_serialized_mutation(self, mutate):
+        business = Business.objects.create(name="QR Bootstrap Race Test")
+        table = Table.objects.create(business=business, label="T-QR-RACE")
+        issued = issue_qr_credential(business_id=business.pk, table_id=table.pk)
+        locator_read = Event()
+        mutation_committed = Event()
+
+        from table_context.application.use_cases import TableUnavailable
+        from table_context.infrastructure.runtime import build_resolve_qr_token
+
+        class PausingQrRepository:
+            def __init__(self, delegate):
+                self.delegate = delegate
+
+            def resolve_active_by_digest(self, *, token_digest):
+                # Capture a valid locator, then pause before the canonical
+                # Business → Table → QR lock/revalidation phase.
+                result = self.delegate.resolve_active_by_digest(
+                    token_digest=token_digest
+                )
+                locator_read.set()
+                if not mutation_committed.wait(timeout=10):
+                    raise AssertionError("Lifecycle mutation did not complete.")
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self.delegate, name)
+
+        resolver = build_resolve_qr_token()
+        resolver.credentials = PausingQrRepository(resolver.credentials)
+
+        def scan():
+            close_old_connections()
+            try:
+                try:
+                    return resolver.execute(raw_token=issued.raw_token)
+                except TableUnavailable:
+                    return None
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            scan_future = executor.submit(scan)
+            self.assertTrue(locator_read.wait(timeout=10))
+            try:
+                mutate(business, table, issued)
+            finally:
+                mutation_committed.set()
+            result = scan_future.result(timeout=15)
+
+        self.assertIsNone(
+            result,
+            "A stale QR locator must fail after the lifecycle mutation commits.",
+        )
+        self.assertFalse(
+            TableSession.objects.filter(qr_credential__table=table).exists(),
+            "A rejected stale scan must not create a TableSession.",
+        )
+        self.assertFalse(
+            TableHandoffCode.objects.filter(
+                table_session__qr_credential__table=table
+            ).exists(),
+            "A rejected stale scan must not create a handoff.",
+        )
+
+    def test_qr_bootstrap_after_winning_revoke_creates_no_session(self):
+        def revoke(business, table, issued):
+            revoke_qr_credential(
+                business_id=business.pk,
+                credential_id=issued.credential_id,
+            )
+
+        self._assert_qr_scan_fails_after_serialized_mutation(revoke)
+
+    def test_qr_bootstrap_after_winning_rotation_creates_no_session(self):
+        def rotate(business, table, issued):
+            replacement = issue_qr_credential(
+                business_id=business.pk,
+                table_id=table.pk,
+            )
+            self.assertNotEqual(replacement.credential_id, issued.credential_id)
+
+        self._assert_qr_scan_fails_after_serialized_mutation(rotate)
+        # Rotation itself must leave exactly one active credential.
+        # The helper's table is isolated to this test and no scan session exists.
