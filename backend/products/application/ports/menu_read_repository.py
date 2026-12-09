@@ -42,7 +42,7 @@ class MenuReadRepository(Protocol):
 
 
     def search_table_session_menu_items(
-        self, *, business_id: int, query: str, category: str, limit: int
+        self, *, business_id: int, query: str, category: str, offset: int, limit: int
     ) -> tuple[PublicMenuItemReadDTO, ...]:
         """Read available menu items for one server-resolved TableSession tenant."""
         ...
