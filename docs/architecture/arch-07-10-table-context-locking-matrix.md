@@ -271,3 +271,19 @@ This does not make arbitrary direct ORM writes safe: a future `Business.save()`,
 ### PostgreSQL lock-race test added
 
 `accounts.test_business_lifecycle.BusinessLifecyclePostgresConcurrencyTests` now holds the Business → Table locks through the existing TableContext repository in one thread, starts Business deactivation in another thread, verifies deactivation remains blocked until the first transaction releases the root lock, and then asserts the Business/Table/QR/Session descendants are inactive or revoked. The test skips non-PostgreSQL backends. This is test coverage added to the branch, not a claim that the latest CI has run; dispatch itself still has no transaction guard/race test.
+
+## 18. Persistence guard for Business active state
+
+The follow-up implementation closes the ordinary ORM bypass for `Business.is_active`:
+
+- `Business.save()` rejects persisted active-state transitions. This includes accidental reactivation and direct model-save deactivation.
+- `BusinessQuerySet.update()` rejects updates containing `is_active`, covering ordinary `QuerySet.update()` and `bulk_update()` paths that delegate to it.
+- Migration `accounts.0018_guard_business_active_state` installs a PostgreSQL `BEFORE UPDATE OF is_active` trigger. Direct SQL updates are rejected unless the current transaction explicitly sets the transaction-local `eathub.business_lifecycle_write` setting. The trigger also makes reactivation irreversible, even inside the lifecycle write boundary.
+- `DjangoBusinessLifecycleRepository` is the only current writer that sets the transaction-local marker; it does so after locking/revoking descendants and uses a narrowly scoped SQL update for the root row. The marker is transaction-local and is cleared automatically at transaction end.
+- SQLite remains usable for local development/tests: model-save and QuerySet guards apply there, while the PostgreSQL trigger is installed only on PostgreSQL.
+
+Focused tests now cover direct model-save rejection, QuerySet update rejection, PostgreSQL raw-SQL trigger rejection, irreversible reactivation, and the existing deactivation lifecycle/race behavior.
+
+### Security boundary and limitations
+
+The PostgreSQL trigger protects against accidental or unreviewed ORM/raw-SQL writes using the application's normal database connection. It is not a defense against a fully compromised database role that can execute arbitrary SQL and deliberately set the same custom transaction-local GUC. Production DB credentials must remain private to the application; privileged operators can still alter schema/triggers. The PostgreSQL trigger migration and exact-head CI must pass before this guard is considered validated. Guest dispatch TOCTOU, end-to-end QR bootstrap vs Business deactivation race, provider OAuth/JWKS, production ASGI composition, production adapter wiring and a real guest-safe capability remain open.
