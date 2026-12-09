@@ -49,3 +49,9 @@ def audit_event(definition: CapabilityDefinition, context: ExecutionContext,
         outcome=outcome,
         occurred_at=datetime.now(timezone.utc),
     )
+
+
+class AtomicUnitOfWork(Protocol):
+    """Run a callback inside the same durable transaction as related writes."""
+
+    def run(self, operation: Callable[[], Any]) -> Any: ...
