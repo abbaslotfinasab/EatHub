@@ -102,3 +102,12 @@ Descope remains only a conditional POC lead; WorkOS is a fallback comparator. Ne
 ## Guest menu adapter composition
 
 `django_adapter_composition.py` provides `build_guest_menu_mcp_capability_adapter(...)` as an explicit local/test composition. It binds the guest menu registry to the canonical `menu.search_items` MCP tool name and version, uses the Django-backed dispatcher with the mandatory TableSession lifecycle guard, and requires caller-supplied authentication/scope/rate-limit dependencies. It is not a production endpoint and must not be wired into `EatHub.asgi` until the remaining OAuth, Redis, host-compatibility and operational release gates are reviewed.
+
+
+## Configured JWKS access-token validator
+
+`jwks_token_validator.py` adds a provider-neutral RFC 9068-style JWT access-token validator for a configured issuer, resource audience and HTTPS JWKS URL. It enforces an asymmetric algorithm allow-list, access-token `typ`, key ID, signature, exact issuer, resource audience membership, expiry/not-before/issued-at, maximum token lifetime, client identity consistency, scopes and mutually exclusive member/guest principal claims. PyJWKClient refreshes the JWKS set when a previously unseen key ID is encountered.
+
+The cryptographic spike tests generate local RSA keys and cover valid guest claims, wrong issuer/audience, expiry/not-before, excessive lifetime, wrong token type/algorithm, invalid signatures, unknown key IDs, client identity mismatch, guest/member binding rules and key rotation. No external identity provider or network endpoint is contacted by these tests.
+
+This is not provider selection and does not issue OAuth tokens, implement Authorization Code + PKCE/CIMD/DCR, introspect opaque tokens, or implement provider logout/revocation APIs. Production must configure the exact provider issuer/JWKS/resource profile after the bake-off; provider-specific claim mapping and revocation behavior require an explicit adapter and end-to-end POC. Live EatHub TableSession and Membership checks remain mandatory even for a cryptographically valid JWT.
