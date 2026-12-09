@@ -3,6 +3,7 @@ from datetime import datetime, timezone as datetime_timezone
 from django.test import TestCase
 
 from accounts.models import Business
+from accounts.composition import deactivate_business
 from table_context.application.session_revocation import (
     RevokeTableSession,
     TableSessionUnavailable,
@@ -63,8 +64,7 @@ class TableSessionRevocationLockTests(TestCase):
         self.assertIsNone(self.session.revoked_at)
 
     def test_revoke_fails_closed_for_inactive_business(self):
-        self.business.is_active = False
-        self.business.save(update_fields=("is_active", "updated_at"))
+        deactivate_business().execute(business_id=self.business.pk)
         with self.assertRaises(TableSessionUnavailable):
             self.use_case.execute(
                 business_id=self.business.pk, session_id=self.session.pk
