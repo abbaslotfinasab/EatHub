@@ -31,8 +31,13 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         self.material = FakeMaterial()
 
     def test_qr_resolution_creates_fresh_session_and_handoff_atomically(self):
+        tables = Mock()
+        tables.lock_for_tenant.return_value = object()
         credentials = Mock()
         credentials.resolve_active_by_digest.return_value = SimpleNamespace(
+            credential_id=8, business_id=3, table_id=5
+        )
+        credentials.lock_active_for_tenant.return_value = SimpleNamespace(
             credential_id=8, business_id=3, table_id=5
         )
         sessions = Mock()
@@ -45,7 +50,7 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         )
         uow = MagicMock()
         use_case = ResolveQrToken(
-            credentials=credentials, sessions=sessions, handoffs=handoffs,
+            tables=tables, credentials=credentials, sessions=sessions, handoffs=handoffs,
             uow_factory=lambda: uow, clock=self.clock, material=self.material,
             session_ttl=timedelta(minutes=60), handoff_ttl=timedelta(minutes=5),
         )
@@ -54,6 +59,11 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         self.assertEqual(result.table_id, 5)
         self.assertEqual(result.table_session_id, 13)
         self.assertEqual(result.handoff_code, "raw-handoff")
+        tables.lock_for_tenant.assert_called_once_with(business_id=3, table_id=5)
+        credentials.lock_active_for_tenant.assert_called_once_with(
+            business_id=3, table_id=5, credential_id=8,
+            token_digest="qr:opaque-qr:old",
+        )
         sessions.create.assert_called_once_with(
             business_id=3, credential_id=8,
             expires_at=self.clock.now() + timedelta(minutes=60),
@@ -63,11 +73,12 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         uow.__exit__.assert_called_once()
 
     def test_qr_resolution_rejects_unknown_digest(self):
+        tables = Mock()
         credentials = Mock()
         credentials.resolve_active_by_digest.return_value = None
         sessions, handoffs = Mock(), Mock()
         use_case = ResolveQrToken(
-            credentials=credentials, sessions=sessions, handoffs=handoffs,
+            tables=tables, credentials=credentials, sessions=sessions, handoffs=handoffs,
             uow_factory=lambda: MagicMock(), clock=self.clock, material=self.material,
             session_ttl=timedelta(minutes=60), handoff_ttl=timedelta(minutes=5),
         )
