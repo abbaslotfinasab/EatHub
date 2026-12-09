@@ -185,3 +185,33 @@ class DjangoMenuReadRepository:
             .first()
         )
         return None if item is None else self._public_menu_item_dto(item)
+
+
+    def search_table_session_menu_items(
+        self, *, business_id: int, query: str, category: str, limit: int,
+    ):
+        """Return available menu items for one trusted TableSession tenant.
+
+        Unlike public-slug discovery, this query accepts only the server-resolved
+        business ID from ExecutionContext and never accepts a tenant selector
+        from capability arguments.
+        """
+        business = Business.objects.filter(pk=business_id, is_active=True).first()
+        if business is None:
+            return ()
+
+        items = MenuItem.objects.filter(
+            business_id=business.pk,
+            business__is_active=True,
+            menu__business_id=business.pk,
+            menu__is_active=True,
+            is_available=True,
+        ).select_related("menu").order_by("menu__sort_order", "menu_id", "pk")
+        if query:
+            items = items.filter(Q(name__icontains=query) | Q(description__icontains=query))
+        if category:
+            items = items.filter(menu__category__iexact=category)
+
+        # Fetch one extra row to signal truncation without an unbounded count().
+        rows = tuple(items[: limit + 1])
+        return tuple(self._public_menu_item_dto(row) for row in rows)
