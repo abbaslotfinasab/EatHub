@@ -6,6 +6,7 @@ from table_context.application.use_cases import (
     DeactivateTable,
     IssueQrCredential,
     RevokeQrCredential,
+    ResolveQrToken,
     TableUnavailable,
 )
 from table_context.infrastructure.repositories import (
@@ -29,6 +30,17 @@ class FixedMaterial:
 
     def issue_qr(self):
         return self.token, self.digest, "test-v1"
+
+
+class FixedSecretMaterial:
+    def __init__(self, qr_digest):
+        self.qr_digest = qr_digest
+
+    def candidates(self, purpose, raw_value):
+        return (self.qr_digest,)
+
+    def issue(self, purpose):
+        return ("one-time-handoff", "h" * 64, "test-v1")
 
 
 class TableContextApplicationUseCaseTests(TestCase):
@@ -155,6 +167,73 @@ class TableContextApplicationUseCaseTests(TestCase):
         self.assertIsNone(
             TableQrCredential.objects.get(pk=credential.credential_id).revoked_at
         )
+
+    def test_qr_bootstrap_locks_parent_chain_before_creating_session_and_handoff(self):
+        credential = self.qrs.create(
+            business_id=self.business.pk,
+            table_id=self.table.pk,
+            token_digest="7" * 64,
+            key_version="v1",
+            issued_at=self.clock.now(),
+            actor_id=None,
+        )
+        use_case = ResolveQrToken(
+            tables=self.tables,
+            credentials=self.qrs,
+            sessions=self.sessions,
+            handoffs=__import__(
+                "table_context.infrastructure.repositories",
+                fromlist=["DjangoHandoffRepository"],
+            ).DjangoHandoffRepository(),
+            uow_factory=self.uow,
+            clock=self.clock,
+            material=FixedSecretMaterial("7" * 64),
+            session_ttl=__import__("datetime").timedelta(minutes=30),
+            handoff_ttl=__import__("datetime").timedelta(minutes=5),
+        )
+        result = use_case.execute(raw_token="opaque-qr-token")
+        self.assertEqual(result.business_id, self.business.pk)
+        self.assertEqual(result.table_id, self.table.pk)
+        session = TableSession.objects.get(pk=result.table_session_id)
+        self.assertEqual(session.qr_credential_id, credential.credential_id)
+        self.assertTrue(
+            __import__("table_context.models", fromlist=["TableHandoffCode"])
+            .TableHandoffCode.objects.filter(
+                table_session=session, code_digest="h" * 64
+            ).exists()
+        )
+
+    def test_qr_bootstrap_fails_if_credential_is_revoked_before_locked_revalidation(self):
+        credential = self.qrs.create(
+            business_id=self.business.pk,
+            table_id=self.table.pk,
+            token_digest="8" * 64,
+            key_version="v1",
+            issued_at=self.clock.now(),
+            actor_id=None,
+        )
+        self.qrs.revoke(
+            business_id=self.business.pk,
+            credential_id=credential.credential_id,
+            revoked_at=self.clock.now(),
+        )
+        use_case = ResolveQrToken(
+            tables=self.tables,
+            credentials=self.qrs,
+            sessions=self.sessions,
+            handoffs=__import__(
+                "table_context.infrastructure.repositories",
+                fromlist=["DjangoHandoffRepository"],
+            ).DjangoHandoffRepository(),
+            uow_factory=self.uow,
+            clock=self.clock,
+            material=FixedSecretMaterial("8" * 64),
+            session_ttl=__import__("datetime").timedelta(minutes=30),
+            handoff_ttl=__import__("datetime").timedelta(minutes=5),
+        )
+        with self.assertRaises(TableUnavailable):
+            use_case.execute(raw_token="opaque-qr-token")
+        self.assertFalse(TableSession.objects.filter(qr_credential=credential.credential_id).exists())
 
     def test_deactivate_table_revokes_qrs_and_sessions_within_tenant(self):
         credential = self.qrs.create(
