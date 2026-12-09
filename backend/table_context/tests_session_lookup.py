@@ -4,6 +4,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from accounts.models import Business
+from accounts.composition import deactivate_business
 from table_context.infrastructure.session_lookup import DjangoActiveTableSessionReader
 from table_context.models import Table, TableQrCredential, TableSession
 from table_context.services import TableContextInvalid, resolve_table_session_id
@@ -94,8 +95,7 @@ class ActiveTableSessionLookupTests(TestCase):
         inactive_business_session = self.create_session(
             session_token_digest="e" * 64,
         )
-        self.business.is_active = False
-        self.business.save(update_fields=("is_active", "updated_at"))
+        deactivate_business().execute(business_id=self.business.pk)
         self.assertIsNone(
             self.reader.resolve_active_by_id(
                 session_id=inactive_business_session.pk, now=self.now
