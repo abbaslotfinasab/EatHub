@@ -5,10 +5,14 @@ from django.db import connection, close_old_connections
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
-from capabilities.django_adapters import DjangoAuditSink, DjangoIdempotencyStore
+from capabilities.django_adapters import DjangoAtomicUnitOfWork, DjangoAuditSink, DjangoIdempotencyStore
+from capabilities.dispatcher import CapabilityDispatcher
+from capabilities.policy import CapabilityPolicy
+from capabilities.registry import CapabilityDefinition, CapabilityRegistry
+from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.models import AuditEvent, IdempotencyRecord
 from capabilities.ports import InvocationAuditEvent
-from capabilities.types import CapabilityError
+from capabilities.types import (ActorContext, ActorType, Availability, CapabilityError, Effect, ExecutionContext, IdempotencyMode, Risk, TenantContext, TenantMode)
 
 
 class DjangoCapabilityAdapterTests(TestCase):
@@ -154,3 +158,90 @@ class DjangoIdempotencyConcurrencyTests(TransactionTestCase):
         self.assertEqual(operation_calls, ["called"])
         self.assertEqual(results, [{"created": True}, {"created": True}])
         self.assertEqual(IdempotencyRecord.objects.count(), 1)
+
+
+
+class AtomicDispatchAuditTests(TestCase):
+    def test_success_audit_failure_rolls_back_domain_and_idempotency_rows(self):
+        class FailSuccessAuditSink:
+            def __init__(self):
+                self.delegate = DjangoAuditSink()
+
+            def record(self, event):
+                if event.outcome == "success":
+                    raise RuntimeError("simulated audit persistence failure")
+                self.delegate.record(event)
+
+        registry = CapabilityRegistry()
+
+        def handler(_data, _context):
+            # Stand-in for a domain write performed by the capability handler.
+            IdempotencyRecord.objects.create(
+                scope="domain-write", key="created", fingerprint="e" * 64,
+            )
+            return {"ok": True}
+
+        registry.register(CapabilityDefinition(
+            capability_id="test.atomic_write",
+            version="1.0.0",
+            summary="Atomic test write",
+            description="Exercises audit/idempotency transaction coupling.",
+            input_schema={"type": "object", "additionalProperties": False},
+            output_schema={
+                "type": "object",
+                "required": ["ok"],
+                "properties": {"ok": {"type": "boolean"}},
+                "additionalProperties": False,
+            },
+            handler=handler,
+            allowed_actor_types=frozenset({ActorType.CUSTOMER}),
+            tenant_mode=TenantMode.PUBLIC,
+            effect=Effect.WRITE,
+            idempotency=IdempotencyMode.REQUIRED,
+            risk=Risk.LOW,
+            allowed_disclosure_purposes=frozenset({"test"}),
+            availability=Availability.IMPLEMENTED,
+        ))
+
+        class RateLimiter:
+            def check(self, **_kwargs):
+                return None
+
+        dispatcher = CapabilityDispatcher(
+            registry=registry,
+            validator=JsonSchema202012Validator(),
+            policy=CapabilityPolicy(),
+            audit_sink=FailSuccessAuditSink(),
+            rate_limiter=RateLimiter(),
+            idempotency_store=DjangoIdempotencyStore(),
+            atomic_unit_of_work=DjangoAtomicUnitOfWork(),
+        )
+        context = ExecutionContext(
+            actor=ActorContext(ActorType.CUSTOMER, actor_id="customer-1"),
+            tenant=TenantContext(),
+            channel="test",
+            disclosure_purpose="test",
+            request_id="atomic-request",
+            correlation_id="atomic-correlation",
+            idempotency_key="atomic-key",
+        )
+
+        with self.assertRaises(CapabilityError) as raised:
+            dispatcher.invoke(
+                capability_id="test.atomic_write",
+                version="1.0.0",
+                input_data={},
+                context=context,
+            )
+
+        self.assertEqual(raised.exception.code, "INTERNAL_ERROR")
+        self.assertFalse(IdempotencyRecord.objects.filter(scope="domain-write").exists())
+        self.assertFalse(
+            IdempotencyRecord.objects.filter(scope__contains="test.atomic_write").exists()
+        )
+        self.assertEqual(
+            AuditEvent.objects.filter(
+                correlation_id="atomic-correlation", outcome="failed"
+            ).count(),
+            1,
+        )
