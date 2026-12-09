@@ -266,3 +266,8 @@ The first supported Business deactivation path is now implemented on this branch
 ### Remaining enforcement and validation
 
 This does not make arbitrary direct ORM writes safe: a future `Business.save()`, `QuerySet.update(is_active=...)`, SQL script, or management command could still bypass the application use case. Supported application/admin writes must use the lifecycle boundary; direct low-level writes remain prohibited by convention until guarded at the persistence layer. A PostgreSQL concurrency test proving Business deactivation serializes against QR bootstrap/session issuance and the future guest dispatch guard is still required. Do not claim dispatch TOCTOU is closed or wire guest dispatch yet.
+
+
+### PostgreSQL lock-race test added
+
+`accounts.test_business_lifecycle.BusinessLifecyclePostgresConcurrencyTests` now holds the Business → Table locks through the existing TableContext repository in one thread, starts Business deactivation in another thread, verifies deactivation remains blocked until the first transaction releases the root lock, and then asserts the Business/Table/QR/Session descendants are inactive or revoked. The test skips non-PostgreSQL backends. This is test coverage added to the branch, not a claim that the latest CI has run; dispatch itself still has no transaction guard/race test.
