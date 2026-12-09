@@ -112,3 +112,34 @@ class RedisRateLimiter:
                 "The request rate limit has been exceeded.",
                 retryable=True,
             )
+
+
+def build_redis_rate_limiter():
+    """Build the production adapter from explicit Django settings; never invent quotas."""
+    from django.conf import settings
+    from redis import Redis
+
+    redis_url = getattr(settings, "CAPABILITY_RATE_LIMIT_REDIS_URL", None)
+    raw_policies = getattr(settings, "CAPABILITY_RATE_LIMIT_POLICIES", {})
+    if not redis_url or not isinstance(raw_policies, Mapping) or not raw_policies:
+        raise CapabilityError(
+            "RATE_LIMIT_BACKEND_UNAVAILABLE",
+            "Capability execution is temporarily unavailable.",
+            retryable=True,
+        )
+    try:
+        policies = {
+            name: RateLimitPolicy.from_mapping(value)
+            for name, value in raw_policies.items()
+            if isinstance(name, str) and name
+        }
+        if len(policies) != len(raw_policies):
+            raise ValueError("Rate-limit policy names must be non-empty strings.")
+        client = Redis.from_url(redis_url, decode_responses=False)
+    except Exception as exc:
+        raise CapabilityError(
+            "RATE_LIMIT_BACKEND_UNAVAILABLE",
+            "Capability execution is temporarily unavailable.",
+            retryable=True,
+        ) from exc
+    return RedisRateLimiter(client=client, policies=policies)
