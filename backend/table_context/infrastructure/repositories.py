@@ -171,8 +171,36 @@ class DjangoTableSessionRepository:
         ).filter(**filters).first()
         return _session_record(row) if row else None
 
+    def get_for_tenant(self, *, business_id, session_id):
+        row = TableSession.objects.select_related(
+            "qr_credential", "qr_credential__table"
+        ).filter(
+            pk=session_id,
+            qr_credential__table__business_id=business_id,
+        ).first()
+        return _session_record(row) if row else None
+
+    def lock_unissued_active_for_tenant(
+        self, *, business_id, table_id, credential_id, session_id, now
+    ):
+        row = TableSession.objects.select_for_update(of=("self",)).select_related(
+            "qr_credential", "qr_credential__table", "qr_credential__table__business"
+        ).filter(
+            pk=session_id,
+            qr_credential_id=credential_id,
+            qr_credential__table_id=table_id,
+            qr_credential__table__business_id=business_id,
+            session_token_digest__isnull=True,
+            revoked_at__isnull=True,
+            expires_at__gt=now,
+            qr_credential__revoked_at__isnull=True,
+            qr_credential__table__is_active=True,
+            qr_credential__table__business__is_active=True,
+        ).first()
+        return _session_record(row) if row else None
+
     def issue_token(self, *, business_id, session_id, token_digest, key_version, issued_at):
-        row = TableSession.objects.select_for_update().select_related(
+        row = TableSession.objects.select_for_update(of=("self",)).select_related(
             "qr_credential", "qr_credential__table", "qr_credential__table__business"
         ).filter(
             pk=session_id,
@@ -210,6 +238,17 @@ class DjangoTableSessionRepository:
 
 
 class DjangoHandoffRepository:
+    def get_unconsumed_by_digest(self, *, code_digests, now):
+        row = TableHandoffCode.objects.select_related(
+            "table_session", "table_session__qr_credential",
+            "table_session__qr_credential__table",
+        ).filter(
+            code_digest__in=code_digests,
+            consumed_at__isnull=True,
+            expires_at__gt=now,
+        ).first()
+        return _handoff_record(row) if row else None
+
     def resolve_unconsumed_by_digest(self, *, code_digests, now):
         row = TableHandoffCode.objects.select_related(
             "table_session", "table_session__qr_credential",
@@ -240,28 +279,32 @@ class DjangoHandoffRepository:
         )
         return _handoff_record(row)
 
-    def consume_once(self, *, business_id, code_digests, now):
-        filters = {
-            "code_digest__in": code_digests,
-            "consumed_at__isnull": True,
-            "expires_at__gt": now,
-            "table_session__revoked_at__isnull": True,
-            "table_session__expires_at__gt": now,
-            "table_session__qr_credential__revoked_at__isnull": True,
-            "table_session__qr_credential__table__is_active": True,
-            "table_session__qr_credential__table__business__is_active": True,
-        }
-        if business_id is not None:
-            filters["table_session__qr_credential__table__business_id"] = business_id
+    def consume_locked(
+        self, *, business_id, session_id, handoff_id, code_digests, now
+    ):
         row = TableHandoffCode.objects.select_for_update(of=("self",)).select_related(
             "table_session", "table_session__qr_credential",
             "table_session__qr_credential__table",
-        ).filter(**filters).first()
+        ).filter(
+            pk=handoff_id,
+            code_digest__in=code_digests,
+            table_session_id=session_id,
+            table_session__qr_credential__table__business_id=business_id,
+            consumed_at__isnull=True,
+            expires_at__gt=now,
+            table_session__revoked_at__isnull=True,
+            table_session__expires_at__gt=now,
+            table_session__session_token_digest__isnull=True,
+            table_session__qr_credential__revoked_at__isnull=True,
+            table_session__qr_credential__table__is_active=True,
+            table_session__qr_credential__table__business__is_active=True,
+        ).first()
         if row is None:
             return None
         row.consumed_at = now
         row.save(update_fields=("consumed_at", "updated_at"))
         return _handoff_record(row)
+
 
 
 class DjangoUnitOfWork:
