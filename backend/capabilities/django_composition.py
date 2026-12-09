@@ -1,7 +1,7 @@
 """Django-backed CapabilityDispatcher composition with mandatory guest lifecycle guard."""
 from __future__ import annotations
 
-from capabilities.django_adapters import DjangoAuditSink, DjangoIdempotencyStore
+from capabilities.django_adapters import DjangoAtomicUnitOfWork, DjangoAuditSink, DjangoIdempotencyStore
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.policy import CapabilityPolicy
 from capabilities.redis_rate_limiter import build_redis_rate_limiter
@@ -20,5 +20,6 @@ def build_django_capability_dispatcher(*, registry, rate_limiter=None):
         audit_sink=DjangoAuditSink(),
         rate_limiter=rate_limiter or build_redis_rate_limiter(),
         idempotency_store=DjangoIdempotencyStore(),
+        atomic_unit_of_work=DjangoAtomicUnitOfWork(),
         guest_invocation_guard=build_guest_table_session_invocation_guard(),
     )
