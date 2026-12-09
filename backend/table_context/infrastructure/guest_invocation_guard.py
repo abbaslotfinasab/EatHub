@@ -93,7 +93,13 @@ class DjangoGuestTableSessionInvocationGuard:
 
     @staticmethod
     def _positive_id(value: str | None) -> int | None:
-        if not isinstance(value, str) or not value.isdecimal():
+        if (
+            not isinstance(value, str)
+            or not value.isascii()
+            or not value.isdecimal()
+            or value.startswith("0")
+            or len(value) > 19
+        ):
             return None
         parsed = int(value)
-        return parsed if parsed > 0 else None
+        return parsed if 0 < parsed <= 9223372036854775807 else None
