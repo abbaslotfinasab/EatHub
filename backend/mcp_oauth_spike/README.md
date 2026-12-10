@@ -14,3 +14,8 @@ implementation and security review must cover authorization consent, client
 registration policy, redirect URI policy, resource/audience binding, token
 introspection and revocation, OAuth-scope separation from EatHub RBAC,
 ExternalIdentity persistence/linking, and MCP request authentication.
+
+
+## Next implementation gate
+
+Source-level review of DOT 3.4.2 identified the request-aware validator hook and the token-storage/refresh-retry interaction. See [RFC9068_MEMBER_POC_DESIGN.md](RFC9068_MEMBER_POC_DESIGN.md) for the member-only issuance contract, revocation requirements, Guest isolation, and required end-to-end tests. This design document does not claim that JWT issuance or refresh/revocation integration has been implemented.
