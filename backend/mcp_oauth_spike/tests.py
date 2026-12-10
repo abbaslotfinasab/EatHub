@@ -138,3 +138,31 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self.token["expires_in"] = 901
         with self.assertRaises(FatalClientError):
             issue_member_access_token(self.token, self.request, now=self.now)
+
+
+    def test_validator_rejects_non_member_grant_types_and_delegates_storage(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from oauth2_provider.oauth2_validators import OAuth2Validator
+        from mcp_oauth_spike.jwt_issuer import EatHubMemberJWTValidator
+
+        validator = EatHubMemberJWTValidator()
+        token = {"expires_in": 900, "scope": "eathub:mcp:read"}
+        request = SimpleNamespace(grant_type="authorization_code")
+
+        with (
+            patch.object(validator, "_check_and_set_request_resource") as check_resource,
+            patch("mcp_oauth_spike.jwt_issuer.issue_member_access_token", return_value="signed.jwt") as issue,
+            patch.object(OAuth2Validator, "_save_bearer_token", return_value="persisted") as persist,
+        ):
+            result = validator._save_bearer_token(token, request)
+
+        self.assertEqual(result, "persisted")
+        check_resource.assert_called_once_with(request)
+        issue.assert_called_once_with(token, request)
+        persist.assert_called_once_with(token, request)
+
+        request.grant_type = "client_credentials"
+        with self.assertRaises(FatalClientError):
+            validator._save_bearer_token(token, request)
