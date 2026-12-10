@@ -1,5 +1,4 @@
 from decimal import Decimal
-from uuid import uuid4
 
 from rest_framework import status
 from rest_framework.test import APITestCase
