@@ -349,6 +349,60 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         self.assertEqual(replay.status_code, 400)
         self.assertEqual(replay.json().get("error"), "invalid_grant")
 
+    def _refresh_access_token(self, refresh_token):
+        return self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": self.application.client_id,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+
+    def test_refresh_rotation_and_reuse_revokes_the_entire_token_family(self):
+        from oauth2_provider.models import RefreshToken
+
+        verifier, challenge = self._pkce_pair()
+        code = self._authorization_code(challenge=challenge)
+        initial_response = self._exchange_code(code, verifier)
+        self.assertEqual(
+            initial_response.status_code,
+            200,
+            initial_response.content.decode("utf-8", errors="replace"),
+        )
+        initial_refresh = initial_response.json()["refresh_token"]
+
+        rotated_response = self._refresh_access_token(initial_refresh)
+        self.assertEqual(
+            rotated_response.status_code,
+            200,
+            rotated_response.content.decode("utf-8", errors="replace"),
+        )
+        rotated_payload = rotated_response.json()
+        rotated_refresh = rotated_payload["refresh_token"]
+        self.assertNotEqual(rotated_refresh, initial_refresh)
+        self.assertTrue(rotated_payload["access_token"].startswith("ey"))
+
+        # The consumed credential remains as a revocation tombstone so DOT can
+        # detect reuse; raw refresh credentials must not be stored in plaintext.
+        consumed = RefreshToken.objects.get(user=self.user, revoked__isnull=False)
+        self.assertNotEqual(consumed.token, initial_refresh)
+        self.assertTrue(consumed.token_family)
+
+        replay_response = self._refresh_access_token(initial_refresh)
+        self.assertEqual(replay_response.status_code, 400)
+        self.assertEqual(replay_response.json().get("error"), "invalid_grant")
+
+        family = RefreshToken.objects.filter(token_family=consumed.token_family)
+        self.assertGreaterEqual(family.count(), 2)
+        self.assertFalse(family.filter(revoked__isnull=True).exists())
+
+        # Reuse detection compromises the session, not just the replayed row.
+        latest_replay = self._refresh_access_token(rotated_refresh)
+        self.assertEqual(latest_replay.status_code, 400)
+        self.assertEqual(latest_replay.json().get("error"), "invalid_grant")
+
     def test_wrong_pkce_verifier_is_rejected(self):
         verifier, challenge = self._pkce_pair()
         code = self._authorization_code(challenge=challenge)
