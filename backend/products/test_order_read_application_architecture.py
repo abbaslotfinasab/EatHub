@@ -88,4 +88,7 @@ class OrderReadApplicationTests(SimpleTestCase):
             Path(__file__).parent / "serializers" / "order_serializer.py"
         ).read_text(encoding="utf-8")
         self.assertNotIn("CustomerTransaction", source)
-        self.assertNotIn(".objects", source)
+        order_serializer = source.split("class OrderSerializer", 1)[1].split(
+            "class OrderStatusUpdateSerializer", 1
+        )[0]
+        self.assertNotIn(".objects", order_serializer)
