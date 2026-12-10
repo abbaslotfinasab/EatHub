@@ -336,6 +336,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
         self.assertEqual(claims["sub"], str(self.user.pk))
         self.assertEqual(claims["client_id"], self.application.client_id)
+        self.assertEqual(claims["principal_kind"], "restaurant_member")
         self.assertEqual(claims["scope"], "eathub:mcp:read")
         self.assertEqual(claims["token_use"], "access")
         self.assertEqual(payload["token_type"].lower(), "bearer")
