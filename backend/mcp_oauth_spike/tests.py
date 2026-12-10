@@ -95,7 +95,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self.assertEqual(claims["sub"], "42")
         self.assertEqual(claims["client_id"], "public-client-123")
         self.assertEqual(claims["scope"], "eathub:mcp:read")
-        self.assertEqual(claims["iat"], int(self.now.timestamp()))
+        self.assertEqual(claims["iat"], int(issued_at.timestamp()))
         self.assertEqual(claims["exp"] - claims["iat"], 900)
         self.assertEqual(claims["token_use"], "access")
         self.assertEqual(encode.call_args.kwargs["algorithm"], "RS256")
@@ -105,6 +105,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         )
 
     def test_real_rs256_signature_verifies_with_public_key(self):
+        from datetime import datetime, timezone
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
         from django.test import override_settings
@@ -122,8 +123,9 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
 
+        issued_at = datetime.now(timezone.utc)
         with override_settings(MCP_OAUTH_JWT_PRIVATE_KEY=private_pem.decode("ascii")):
-            encoded = issue_member_access_token(self.token, self.request, now=self.now)
+            encoded = issue_member_access_token(self.token, self.request, now=issued_at)
 
         header = jwt.get_unverified_header(encoded)
         self.assertEqual(header["alg"], "RS256")
