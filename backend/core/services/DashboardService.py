@@ -22,15 +22,19 @@ from products.models import Order, OrderItem
 class DashboardService:
 
     @classmethod
-    def get_dashboard(cls, business_id, sales_period="weekly"):
-        return {
+    def get_dashboard(
+        cls, business_id, sales_period="weekly", include_recent_orders=True
+    ):
+        data = {
             "stats": cls.get_stats(business_id),
             "sales_chart": cls.get_sales_chart(business_id, period=sales_period),
-            "recent_orders": cls.get_recent_orders(business_id),
             "inventory_alerts": cls.get_inventory_alerts(business_id),
             "top_products": cls.get_top_products(business_id),
             "activities": cls.get_activities(business_id),
         }
+        if include_recent_orders:
+            data["recent_orders"] = cls.get_recent_orders(business_id)
+        return data
 
     @classmethod
     def get_stats(cls, business_id):
@@ -46,7 +50,7 @@ class DashboardService:
 
         today_sales = (
             today_orders.filter(
-                payment_status= Order.PaymentStatus.PAID
+                payment_status=Order.PaymentStatus.PAID
             ).aggregate(
                 total=Coalesce(
                     Sum("total_amount"),
@@ -155,7 +159,6 @@ class DashboardService:
             Order.objects.filter(
                 business_id=business_id,
                 created_at__date=today,
-
             )
             .select_related("customer")
             .order_by("-created_at", "-id")
@@ -190,9 +193,7 @@ class DashboardService:
                     output_field=CharField(),
                 ),
             )
-            .values(
-                "product_key",
-            )
+            .values("product_key")
             .annotate(
                 menu_item=Min("menu_item"),
                 menu_item_name=Min("menu_item_name"),
@@ -237,9 +238,7 @@ class DashboardService:
     def get_activities(cls, business_id):
         activities = (
             ActivityLog.objects
-            .filter(
-                business_id=business_id,
-            )
+            .filter(business_id=business_id)
             .select_related("user")
             .order_by("-created_at")[:10]
         )
@@ -247,21 +246,11 @@ class DashboardService:
         return [
             {
                 "id": activity.id,
-
                 "title": activity.title,
-
                 "description": activity.description,
-
                 "action": activity.action,
-
-                "user": (
-                    activity.user.name
-                    if activity.user
-                    else None
-                ),
-
+                "user": activity.user.name if activity.user else None,
                 "created_at": activity.created_at,
             }
-
             for activity in activities
         ]
