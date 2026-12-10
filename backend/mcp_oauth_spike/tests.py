@@ -1,13 +1,13 @@
-"""Compatibility checks for the candidate Django OAuth Toolkit release.
+"""Compatibility and security-configuration checks for the DOT spike.
 
-These tests prove only that the authorization-server discovery endpoint can
-run with EatHub's current Django settings. They do not certify OAuth flows,
-MCP token verification, account linking, or production readiness.
+These tests do not certify OAuth flows, JWT issuance, MCP token verification,
+account linking, or production readiness.
 """
 
 import os
 from unittest import skipUnless
 
+from django.conf import settings
 from django.test import SimpleTestCase
 
 
@@ -32,3 +32,23 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         metadata = response.json()
         self.assertIn("authorization_code", metadata["grant_types_supported"])
         self.assertEqual(metadata["code_challenge_methods_supported"], ["S256"])
+
+    def test_refresh_tokens_rotate_and_reuse_protection_is_enabled(self):
+        provider = settings.OAUTH2_PROVIDER
+
+        self.assertTrue(provider["ROTATE_REFRESH_TOKEN"])
+        self.assertTrue(provider["REFRESH_TOKEN_REUSE_PROTECTION"])
+        self.assertTrue(provider["COMPLIANT_BCP_RFC9700_REFRESH_TOKEN"])
+
+    def test_bearer_tokens_are_redacted_at_rest_without_refresh_grace(self):
+        provider = settings.OAUTH2_PROVIDER
+
+        self.assertTrue(provider["COMPLIANT_BCP_RFC9700_TOKEN_STORAGE"])
+        self.assertEqual(provider["REFRESH_TOKEN_GRACE_PERIOD_SECONDS"], 0)
+
+    def test_pkce_is_required_and_plain_method_is_rejected(self):
+        provider = settings.OAUTH2_PROVIDER
+
+        self.assertTrue(provider["PKCE_REQUIRED"])
+        self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_METHOD"])
+        self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_REQUIRED"])
