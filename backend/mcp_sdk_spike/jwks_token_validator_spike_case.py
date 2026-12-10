@@ -18,6 +18,19 @@ from mcp_sdk_spike.token_validation_contract import (
 )
 
 
+class FakeActivityChecker:
+    def __init__(self, *, active=True, error=None):
+        self.active = active
+        self.error = error
+        self.calls = []
+
+    def is_active(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return self.active
+
+
 class FakeJwksClient:
     def __init__(self, keys):
         self.keys = keys
@@ -179,6 +192,119 @@ class JwksAccessTokenValidatorTests(unittest.TestCase):
                 jwks_url="https://identity.example.test/jwks.json",
                 accepted_token_types=frozenset({"JWT"}),
             )
+
+
+    def test_online_activity_check_runs_for_member_only_after_jwt_validation(self):
+        checker = FakeActivityChecker()
+        validator = JwksAccessTokenValidator(
+            config=self.config,
+            jwks_client=self.jwks,
+            activity_checker=checker,
+            activity_check_issuer=self.issuer,
+        )
+        member_token = self.token(claims=self.claims(
+            principal_kind="restaurant_member",
+            table_session_id=None,
+        ))
+        validated = validator.validate_access_token(
+            bearer_token=member_token,
+            expected_issuer=self.issuer,
+            expected_audience=self.audience,
+        )
+        self.assertEqual(validated.principal_kind, TokenPrincipalKind.RESTAURANT_MEMBER)
+        self.assertEqual(len(checker.calls), 1)
+        self.assertEqual(checker.calls[0], {
+            "bearer_token": member_token,
+            "expected_client_id": "chatgpt-mcp-client",
+            "expected_audience": self.audience,
+            "expected_scopes": frozenset({"eathub:menu:read"}),
+        })
+
+        guest_token = self.token()
+        guest = validator.validate_access_token(
+            bearer_token=guest_token,
+            expected_issuer=self.issuer,
+            expected_audience=self.audience,
+        )
+        self.assertEqual(guest.principal_kind, TokenPrincipalKind.ANONYMOUS_CUSTOMER)
+        self.assertEqual(len(checker.calls), 1)
+
+    def test_online_activity_check_rejects_inactive_member(self):
+        checker = FakeActivityChecker(active=False)
+        validator = JwksAccessTokenValidator(
+            config=self.config,
+            jwks_client=self.jwks,
+            activity_checker=checker,
+            activity_check_issuer=self.issuer,
+        )
+        member_token = self.token(claims=self.claims(
+            principal_kind="restaurant_member",
+            table_session_id=None,
+        ))
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token=member_token,
+                expected_issuer=self.issuer,
+                expected_audience=self.audience,
+            )
+        self.assertEqual(len(checker.calls), 1)
+
+    def test_online_activity_check_backend_errors_propagate_fail_closed(self):
+        checker = FakeActivityChecker(error=RuntimeError("database unavailable"))
+        validator = JwksAccessTokenValidator(
+            config=self.config,
+            jwks_client=self.jwks,
+            activity_checker=checker,
+            activity_check_issuer=self.issuer,
+        )
+        member_token = self.token(claims=self.claims(
+            principal_kind="restaurant_member",
+            table_session_id=None,
+        ))
+        with self.assertRaisesRegex(RuntimeError, "database unavailable"):
+            validator.validate_access_token(
+                bearer_token=member_token,
+                expected_issuer=self.issuer,
+                expected_audience=self.audience,
+            )
+
+    def test_activity_check_requires_checker_and_exact_configured_issuer(self):
+        checker = FakeActivityChecker()
+        with self.assertRaises(ValueError):
+            JwksAccessTokenValidator(config=self.config, jwks_client=self.jwks, activity_checker=checker)
+        with self.assertRaises(ValueError):
+            JwksAccessTokenValidator(
+                config=self.config,
+                jwks_client=self.jwks,
+                activity_check_issuer=self.issuer,
+            )
+        with self.assertRaises(ValueError):
+            JwksAccessTokenValidator(
+                config=self.config,
+                jwks_client=self.jwks,
+                activity_checker=checker,
+                activity_check_issuer="https://other-issuer.example/",
+            )
+
+    def test_invalid_signature_never_reaches_online_activity_checker(self):
+        checker = FakeActivityChecker()
+        validator = JwksAccessTokenValidator(
+            config=self.config,
+            jwks_client=self.jwks,
+            activity_checker=checker,
+            activity_check_issuer=self.issuer,
+        )
+        member_token = self.token(
+            key=rsa.generate_private_key(public_exponent=65537, key_size=2048),
+            claims=self.claims(principal_kind="restaurant_member", table_session_id=None),
+        )
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token=member_token,
+                expected_issuer=self.issuer,
+                expected_audience=self.audience,
+            )
+        self.assertEqual(checker.calls, [])
 
 
 if __name__ == "__main__":
