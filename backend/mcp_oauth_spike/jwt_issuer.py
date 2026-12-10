@@ -78,6 +78,7 @@ def issue_member_access_token(token, request, *, now=None):
         "aud": _single_resource_audience(getattr(request, "resource", None)),
         "sub": str(user.pk),
         "client_id": client.client_id,
+        "principal_kind": "restaurant_member",
         "iat": issued_at,
         "exp": issued_at + expires_in,
         "jti": str(uuid4()),
