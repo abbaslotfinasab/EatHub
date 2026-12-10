@@ -4,8 +4,7 @@ from rest_framework.response import Response
 
 from accounts.views import ExplicitApplicationTenantAPIView
 from core.enums import PermissionCode
-from products.bootstrap import create_order
-from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
+from products.bootstrap import create_order, get_order_for_business
 from products.serializers.order_serializer import CreateOrderInputSerializer, OrderSerializer
 
 
@@ -23,5 +22,11 @@ class OrderCreateAPIView(ExplicitApplicationTenantAPIView):
             validated_data=serializer.validated_data,
             actor_id=request.user.pk,
         )
-        order = DjangoOrderReadRepository().get_for_business(request.business_id, order_id)
-        return Response(OrderSerializer(order).data, status=201)
+        order = get_order_for_business(
+            business_id=request.business_id,
+            order_id=order_id,
+        )
+        return Response(
+            OrderSerializer(order, context={"request": request}).data,
+            status=201,
+        )
