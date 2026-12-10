@@ -211,3 +211,174 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         request.grant_type = "client_credentials"
         with self.assertRaises(FatalClientError):
             validator._save_bearer_token(token, request)
+
+
+@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
+class AuthorizationCodePKCEFlowTests(__import__("django.test").test.TestCase):
+    """Exercise DOT's real authorization-code exchange with an RFC 9068 issuer."""
+
+    @classmethod
+    def setUpTestData(cls):
+        import base64
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from django.contrib.auth import get_user_model
+        from django.test import override_settings
+        from oauth2_provider.models import Application
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.private_pem = key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii")
+        cls.public_pem = key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        cls.user = get_user_model().objects.create_user(
+            email="oauth-member@example.test",
+            password="test-only-password",
+            name="OAuth Test Member",
+        )
+        cls.redirect_uri = "https://client.example.test/callback"
+        cls.application = Application.objects.create(
+            name="EatHub OAuth PKCE integration test",
+            user=cls.user,
+            client_type=Application.CLIENT_PUBLIC,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+            redirect_uris=cls.redirect_uri,
+            skip_authorization=True,
+        )
+        cls._signing_settings = override_settings(
+            MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
+            MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
+            MCP_OAUTH_JWT_KEY_ID="integration-test-key",
+            MCP_OAUTH_JWT_ALGORITHM="RS256",
+        )
+        cls._signing_settings.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._signing_settings.disable()
+        super().tearDownClass()
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    @staticmethod
+    def _pkce_pair():
+        import base64
+        import hashlib
+        import secrets
+
+        verifier = secrets.token_urlsafe(64)
+        digest = hashlib.sha256(verifier.encode("ascii")).digest()
+        challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+        return verifier, challenge
+
+    def _authorization_code(self, *, challenge=None, method="S256", resource="https://mcp.eathub.example"):
+        from urllib.parse import parse_qs, urlparse
+
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "eathub:mcp:read",
+            "state": "csrf-resistant-state",
+            "resource": resource,
+        }
+        if challenge is not None:
+            params["code_challenge"] = challenge
+            params["code_challenge_method"] = method
+
+        response = self.client.get("/o/authorize/", params)
+        self.assertEqual(response.status_code, 302, response.content.decode("utf-8", errors="replace"))
+        callback = urlparse(response["Location"])
+        self.assertEqual(f"{callback.scheme}://{callback.netloc}{callback.path}", self.redirect_uri)
+        values = parse_qs(callback.query)
+        self.assertEqual(values.get("state"), ["csrf-resistant-state"])
+        return values["code"][0]
+
+    def _exchange_code(self, code, verifier, *, redirect_uri=None, resource="https://mcp.eathub.example"):
+        return self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri or self.redirect_uri,
+                "client_id": self.application.client_id,
+                "code_verifier": verifier,
+                "resource": resource,
+            },
+        )
+
+    def test_authorization_code_pkce_exchange_issues_resource_bound_member_jwt(self):
+        import jwt
+        from oauth2_provider.models import AccessToken
+
+        verifier, challenge = self._pkce_pair()
+        code = self._authorization_code(challenge=challenge)
+        response = self._exchange_code(code, verifier)
+
+        self.assertEqual(response.status_code, 200, response.content.decode("utf-8", errors="replace"))
+        payload = response.json()
+        access_token = payload["access_token"]
+        header = jwt.get_unverified_header(access_token)
+        self.assertEqual(header, {"alg": "RS256", "typ": "at+jwt", "kid": "integration-test-key"})
+
+        claims = jwt.decode(
+            access_token,
+            self.public_pem,
+            algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(claims["sub"], str(self.user.pk))
+        self.assertEqual(claims["client_id"], self.application.client_id)
+        self.assertEqual(claims["scope"], "eathub:mcp:read")
+        self.assertEqual(claims["token_use"], "access")
+        self.assertEqual(payload["token_type"].lower(), "bearer")
+        self.assertTrue(payload.get("refresh_token"))
+
+        stored = AccessToken.objects.get(user=self.user, application=self.application)
+        self.assertNotEqual(stored.token, access_token)
+        self.assertFalse(AccessToken.objects.filter(token=access_token).exists())
+
+        replay = self._exchange_code(code, verifier)
+        self.assertEqual(replay.status_code, 400)
+        self.assertEqual(replay.json().get("error"), "invalid_grant")
+
+    def test_wrong_pkce_verifier_is_rejected(self):
+        verifier, challenge = self._pkce_pair()
+        code = self._authorization_code(challenge=challenge)
+        response = self._exchange_code(code, "wrong-" + verifier)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json().get("error"), "invalid_grant")
+
+    def test_authorization_rejects_missing_pkce_and_plain_challenge(self):
+        missing = self.client.get(
+            "/o/authorize/",
+            {
+                "response_type": "code",
+                "client_id": self.application.client_id,
+                "redirect_uri": self.redirect_uri,
+                "scope": "eathub:mcp:read",
+            },
+        )
+        self.assertEqual(missing.status_code, 400)
+
+        _, challenge = self._pkce_pair()
+        plain = self.client.get(
+            "/o/authorize/",
+            {
+                "response_type": "code",
+                "client_id": self.application.client_id,
+                "redirect_uri": self.redirect_uri,
+                "scope": "eathub:mcp:read",
+                "code_challenge": challenge,
+                "code_challenge_method": "plain",
+            },
+        )
+        self.assertEqual(plain.status_code, 400)
