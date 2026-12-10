@@ -4,6 +4,7 @@ These tests do not certify OAuth flows, JWT issuance, MCP token verification,
 account linking, or production readiness.
 """
 
+import importlib.util
 import os
 from unittest import skipUnless
 
@@ -54,6 +55,7 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_REQUIRED"])
 
 
+@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
 class RFC9068MemberTokenConstructionTests(SimpleTestCase):
     """Exercise claim construction without a committed signing key."""
 
