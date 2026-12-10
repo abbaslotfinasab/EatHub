@@ -29,7 +29,7 @@ def _single_resource_audience(resource):
 
     value = values[0]
     parsed = urlsplit(value)
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.fragment:
         raise FatalClientError("The approved resource indicator must be an HTTPS URI.")
     return value
 
@@ -38,7 +38,11 @@ def issue_member_access_token(token, request, *, now=None):
     """Sign an access JWT using only the validated OAuth request context."""
     user = getattr(request, "user", None)
     client = getattr(request, "client", None)
-    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+    if (
+        user is None
+        or not getattr(user, "is_authenticated", False)
+        or not getattr(user, "is_active", False)
+    ):
         raise FatalClientError("An active authenticated member is required.")
     if client is None or not getattr(client, "client_id", None):
         raise FatalClientError("An authenticated OAuth client is required.")
@@ -51,7 +55,13 @@ def issue_member_access_token(token, request, *, now=None):
         raise FatalClientError("RFC 9068 signing configuration is unavailable.")
 
     parsed_issuer = urlsplit(issuer)
-    if parsed_issuer.scheme != "https" or not parsed_issuer.netloc or parsed_issuer.username or parsed_issuer.password:
+    if (
+        parsed_issuer.scheme != "https"
+        or not parsed_issuer.netloc
+        or parsed_issuer.username
+        or parsed_issuer.password
+        or parsed_issuer.fragment
+    ):
         raise FatalClientError("The configured issuer must be an HTTPS URL.")
 
     expires_in = token.get("expires_in")
@@ -74,12 +84,15 @@ def issue_member_access_token(token, request, *, now=None):
         "scope": scope,
         "token_use": "access",
     }
-    return jwt.encode(
-        claims,
-        private_key,
-        algorithm="RS256",
-        headers={"typ": "at+jwt", "kid": key_id},
-    )
+    try:
+        return jwt.encode(
+            claims,
+            private_key,
+            algorithm="RS256",
+            headers={"typ": "at+jwt", "kid": key_id},
+        )
+    except (jwt.PyJWTError, TypeError, ValueError) as exc:
+        raise FatalClientError("The configured access-token signing key is invalid.") from exc
 
 
 class EatHubMemberJWTValidator(OAuth2Validator):
