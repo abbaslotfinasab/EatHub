@@ -27,3 +27,16 @@ OAUTH2_PROVIDER = {
     "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
     "ACCESS_TOKEN_EXPIRE_SECONDS": 900,
 }
+
+# Signing material is supplied only by the isolated test/runtime environment.
+# No private key or production issuer is committed to the repository.
+import os
+
+MCP_OAUTH_JWT_ISSUER = os.environ.get("MCP_OAUTH_JWT_ISSUER", "")
+MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
+MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
+MCP_OAUTH_JWT_ALGORITHM = "RS256"
+
+OAUTH2_PROVIDER["OAUTH2_VALIDATOR_CLASS"] = (
+    "mcp_oauth_spike.jwt_issuer.EatHubMemberJWTValidator"
+)
