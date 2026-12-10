@@ -52,3 +52,89 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertTrue(provider["PKCE_REQUIRED"])
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_METHOD"])
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_REQUIRED"])
+
+
+class RFC9068MemberTokenConstructionTests(SimpleTestCase):
+    """Exercise claim construction without a committed signing key."""
+
+    def setUp(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from django.test import override_settings
+
+        self._override = override_settings(
+            MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
+            MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
+            MCP_OAUTH_JWT_KEY_ID="ci-test-key",
+            MCP_OAUTH_JWT_ALGORITHM="RS256",
+        )
+        self._override.enable()
+        self.addCleanup(self._override.disable)
+        self.now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+        self.request = SimpleNamespace(
+            user=SimpleNamespace(pk=42, is_authenticated=True, is_active=True),
+            client=SimpleNamespace(client_id="public-client-123"),
+            resource=["https://mcp.eathub.example"],
+        )
+        self.token = {"expires_in": 900, "scope": "eathub:mcp:read"}
+
+    def test_issues_at_jwt_with_only_trusted_oauth_context(self):
+        from unittest.mock import patch
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with patch("mcp_oauth_spike.jwt_issuer.jwt.encode", return_value="signed.jwt.value") as encode:
+            result = issue_member_access_token(self.token, self.request, now=self.now)
+
+        self.assertEqual(result, "signed.jwt.value")
+        claims, key = encode.call_args.args
+        self.assertEqual(key, "test-only-private-key")
+        self.assertEqual(claims["iss"], "https://auth.eathub.example/o")
+        self.assertEqual(claims["aud"], "https://mcp.eathub.example")
+        self.assertEqual(claims["sub"], "42")
+        self.assertEqual(claims["client_id"], "public-client-123")
+        self.assertEqual(claims["scope"], "eathub:mcp:read")
+        self.assertEqual(claims["iat"], int(self.now.timestamp()))
+        self.assertEqual(claims["exp"] - claims["iat"], 900)
+        self.assertEqual(claims["token_use"], "access")
+        self.assertEqual(encode.call_args.kwargs["algorithm"], "RS256")
+        self.assertEqual(
+            encode.call_args.kwargs["headers"],
+            {"typ": "at+jwt", "kid": "ci-test-key"},
+        )
+
+    def test_rejects_missing_or_ambiguous_resource_audience(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        for resource in (None, [], ["https://one.example", "https://two.example"]):
+            with self.subTest(resource=resource):
+                self.request.resource = resource
+                with self.assertRaises(FatalClientError):
+                    issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_rejects_non_https_resource_and_issuer(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.request.resource = ["http://mcp.eathub.example"]
+        with self.assertRaises(FatalClientError):
+            issue_member_access_token(self.token, self.request, now=self.now)
+
+        self.request.resource = ["https://mcp.eathub.example"]
+        with override_settings(MCP_OAUTH_JWT_ISSUER="http://auth.eathub.example/o"):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_rejects_inactive_member_and_oversized_lifetime(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.request.user.is_active = False
+        with self.assertRaises(FatalClientError):
+            issue_member_access_token(self.token, self.request, now=self.now)
+
+        self.request.user.is_active = True
+        self.token["expires_in"] = 901
+        with self.assertRaises(FatalClientError):
+            issue_member_access_token(self.token, self.request, now=self.now)
