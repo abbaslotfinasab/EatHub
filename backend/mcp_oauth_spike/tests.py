@@ -9,7 +9,7 @@ import os
 from unittest import skipUnless
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 
 @skipUnless(
@@ -214,7 +214,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
 
 
 @skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
-class AuthorizationCodePKCEFlowTests(__import__("django.test").test.TestCase):
+class AuthorizationCodePKCEFlowTests(TestCase):
     """Exercise DOT's real authorization-code exchange with an RFC 9068 issuer."""
 
     @classmethod
