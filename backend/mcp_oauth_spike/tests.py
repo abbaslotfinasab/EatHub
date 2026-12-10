@@ -95,7 +95,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self.assertEqual(claims["sub"], "42")
         self.assertEqual(claims["client_id"], "public-client-123")
         self.assertEqual(claims["scope"], "eathub:mcp:read")
-        self.assertEqual(claims["iat"], int(issued_at.timestamp()))
+        self.assertEqual(claims["iat"], int(self.now.timestamp()))
         self.assertEqual(claims["exp"] - claims["iat"], 900)
         self.assertEqual(claims["token_use"], "access")
         self.assertEqual(encode.call_args.kwargs["algorithm"], "RS256")
