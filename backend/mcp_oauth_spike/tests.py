@@ -104,6 +104,47 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             {"typ": "at+jwt", "kid": "ci-test-key"},
         )
 
+    def test_real_rs256_signature_verifies_with_public_key(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from django.test import override_settings
+        import jwt
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        private_pem = private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        public_pem = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+
+        with override_settings(MCP_OAUTH_JWT_PRIVATE_KEY=private_pem.decode("ascii")):
+            encoded = issue_member_access_token(self.token, self.request, now=self.now)
+
+        header = jwt.get_unverified_header(encoded)
+        self.assertEqual(header["alg"], "RS256")
+        self.assertEqual(header["typ"], "at+jwt")
+        self.assertEqual(header["kid"], "ci-test-key")
+
+        claims = jwt.decode(
+            encoded,
+            public_pem,
+            algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(claims["sub"], "42")
+        self.assertEqual(claims["client_id"], "public-client-123")
+        self.assertEqual(claims["scope"], "eathub:mcp:read")
+        self.assertEqual(claims["token_use"], "access")
+        self.assertEqual(claims["iat"], int(self.now.timestamp()))
+        self.assertEqual(claims["exp"] - claims["iat"], 900)
+        self.assertTrue(claims["jti"])
+
     def test_rejects_missing_or_ambiguous_resource_audience(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
