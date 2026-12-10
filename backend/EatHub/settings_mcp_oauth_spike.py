@@ -30,8 +30,6 @@ OAUTH2_PROVIDER = {
 
 # Signing material is supplied only by the isolated test/runtime environment.
 # No private key or production issuer is committed to the repository.
-import os
-
 MCP_OAUTH_JWT_ISSUER = os.environ.get("MCP_OAUTH_JWT_ISSUER", "")
 MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
