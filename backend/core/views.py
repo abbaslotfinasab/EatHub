@@ -40,6 +40,7 @@ class DashboardAPIView(ExplicitApplicationTenantAPIView):
         data = DashboardService.get_dashboard(
             business_id=request.business_id,
             sales_period=sales_period,
+            include_recent_orders=False,
         )
 
         today = timezone.localdate().isoformat()
