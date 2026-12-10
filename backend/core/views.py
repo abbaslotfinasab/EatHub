@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -9,6 +10,7 @@ from core.serializers.DashboardSerializer import DashboardSerializer
 from core.serializers.UploadSerializer import UploadSerializer
 from core.services.DashboardService import DashboardService
 from core.services.UploadService import UploadService
+from products.bootstrap import list_orders_read
 
 
 class UploadAPIView(APIView):
@@ -40,17 +42,31 @@ class DashboardAPIView(ExplicitApplicationTenantAPIView):
             sales_period=sales_period,
         )
 
+        today = timezone.localdate().isoformat()
+        filters = {"from_date": today, "to_date": today}
         paginator = DashboardRecentOrdersPagination()
-        recent_orders_page = paginator.paginate_queryset(
-            data["recent_orders"],
-            request,
-            view=self,
+        count_page = list_orders_read(
+            business_id=request.business_id,
+            filters=filters,
+            ordering="-created_at",
+            offset=0,
+            limit=0,
+        )
+        page_indexes = paginator.paginate_queryset(
+            range(count_page.count), request, view=self
+        )
+        recent_orders_page = list_orders_read(
+            business_id=request.business_id,
+            filters=filters,
+            ordering="-created_at",
+            offset=max(paginator.page.start_index() - 1, 0),
+            limit=len(page_indexes),
         )
         data["recent_orders"] = {
-            "count": paginator.page.paginator.count,
+            "count": count_page.count,
             "next": paginator.get_next_link(),
             "previous": paginator.get_previous_link(),
-            "results": recent_orders_page,
+            "results": recent_orders_page.results,
         }
 
         serializer = DashboardSerializer(data)
