@@ -358,27 +358,31 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         self.assertEqual(response.json().get("error"), "invalid_grant")
 
     def test_authorization_rejects_missing_pkce_and_plain_challenge(self):
-        missing = self.client.get(
-            "/o/authorize/",
-            {
-                "response_type": "code",
-                "client_id": self.application.client_id,
-                "redirect_uri": self.redirect_uri,
-                "scope": "eathub:mcp:read",
-            },
-        )
-        self.assertEqual(missing.status_code, 400)
+        from urllib.parse import parse_qs, urlparse
+
+        common = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "eathub:mcp:read",
+            "state": "pkce-required-state",
+        }
+        missing = self.client.get("/o/authorize/", common)
+        self.assertEqual(missing.status_code, 302)
+        missing_error = parse_qs(urlparse(missing["Location"]).query)
+        self.assertEqual(missing_error.get("error"), ["invalid_request"])
+        self.assertEqual(missing_error.get("state"), ["pkce-required-state"])
 
         _, challenge = self._pkce_pair()
         plain = self.client.get(
             "/o/authorize/",
             {
-                "response_type": "code",
-                "client_id": self.application.client_id,
-                "redirect_uri": self.redirect_uri,
-                "scope": "eathub:mcp:read",
+                **common,
                 "code_challenge": challenge,
                 "code_challenge_method": "plain",
             },
         )
-        self.assertEqual(plain.status_code, 400)
+        self.assertEqual(plain.status_code, 302)
+        plain_error = parse_qs(urlparse(plain["Location"]).query)
+        self.assertEqual(plain_error.get("error"), ["invalid_request"])
+        self.assertEqual(plain_error.get("state"), ["pkce-required-state"])
