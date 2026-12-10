@@ -25,6 +25,17 @@ class SigningKeyResolver(Protocol):
     def get_signing_key_from_jwt(self, token: str): ...
 
 
+class OnlineAccessTokenActivityChecker(Protocol):
+    def is_active(
+        self,
+        *,
+        bearer_token: str,
+        expected_client_id: str,
+        expected_audience: str,
+        expected_scopes: frozenset[str],
+    ) -> bool: ...
+
+
 @dataclass(frozen=True, slots=True)
 class JwksValidationConfig:
     issuer: str
@@ -78,8 +89,16 @@ class JwksAccessTokenValidator:
         *,
         config: JwksValidationConfig,
         jwks_client: SigningKeyResolver | None = None,
+        activity_checker: OnlineAccessTokenActivityChecker | None = None,
+        activity_check_issuer: str | None = None,
     ) -> None:
+        if (activity_checker is None) != (activity_check_issuer is None):
+            raise ValueError("Online activity checker and its exact issuer must be configured together.")
+        if activity_check_issuer is not None and activity_check_issuer != config.issuer:
+            raise ValueError("Online activity-check issuer must exactly match the configured JWT issuer.")
         self.config = config
+        self._activity_checker = activity_checker
+        self._activity_check_issuer = activity_check_issuer
         self._jwks = jwks_client or PyJWKClient(
             config.jwks_url,
             cache_keys=True,
@@ -207,6 +226,22 @@ class JwksAccessTokenValidator:
             token_id = claims.get("jti")
             if token_id is not None and (not isinstance(token_id, str) or not token_id):
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
+
+            # Online DOT activity is an issuer-specific member-token gate. It runs
+            # only after full JWT/claim validation and before any trusted principal
+            # projection is returned. Guest tokens never query the DOT token store.
+            if (
+                self._activity_checker is not None
+                and issuer == self._activity_check_issuer
+                and principal_kind == TokenPrincipalKind.RESTAURANT_MEMBER
+            ):
+                if self._activity_checker.is_active(
+                    bearer_token=bearer_token,
+                    expected_client_id=client_id,
+                    expected_audience=self.config.audience,
+                    expected_scopes=scopes,
+                ) is not True:
+                    raise AccessTokenValidationError("The MCP access token is not trusted.")
 
             return ValidatedAccessToken(
                 issuer=issuer,
