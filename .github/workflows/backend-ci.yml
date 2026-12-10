@@ -148,3 +148,27 @@ jobs:
 
       - name: Run Django test suite
         run: python manage.py test --verbosity 2
+
+
+  mcp-jwks-validator-spike:
+    name: MCP JWKS validator / online activity-check spike
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-mcp-spike.txt
+      - name: Install isolated MCP spike dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-mcp-spike.txt
+      - name: Run JWKS validator and online activity-check tests
+        run: python -m unittest mcp_sdk_spike.jwks_token_validator_spike_case
