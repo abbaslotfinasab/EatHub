@@ -69,6 +69,25 @@ class GuestTokenClaimsTests(TestCase):
         with self.assertRaises(GuestTokenIssuanceError):
             self.build(expired)
 
+    def test_claims_dataclass_rejects_malformed_direct_construction(self):
+        claims = self.build()
+        invalid_values = (
+            {"table_session_id": 123},
+            {"table_session_id": ""},
+            {"table_session_id": "0"},
+            {"table_session_id": "9223372036854775808"},
+            {"token_id": ""},
+            {"token_id": "x" * 257},
+            {"issued_at": datetime(2026, 12, 11, 12, 0)},
+            {"scopes": {"eathub:menu:search"}},
+        )
+        from dataclasses import replace
+
+        for changes in invalid_values:
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    replace(claims, **changes)
+
     def test_invalid_session_identifiers_are_rejected(self):
         for value in (0, -1, True, "123", None):
             with self.subTest(value=value):
