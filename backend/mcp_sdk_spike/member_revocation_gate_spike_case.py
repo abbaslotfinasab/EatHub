@@ -2,7 +2,10 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from mcp_sdk_spike.member_revocation_gate import MemberRevocationAwareValidator
+from mcp_sdk_spike.member_revocation_gate import (
+    DotActivityCheckerAdapter,
+    MemberRevocationAwareValidator,
+)
 from mcp_sdk_spike.token_validation_contract import (
     AccessTokenValidationError,
     TokenPrincipalKind,
@@ -47,6 +50,16 @@ class Checker:
         self.calls.append(kwargs)
         if self.error:
             raise self.error
+        return self.result
+
+
+class DotSignatureChecker:
+    def __init__(self, result=True):
+        self.result = result
+        self.calls = []
+
+    def is_active(self, **kwargs):
+        self.calls.append(kwargs)
         return self.result
 
 
@@ -120,6 +133,23 @@ class MemberRevocationAwareValidatorTests(unittest.TestCase):
                         member_issuer=issuer,
                         activity_checker=self.checker,
                     )
+
+    def test_dot_adapter_maps_protocol_arguments_to_dot_signature(self):
+        dot_checker = DotSignatureChecker()
+        adapter = DotActivityCheckerAdapter(checker=dot_checker)
+        result = adapter.is_active(
+            bearer_token="opaque-bearer",
+            client_id="mcp-client",
+            audience="https://api.eathub.example/mcp",
+            scopes=frozenset({"eathub:mcp:read"}),
+        )
+        self.assertTrue(result)
+        self.assertEqual(dot_checker.calls, [{
+            "bearer_token": "opaque-bearer",
+            "expected_client_id": "mcp-client",
+            "expected_audience": "https://api.eathub.example/mcp",
+            "expected_scopes": frozenset({"eathub:mcp:read"}),
+        }])
 
 
 if __name__ == "__main__":
