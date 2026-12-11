@@ -48,14 +48,36 @@ class GuestAccessTokenClaims:
     def __post_init__(self) -> None:
         if self.principal_kind != "anonymous_customer":
             raise ValueError("Guest token principal kind is fixed.")
-        if not self.table_session_id.isascii() or not self.table_session_id.isdigit() or self.table_session_id.startswith("0"):
+        if (
+            not isinstance(self.table_session_id, str)
+            or not self.table_session_id
+            or len(self.table_session_id) > 20
+            or not self.table_session_id.isascii()
+            or not self.table_session_id.isdigit()
+            or self.table_session_id.startswith("0")
+            or int(self.table_session_id) > 9223372036854775807
+        ):
             raise ValueError("Guest token requires a canonical TableSession ID.")
         if self.subject != f"guest-table-session:{self.table_session_id}":
             raise ValueError("Guest token subject must be derived from its TableSession.")
         if self.scopes != frozenset({GUEST_MENU_SCOPE}):
             raise ValueError("Guest token scopes must be restricted to menu search.")
+        for value in (self.issued_at, self.expires_at):
+            if (
+                not isinstance(value, datetime)
+                or value.tzinfo is None
+                or value.utcoffset() is None
+            ):
+                raise ValueError("Guest token timestamps must be timezone-aware.")
         if self.expires_at <= self.issued_at:
             raise ValueError("Guest token expiry must follow issuance.")
+        if not isinstance(self.token_id, str) or not self.token_id or len(self.token_id) > 256:
+            raise ValueError("Guest token ID must be a bounded non-empty string.")
+        if not isinstance(self.scopes, frozenset) or any(
+            not isinstance(scope, str) or not scope or not scope.strip()
+            for scope in self.scopes
+        ):
+            raise ValueError("Guest token scopes must be a frozenset of non-empty strings.")
         if (self.expires_at - self.issued_at).total_seconds() > MAX_ALLOWED_LIFETIME_SECONDS:
             raise ValueError("Guest token lifetime exceeds the hard maximum.")
 
