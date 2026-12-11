@@ -94,3 +94,24 @@ class RuntimeJwksValidatorTests(TestCase):
                 audience=AUDIENCE,
                 jwks_url="http://auth.example.test/jwks",
             )
+
+    def test_configuration_rejects_non_https_resource_audience(self):
+        with self.assertRaises(ValueError):
+            JwksValidationConfig(
+                issuer=ISSUER,
+                audience="http://mcp.example.test",
+                jwks_url=JWKS_URL,
+            )
+
+    def test_configuration_rejects_credentials_and_fragments_in_jwks_url(self):
+        for url in (
+            "https://user:pass@auth.example.test/jwks",
+            "https://auth.example.test/jwks#fragment",
+            "https://auth.example.test:99999/jwks",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                JwksValidationConfig(
+                    issuer=ISSUER,
+                    audience=AUDIENCE,
+                    jwks_url=url,
+                )
