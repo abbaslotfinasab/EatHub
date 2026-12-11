@@ -182,7 +182,7 @@ class MultiIssuerRoutingTests(unittest.TestCase):
         authenticator.authenticate(bearer_token=bearer(GUEST), **common)
         self.assertEqual(len(principal_resolver.calls), 1)
         self.assertEqual(len(guest_resolver.calls), 1)
-        self.assertEqual(len(checker.calls), 2)  # member call + later replay check only
+        self.assertEqual(len(checker.calls), 1)  # guest token bypasses the member-only DOT checker
         self.assertEqual(guest_resolver.calls[0]["token"].issuer, GUEST)
 
     def test_router_requires_explicit_fixed_https_profiles(self):
