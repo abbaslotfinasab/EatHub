@@ -16,14 +16,14 @@ ISSUER = "https://auth.example.test/o"
 AUDIENCE = "https://mcp.example.test"
 
 
-def validated_token(issuer=ISSUER):
+def validated_token(issuer=ISSUER, principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER):
     now = datetime.now(timezone.utc)
     return ValidatedAccessToken(
         issuer=issuer,
         subject="member-123",
         audience=AUDIENCE,
         client_id="registered-client",
-        principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
+        principal_kind=principal_kind,
         scopes=frozenset({"eathub:mcp:read"}),
         issued_at=now,
         expires_at=now.replace(year=now.year + 1),
@@ -148,6 +148,42 @@ class RuntimeMemberRevocationTests(TestCase):
                 expected_issuer=ISSUER,
                 expected_audience=AUDIENCE,
             )
+
+    def test_member_issuer_rejects_anonymous_principal(self):
+        delegate = FakeValidator(
+            result=validated_token(principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER)
+        )
+        checker = FakeActivityChecker(active=True)
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate, member_issuer=ISSUER, activity_checker=checker
+        )
+
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token="opaque-to-this-layer",
+                expected_issuer=ISSUER,
+                expected_audience=AUDIENCE,
+            )
+        self.assertEqual(checker.calls, [])
+
+    def test_guest_issuer_rejects_restaurant_member_principal(self):
+        guest = validated_token(
+            issuer="https://guest-auth.example.test/o",
+            principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
+        )
+        delegate = FakeValidator(result=guest)
+        checker = FakeActivityChecker(active=True)
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate, member_issuer=ISSUER, activity_checker=checker
+        )
+
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token="opaque-guest-token",
+                expected_issuer="https://guest-auth.example.test/o",
+                expected_audience=AUDIENCE,
+            )
+        self.assertEqual(checker.calls, [])
 
     def test_guest_token_does_not_use_member_revocation_checker(self):
         now = datetime.now(timezone.utc)
