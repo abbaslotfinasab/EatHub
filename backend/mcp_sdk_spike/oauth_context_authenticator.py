@@ -6,6 +6,7 @@ MCP tool arguments or client-supplied actor/tenant metadata.
 """
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from mcp_sdk_spike.guest_session_context import GuestTableSessionContextResolver
 from mcp_sdk_spike.principal_context import (
@@ -44,13 +45,42 @@ class OAuthMcpContextAuthenticator:
         *,
         token_validator: OAuthAccessTokenValidator,
         principal_resolver: McpPrincipalContextResolver,
-        expected_issuer: str,
+        expected_issuer: str | None = None,
+        trusted_issuers: frozenset[str] | None = None,
         expected_audience: str,
         allowed_client_ids: frozenset[str],
         guest_context_resolver: GuestTableSessionContextResolver | None = None,
     ) -> None:
-        if not expected_issuer or not expected_audience:
-            raise ValueError("Trusted issuer and resource audience are required.")
+        if not isinstance(expected_audience, str) or not expected_audience.strip():
+            raise ValueError("A trusted resource audience is required.")
+        if trusted_issuers is None:
+            if not isinstance(expected_issuer, str) or not expected_issuer.strip():
+                raise ValueError("A trusted issuer or explicit issuer allow-list is required.")
+            parsed = urlsplit(expected_issuer)
+            if (
+                parsed.scheme != "https" or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or any(character.isspace() for character in expected_issuer)
+            ):
+                raise ValueError("The trusted issuer must be an absolute HTTPS URL.")
+            configured_issuers = frozenset({expected_issuer})
+        else:
+            if (
+                expected_issuer is not None
+                or not isinstance(trusted_issuers, frozenset)
+                or not trusted_issuers
+                or any(
+                    not isinstance(value, str) or not value.strip()
+                    or urlsplit(value).scheme != "https"
+                    or not urlsplit(value).hostname
+                    or urlsplit(value).username is not None
+                    or urlsplit(value).password is not None
+                    or any(character.isspace() for character in value)
+                    for value in trusted_issuers
+                )
+            ):
+                raise ValueError("Configure one HTTPS issuer or a non-empty HTTPS issuer allow-list.")
+            configured_issuers = trusted_issuers
         if (
             not isinstance(allowed_client_ids, frozenset)
             or not allowed_client_ids
@@ -61,6 +91,8 @@ class OAuthMcpContextAuthenticator:
         self._principal_resolver = principal_resolver
         self._guest_context_resolver = guest_context_resolver
         self._expected_issuer = expected_issuer
+        self._trusted_issuers = configured_issuers
+        self._multi_issuer_mode = trusted_issuers is not None
         self._expected_audience = expected_audience
         self._allowed_client_ids = allowed_client_ids
 
@@ -78,7 +110,7 @@ class OAuthMcpContextAuthenticator:
 
         validated = self._token_validator.validate_access_token(
             bearer_token=bearer_token,
-            expected_issuer=self._expected_issuer,
+            expected_issuer=None if self._multi_issuer_mode else self._expected_issuer,
             expected_audience=self._expected_audience,
         )
         if not isinstance(validated, ValidatedAccessToken):
@@ -87,7 +119,7 @@ class OAuthMcpContextAuthenticator:
         # The validator must verify that the configured resource URL is present
         # in the token's aud claim and project that canonical resource URL.
         if (
-            validated.issuer != self._expected_issuer
+            validated.issuer not in self._trusted_issuers
             or validated.audience != self._expected_audience
             or validated.client_id not in self._allowed_client_ids
         ):
