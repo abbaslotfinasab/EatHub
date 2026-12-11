@@ -130,7 +130,7 @@ class OAuthAccessTokenValidator(Protocol):
         self,
         *,
         bearer_token: str,
-        expected_issuer: str,
+        expected_issuer: str | None,
         expected_audience: str,
     ) -> ValidatedAccessToken:
         """Validate a token or raise AccessTokenValidationError."""
