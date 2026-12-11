@@ -207,6 +207,33 @@ class GuestTokenSigningTests(TestCase):
             DEFAULT_MAX_LIFETIME_SECONDS,
         )
 
+        mismatched_payload = {
+            "iss": claims.issuer,
+            "aud": claims.audience,
+            "sub": "guest-table-session:999",
+            "client_id": claims.client_id,
+            "principal_kind": claims.principal_kind,
+            "table_session_id": claims.table_session_id,
+            "iat": int(claims.issued_at.timestamp()),
+            "exp": int(claims.expires_at.timestamp()),
+            "jti": claims.token_id,
+            "scope": GUEST_MENU_SCOPE,
+        }
+        mismatched_token = jwt.encode(
+            mismatched_payload,
+            private_pem,
+            algorithm="RS256",
+            headers={"typ": "at+jwt", "kid": "guest-signing-key-2026-01"},
+        )
+        from mcp_runtime.token_contract import AccessTokenValidationError
+
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token=mismatched_token,
+                expected_issuer=ISSUER,
+                expected_audience=AUDIENCE,
+            )
+
     def test_signer_rejects_missing_key_and_invalid_key_id(self):
         claims = self.build()
         for key, key_id in (("", "key-1"), ("not-a-private-key", "key-1"), ("unused", "")):
