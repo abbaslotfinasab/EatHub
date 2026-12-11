@@ -28,7 +28,7 @@ def _https_url(value: str, setting_name: str) -> str:
     """Validate an absolute HTTPS identifier without rewriting its exact value."""
     if not isinstance(value, str) or not value or value != value.strip():
         raise ImproperlyConfigured(f"{setting_name} must be an absolute HTTPS URL.")
-    if any(character.isspace() or ord(character) < 32 or character == "\\\\" for character in value):
+    if any(character.isspace() or ord(character) < 32 or character == "\\" for character in value):
         raise ImproperlyConfigured(f"{setting_name} contains invalid URL characters.")
     try:
         parsed = urlparse(value)
