@@ -1,4 +1,4 @@
-"Issuer-specific online revocation gate for MCP access-token validation.
+"""Issuer-specific online revocation gate for MCP access-token validation.
 
 Wraps a provider's cryptographic validator. The activity check runs after
 signature/claim validation but before the caller can resolve a principal or
