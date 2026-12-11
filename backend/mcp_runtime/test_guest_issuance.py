@@ -27,7 +27,7 @@ class Binding:
 
 class GuestTokenClaimsTests(TestCase):
     def setUp(self):
-        self.now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+        self.now = datetime.now(timezone.utc)
         self.binding = Binding(
             table_session_id=123,
             expires_at=self.now + timedelta(hours=2),
@@ -134,7 +134,7 @@ class GuestTokenClaimsTests(TestCase):
 
 class GuestTokenSigningTests(TestCase):
     def setUp(self):
-        self.now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+        self.now = datetime.now(timezone.utc)
         self.binding = Binding(
             table_session_id=123,
             expires_at=self.now + timedelta(hours=2),
