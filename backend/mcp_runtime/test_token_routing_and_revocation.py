@@ -14,6 +14,7 @@ from mcp_runtime.token_contract import (
 
 ISSUER = "https://auth.example.test/o"
 AUDIENCE = "https://mcp.example.test"
+GUEST_ISSUER = "https://guest-auth.example.test/o"
 
 
 def validated_token(issuer=ISSUER, principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER):
@@ -107,8 +108,7 @@ class RuntimeMemberRevocationTests(TestCase):
         checker = FakeActivityChecker(active=True)
         validator = MemberRevocationAwareValidator(
             delegate=delegate,
-            member_issuer=ISSUER,
-            activity_checker=checker,
+            member_issuer=ISSUER, guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker,
         )
 
         result = validator.validate_access_token(
@@ -125,8 +125,7 @@ class RuntimeMemberRevocationTests(TestCase):
         checker = FakeActivityChecker(active=False)
         validator = MemberRevocationAwareValidator(
             delegate=delegate,
-            member_issuer=ISSUER,
-            activity_checker=checker,
+            member_issuer=ISSUER, guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker,
         )
 
         with self.assertRaises(AccessTokenValidationError):
@@ -141,8 +140,7 @@ class RuntimeMemberRevocationTests(TestCase):
         checker = FakeActivityChecker(error=RuntimeError("database unavailable"))
         validator = MemberRevocationAwareValidator(
             delegate=delegate,
-            member_issuer=ISSUER,
-            activity_checker=checker,
+            member_issuer=ISSUER, guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker,
         )
 
         with self.assertRaises(AccessTokenValidationError):
@@ -158,7 +156,7 @@ class RuntimeMemberRevocationTests(TestCase):
         )
         checker = FakeActivityChecker(active=True)
         validator = MemberRevocationAwareValidator(
-            delegate=delegate, member_issuer=ISSUER, activity_checker=checker
+            delegate=delegate, member_issuer=ISSUER, guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker
         )
 
         with self.assertRaises(AccessTokenValidationError):
@@ -171,19 +169,38 @@ class RuntimeMemberRevocationTests(TestCase):
 
     def test_guest_issuer_rejects_restaurant_member_principal(self):
         guest = validated_token(
-            issuer="https://guest-auth.example.test/o",
+            issuer=GUEST_ISSUER,
             principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
         )
         delegate = FakeValidator(result=guest)
         checker = FakeActivityChecker(active=True)
         validator = MemberRevocationAwareValidator(
-            delegate=delegate, member_issuer=ISSUER, activity_checker=checker
+            delegate=delegate, member_issuer=ISSUER, guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker
         )
 
         with self.assertRaises(AccessTokenValidationError):
             validator.validate_access_token(
                 bearer_token="opaque-guest-token",
-                expected_issuer="https://guest-auth.example.test/o",
+                expected_issuer=GUEST_ISSUER,
+                expected_audience=AUDIENCE,
+            )
+        self.assertEqual(checker.calls, [])
+
+    def test_unconfigured_non_member_issuer_is_rejected_even_with_guest_principal(self):
+        guest = validated_token(
+            issuer="https://unconfigured.example.test",
+            principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+        )
+        delegate = FakeValidator(result=guest)
+        checker = FakeActivityChecker(active=True)
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate, member_issuer=ISSUER,
+            guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker
+        )
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token="opaque-unknown-token",
+                expected_issuer="https://unconfigured.example.test",
                 expected_audience=AUDIENCE,
             )
         self.assertEqual(checker.calls, [])
@@ -206,8 +223,7 @@ class RuntimeMemberRevocationTests(TestCase):
         checker = FakeActivityChecker(active=True)
         validator = MemberRevocationAwareValidator(
             delegate=delegate,
-            member_issuer=ISSUER,
-            activity_checker=checker,
+            member_issuer=ISSUER, guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker,
         )
 
         validator.validate_access_token(

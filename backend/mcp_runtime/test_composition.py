@@ -81,7 +81,8 @@ class McpRuntimeCompositionTests(TestCase):
         validator = build_access_token_validator(
             validators_by_issuer=self.validators,
             member_issuer=MEMBER_ISSUER,
-            dot_activity_checker=self.checker,
+                guest_issuers=frozenset({GUEST_ISSUER}),
+                dot_activity_checker=self.checker,
         )
         bearer = self._bearer(MEMBER_ISSUER)
 
@@ -101,7 +102,8 @@ class McpRuntimeCompositionTests(TestCase):
         validator = build_access_token_validator(
             validators_by_issuer=self.validators,
             member_issuer=MEMBER_ISSUER,
-            dot_activity_checker=self.checker,
+                guest_issuers=frozenset({GUEST_ISSUER}),
+                dot_activity_checker=self.checker,
         )
 
         result = validator.validate_access_token(
@@ -120,7 +122,8 @@ class McpRuntimeCompositionTests(TestCase):
         validator = build_access_token_validator(
             validators_by_issuer=self.validators,
             member_issuer=MEMBER_ISSUER,
-            dot_activity_checker=self.checker,
+                guest_issuers=frozenset({GUEST_ISSUER}),
+                dot_activity_checker=self.checker,
         )
 
         with self.assertRaises(AccessTokenValidationError):
@@ -135,6 +138,27 @@ class McpRuntimeCompositionTests(TestCase):
             build_access_token_validator(
                 validators_by_issuer={GUEST_ISSUER: self.validators[GUEST_ISSUER]},
                 member_issuer=MEMBER_ISSUER,
+                guest_issuers=frozenset({GUEST_ISSUER}),
+                dot_activity_checker=self.checker,
+            )
+
+    def test_unclassified_trusted_issuer_is_rejected_at_composition(self):
+        unknown = "https://unclassified.example.test"
+        validators = {**self.validators, unknown: FakeGuestValidator(unknown)}
+        with self.assertRaises(ValueError):
+            build_access_token_validator(
+                validators_by_issuer=validators,
+                member_issuer=MEMBER_ISSUER,
+                guest_issuers=frozenset({GUEST_ISSUER}),
+                dot_activity_checker=self.checker,
+            )
+
+    def test_member_issuer_cannot_be_classified_as_guest(self):
+        with self.assertRaises(ValueError):
+            build_access_token_validator(
+                validators_by_issuer=self.validators,
+                member_issuer=MEMBER_ISSUER,
+                guest_issuers=frozenset({MEMBER_ISSUER, GUEST_ISSUER}),
                 dot_activity_checker=self.checker,
             )
 
@@ -143,5 +167,6 @@ class McpRuntimeCompositionTests(TestCase):
             build_access_token_validator(
                 validators_by_issuer=self.validators,
                 member_issuer=MEMBER_ISSUER,
+                guest_issuers=frozenset({GUEST_ISSUER}),
                 dot_activity_checker=None,
             )

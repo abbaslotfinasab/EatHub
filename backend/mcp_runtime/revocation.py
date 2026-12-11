@@ -3,11 +3,12 @@
 Wraps a provider's cryptographic validator. The activity check runs after
 signature/claim validation but before the caller can resolve a principal or
 dispatch a capability. Only the explicitly configured DOT member issuer is
-checked online; every non-member issuer must validate as an anonymous guest
-and continue through the separate TableSession lifecycle.
+checked online; only explicitly configured guest issuers may validate as
+anonymous guests and continue through the separate TableSession lifecycle.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Protocol
 from urllib.parse import urlsplit
 
@@ -80,6 +81,7 @@ class MemberRevocationAwareValidator:
         *,
         delegate: OAuthAccessTokenValidator,
         member_issuer: str,
+        guest_issuers: Iterable[str],
         activity_checker: MemberAccessTokenActivityChecker,
     ) -> None:
         parsed_issuer = urlsplit(member_issuer) if isinstance(member_issuer, str) else None
@@ -94,8 +96,22 @@ class MemberRevocationAwareValidator:
             raise ValueError("An exact HTTPS member issuer is required.")
         if activity_checker is None:
             raise ValueError("A mandatory member-token activity checker is required.")
+        if isinstance(guest_issuers, (str, bytes)):
+            raise ValueError("Guest issuers must be an explicit collection of HTTPS issuer URLs.")
+        guests = frozenset(guest_issuers)
+        if member_issuer in guests:
+            raise ValueError("The member issuer cannot also be a guest issuer.")
+        for issuer in guests:
+            parsed = urlsplit(issuer) if isinstance(issuer, str) else None
+            if (
+                parsed is None or parsed.scheme != "https" or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or any(character.isspace() for character in issuer)
+            ):
+                raise ValueError("Every guest issuer must be an exact HTTPS issuer URL.")
         self._delegate = delegate
         self._member_issuer = member_issuer
+        self._guest_issuers = guests
         self._activity_checker = activity_checker
 
     def validate_access_token(
@@ -131,8 +147,10 @@ class MemberRevocationAwareValidator:
                 ) from exc
             if active is not True:
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
-        elif validated.principal_kind != TokenPrincipalKind.ANONYMOUS_CUSTOMER:
-            # Every non-member issuer in this runtime is a guest issuer. Never
-            # let its claims enter the restaurant-member identity resolver.
+        elif (
+            validated.issuer not in self._guest_issuers
+            or validated.principal_kind != TokenPrincipalKind.ANONYMOUS_CUSTOMER
+        ):
+            # Unknown or unclassified issuers are never implicitly treated as guests.
             raise AccessTokenValidationError("The MCP access token is not trusted.")
         return validated

@@ -153,6 +153,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         runtime_validator = build_access_token_validator(
             validators_by_issuer={self.issuer: crypto_validator},
             member_issuer=self.issuer,
+            guest_issuers=frozenset(),
             dot_activity_checker=runtime_dot_checker,
         )
 
