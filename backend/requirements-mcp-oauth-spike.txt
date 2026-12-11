@@ -1,4 +1,4 @@
-# Isolated OAuth authorization-server compatibility spike only.
-# Do not add this dependency to production requirements until the Django 6.1
-# compatibility job and a separate security review pass.
+# Isolated OAuth authorization-server compatibility/integration spike only.
+# Do not add these dependencies to production requirements without security review.
 django-oauth-toolkit==3.4.2
+PyJWT[crypto]>=2.15.1
