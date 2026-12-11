@@ -1,0 +1,73 @@
+"""Online activity check for Django OAuth Toolkit-issued access JWTs.
+
+The bearer is hashed in memory using DOT's TokenChecksumField algorithm.
+No raw bearer or reusable digest is persisted by this adapter. DOT is imported
+lazily so the provider-neutral runtime remains importable in environments
+where the optional authorization-server dependency is not installed.
+"""
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from typing import Any
+
+
+def _get_dot_access_token_model():
+    try:
+        from oauth2_provider.models import get_access_token_model
+    except ImportError as exc:
+        raise RuntimeError("Django OAuth Toolkit is required for member-token revocation checks.") from exc
+    return get_access_token_model()
+
+
+class DotAccessTokenActivityChecker:
+    """Return active only when the authoritative DOT row still exists and matches."""
+
+    def __init__(
+        self,
+        *,
+        access_token_model_provider: Callable[[], Any] = _get_dot_access_token_model,
+    ) -> None:
+        if not callable(access_token_model_provider):
+            raise ValueError("A DOT access-token model provider is required.")
+        self._access_token_model_provider = access_token_model_provider
+
+    def is_active(
+        self,
+        *,
+        bearer_token: str,
+        expected_client_id: str,
+        expected_audience: str,
+        expected_scopes: frozenset[str],
+    ) -> bool:
+        if (
+            not isinstance(bearer_token, str)
+            or not bearer_token
+            or len(bearer_token) > 16384
+            or not isinstance(expected_client_id, str)
+            or not expected_client_id.strip()
+            or not isinstance(expected_audience, str)
+            or not expected_audience.strip()
+            or not isinstance(expected_scopes, frozenset)
+            or any(not isinstance(scope, str) or not scope.strip() for scope in expected_scopes)
+        ):
+            return False
+
+        checksum = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
+        model = self._access_token_model_provider()
+        record = (
+            model.objects.select_related("application")
+            .filter(token_checksum=checksum)
+            .first()
+        )
+        if record is None or record.is_expired():
+            return False
+        application = getattr(record, "application", None)
+        if application is None or application.client_id != expected_client_id:
+            return False
+        resources = record.resource or []
+        if not isinstance(resources, (list, tuple)) or expected_audience not in resources:
+            return False
+
+        stored_scopes = frozenset((record.scope or "").split())
+        return stored_scopes == expected_scopes
