@@ -8,6 +8,7 @@ checked; guest and other provider issuers retain their own lifecycle.
 from __future__ import annotations
 
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from mcp_sdk_spike.token_validation_contract import (
     AccessTokenValidationError,
@@ -80,7 +81,15 @@ class MemberRevocationAwareValidator:
         member_issuer: str,
         activity_checker: MemberAccessTokenActivityChecker,
     ) -> None:
-        if not isinstance(member_issuer, str) or not member_issuer.startswith("https://"):
+        parsed_issuer = urlsplit(member_issuer) if isinstance(member_issuer, str) else None
+        if (
+            parsed_issuer is None
+            or parsed_issuer.scheme != "https"
+            or not parsed_issuer.hostname
+            or parsed_issuer.username is not None
+            or parsed_issuer.password is not None
+            or any(character.isspace() for character in member_issuer)
+        ):
             raise ValueError("An exact HTTPS member issuer is required.")
         if activity_checker is None:
             raise ValueError("A mandatory member-token activity checker is required.")
