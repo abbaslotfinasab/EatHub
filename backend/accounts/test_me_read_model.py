@@ -10,6 +10,7 @@ from accounts.application.me_read_model import (
     MeMembership,
 )
 from accounts.models import Business, Membership, User
+from accounts.composition import deactivate_business
 from accounts.services.business_service import BusinessService
 
 
@@ -162,7 +163,7 @@ class MeReadModelAPITests(TestCase):
 
     def test_inactive_business_is_not_listed_or_selectable(self):
         business = self.create_business("Disabled Cafe")
-        Business.objects.filter(pk=business.pk).update(is_active=False)
+        deactivate_business().execute(business_id=business.pk)
 
         response = self.client.get("/api/accounts/auth/me/")
 

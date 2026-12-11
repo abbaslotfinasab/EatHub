@@ -22,8 +22,12 @@ from table_context.application.use_cases import (
     ResolveQrToken,
     ResolveSessionCredential,
     RevokeQrCredential,
-    RevokeTableSession,
     SecretMaterial,
+)
+from table_context.application.session_revocation import RevokeTableSession
+from table_context.infrastructure.session_revocation import (
+    DjangoQrCredentialRevocationLockRepository,
+    DjangoTableSessionRevocationRepository,
 )
 from table_context.infrastructure.repositories import (
     DjangoHandoffRepository,
@@ -117,6 +121,7 @@ def build_issue_qr_credential() -> IssueQrCredential:
 
 def build_revoke_qr_credential() -> RevokeQrCredential:
     return RevokeQrCredential(
+        tables=DjangoTableRepository(),
         credentials=DjangoQrCredentialRepository(),
         uow_factory=DjangoUnitOfWork,
         clock=DjangoClock(),
@@ -136,6 +141,7 @@ def build_deactivate_table() -> DeactivateTable:
 def build_resolve_qr_token() -> ResolveQrToken:
     session_ttl, handoff_ttl = _ttls()
     return ResolveQrToken(
+        tables=DjangoTableRepository(),
         credentials=DjangoQrCredentialRepository(),
         sessions=DjangoTableSessionRepository(),
         handoffs=DjangoHandoffRepository(),
@@ -149,6 +155,8 @@ def build_resolve_qr_token() -> ResolveQrToken:
 
 def build_consume_handoff_code() -> ConsumeHandoffCode:
     return ConsumeHandoffCode(
+        tables=DjangoTableRepository(),
+        credentials=DjangoQrCredentialRepository(),
         handoffs=DjangoHandoffRepository(),
         sessions=DjangoTableSessionRepository(),
         uow_factory=DjangoUnitOfWork,
@@ -167,7 +175,9 @@ def build_resolve_session_credential() -> ResolveSessionCredential:
 
 def build_revoke_table_session() -> RevokeTableSession:
     return RevokeTableSession(
-        sessions=DjangoTableSessionRepository(),
+        tables=DjangoTableRepository(),
+        credentials=DjangoQrCredentialRevocationLockRepository(),
+        sessions=DjangoTableSessionRevocationRepository(),
         uow_factory=DjangoUnitOfWork,
         clock=DjangoClock(),
     )

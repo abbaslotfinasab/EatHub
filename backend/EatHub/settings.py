@@ -230,6 +230,22 @@ STATICFILES_DIRS = [os.path.join(BASE_DIR, "static")]
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# Capability rate limiting is deliberately unconfigured by default. Production must
+# provide explicit per-class quotas and a dedicated Redis URL; missing policy fails closed.
+try:
+    CAPABILITY_RATE_LIMIT_POLICIES = json.loads(
+        os.getenv("CAPABILITY_RATE_LIMIT_POLICIES_JSON", "{}")
+    )
+except json.JSONDecodeError as exc:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("CAPABILITY_RATE_LIMIT_POLICIES_JSON must be valid JSON.") from exc
+
+if not isinstance(CAPABILITY_RATE_LIMIT_POLICIES, dict):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("CAPABILITY_RATE_LIMIT_POLICIES_JSON must contain a JSON object.")
+
+CAPABILITY_RATE_LIMIT_REDIS_URL = os.getenv("CAPABILITY_RATE_LIMIT_REDIS_URL")
+
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://redis:6379/0")
 CELERY_RESULT_BACKEND = os.getenv(
     "CELERY_RESULT_BACKEND", CELERY_BROKER_URL

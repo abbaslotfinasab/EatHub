@@ -31,8 +31,13 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         self.material = FakeMaterial()
 
     def test_qr_resolution_creates_fresh_session_and_handoff_atomically(self):
+        tables = Mock()
+        tables.lock_for_tenant.return_value = object()
         credentials = Mock()
         credentials.resolve_active_by_digest.return_value = SimpleNamespace(
+            credential_id=8, business_id=3, table_id=5
+        )
+        credentials.lock_active_for_tenant.return_value = SimpleNamespace(
             credential_id=8, business_id=3, table_id=5
         )
         sessions = Mock()
@@ -45,7 +50,7 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         )
         uow = MagicMock()
         use_case = ResolveQrToken(
-            credentials=credentials, sessions=sessions, handoffs=handoffs,
+            tables=tables, credentials=credentials, sessions=sessions, handoffs=handoffs,
             uow_factory=lambda: uow, clock=self.clock, material=self.material,
             session_ttl=timedelta(minutes=60), handoff_ttl=timedelta(minutes=5),
         )
@@ -54,6 +59,11 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         self.assertEqual(result.table_id, 5)
         self.assertEqual(result.table_session_id, 13)
         self.assertEqual(result.handoff_code, "raw-handoff")
+        tables.lock_for_tenant.assert_called_once_with(business_id=3, table_id=5)
+        credentials.lock_active_for_tenant.assert_called_once_with(
+            business_id=3, table_id=5, credential_id=8,
+            token_digest="qr:opaque-qr:old",
+        )
         sessions.create.assert_called_once_with(
             business_id=3, credential_id=8,
             expires_at=self.clock.now() + timedelta(minutes=60),
@@ -63,11 +73,12 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         uow.__exit__.assert_called_once()
 
     def test_qr_resolution_rejects_unknown_digest(self):
+        tables = Mock()
         credentials = Mock()
         credentials.resolve_active_by_digest.return_value = None
         sessions, handoffs = Mock(), Mock()
         use_case = ResolveQrToken(
-            credentials=credentials, sessions=sessions, handoffs=handoffs,
+            tables=tables, credentials=credentials, sessions=sessions, handoffs=handoffs,
             uow_factory=lambda: MagicMock(), clock=self.clock, material=self.material,
             session_ttl=timedelta(minutes=60), handoff_ttl=timedelta(minutes=5),
         )
@@ -77,25 +88,53 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         handoffs.create.assert_not_called()
 
     def test_handoff_exchange_consumes_then_attaches_session_digest_in_one_uow(self):
-        handoffs = Mock()
-        handoffs.consume_once.return_value = SimpleNamespace(
-            business_id=3, session_id=13
+        tables = Mock()
+        tables.lock_for_tenant.return_value = object()
+        credentials = Mock()
+        credentials.get_for_tenant.return_value = SimpleNamespace(
+            credential_id=8, token_digest="qr-digest"
         )
+        credentials.lock_active_for_tenant.return_value = SimpleNamespace(
+            credential_id=8
+        )
+        handoffs = Mock()
+        handoffs.get_unconsumed_by_digest.return_value = SimpleNamespace(
+            business_id=3, session_id=13, handoff_id=21
+        )
+        handoffs.consume_locked.return_value = object()
         sessions = Mock()
+        sessions.get_for_tenant.return_value = SimpleNamespace(
+            table_id=5, credential_id=8
+        )
+        sessions.lock_unissued_active_for_tenant.return_value = SimpleNamespace(
+            session_id=13
+        )
         sessions.issue_token.return_value = SimpleNamespace(
             business_id=3, table_id=5, session_id=13,
             expires_at=self.clock.now() + timedelta(minutes=60),
         )
         uow = MagicMock()
         use_case = ConsumeHandoffCode(
-            handoffs=handoffs, sessions=sessions, uow_factory=lambda: uow,
+            tables=tables, credentials=credentials, handoffs=handoffs,
+            sessions=sessions, uow_factory=lambda: uow,
             clock=self.clock, material=self.material,
         )
         result = use_case.execute(raw_code="one-time-code")
         self.assertEqual(result.bearer_credential, "raw-session")
         self.assertEqual(result.business_id, 3)
-        handoffs.consume_once.assert_called_once_with(
-            business_id=None,
+        tables.lock_for_tenant.assert_called_once_with(business_id=3, table_id=5)
+        credentials.get_for_tenant.assert_called_once_with(
+            business_id=3, credential_id=8
+        )
+        credentials.lock_active_for_tenant.assert_called_once_with(
+            business_id=3, table_id=5, credential_id=8, token_digest="qr-digest"
+        )
+        sessions.lock_unissued_active_for_tenant.assert_called_once_with(
+            business_id=3, table_id=5, credential_id=8, session_id=13,
+            now=self.clock.now(),
+        )
+        handoffs.consume_locked.assert_called_once_with(
+            business_id=3, session_id=13, handoff_id=21,
             code_digests=("handoff:one-time-code:old", "handoff:one-time-code:new"),
             now=self.clock.now(),
         )
@@ -107,14 +146,27 @@ class ApplicationExchangeUseCaseTests(SimpleTestCase):
         uow.__exit__.assert_called_once()
 
     def test_handoff_exchange_fails_closed_when_session_cannot_be_issued(self):
-        handoffs = Mock()
-        handoffs.consume_once.return_value = SimpleNamespace(
-            business_id=3, session_id=13
+        tables = Mock()
+        tables.lock_for_tenant.return_value = object()
+        credentials = Mock()
+        credentials.get_for_tenant.return_value = SimpleNamespace(
+            credential_id=8, token_digest="qr-digest"
         )
+        credentials.lock_active_for_tenant.return_value = SimpleNamespace(
+            credential_id=8
+        )
+        handoffs = Mock()
+        handoffs.get_unconsumed_by_digest.return_value = SimpleNamespace(
+            business_id=3, session_id=13, handoff_id=21
+        )
+        handoffs.consume_locked.return_value = object()
         sessions = Mock()
+        sessions.get_for_tenant.return_value = SimpleNamespace(table_id=5, credential_id=8)
+        sessions.lock_unissued_active_for_tenant.return_value = SimpleNamespace(session_id=13)
         sessions.issue_token.return_value = None
         use_case = ConsumeHandoffCode(
-            handoffs=handoffs, sessions=sessions, uow_factory=lambda: MagicMock(),
+            tables=tables, credentials=credentials, handoffs=handoffs,
+            sessions=sessions, uow_factory=lambda: MagicMock(),
             clock=self.clock, material=self.material,
         )
         with self.assertRaises(TableUnavailable):

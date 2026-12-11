@@ -9,7 +9,7 @@ from capabilities.ports import AuditSink, IdempotencyStore, RateLimiter, audit_e
 from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from capabilities.types import (
-    CapabilityError, Effect, IdempotencyMode, ExecutionContext, payload_digest,
+    ActorType, CapabilityError, Effect, IdempotencyMode, TenantMode, ExecutionContext, payload_digest,
 )
 
 
@@ -46,13 +46,16 @@ class CapabilityDispatcher:
     def __init__(self, *, registry: CapabilityRegistry, validator: SchemaValidator,
                  policy: CapabilityPolicy, audit_sink: AuditSink | None,
                  rate_limiter: RateLimiter | None,
-                 idempotency_store: IdempotencyStore | None = None):
+                 idempotency_store: IdempotencyStore | None = None,
+                 atomic_unit_of_work=None, guest_invocation_guard=None):
         self._registry = registry
         self._validator = validator
         self._policy = policy
         self._audit_sink = audit_sink
         self._rate_limiter = rate_limiter
         self._idempotency_store = idempotency_store
+        self._atomic_unit_of_work = atomic_unit_of_work
+        self._guest_invocation_guard = guest_invocation_guard
 
     def invoke(self, *, capability_id: str, version: str,
                input_data: Mapping[str, Any], context: ExecutionContext) -> CapabilityResult:
@@ -74,12 +77,36 @@ class CapabilityDispatcher:
                 raise CapabilityError("AUDIT_BACKEND_UNAVAILABLE", "Capability execution is temporarily unavailable.", retryable=True)
 
             def execute() -> Mapping[str, Any]:
-                output = definition.handler(normalized_input, context)
-                if not isinstance(output, Mapping):
-                    raise CapabilityError("INTERNAL_ERROR", "Capability returned an invalid result.")
-                _enforce_payload_limits(output)
-                self._validator.validate(output, definition.output_schema)
-                return output
+                def run_handler() -> Mapping[str, Any]:
+                    output = definition.handler(normalized_input, context)
+                    if not isinstance(output, Mapping):
+                        raise CapabilityError("INTERNAL_ERROR", "Capability returned an invalid result.")
+                    _enforce_payload_limits(output)
+                    self._validator.validate(output, definition.output_schema)
+                    return output
+
+                if (
+                    definition.tenant_mode == TenantMode.TABLE_SESSION
+                    and context.actor.actor_type == ActorType.ANONYMOUS_CUSTOMER
+                ):
+                    # Guest table-session execution must be a bounded read under
+                    # lifecycle locks. Writes need a separate transactional
+                    # command/outbox design and are deliberately not enabled.
+                    if definition.effect != Effect.READ:
+                        raise CapabilityError(
+                            "GUEST_WRITE_NOT_SUPPORTED",
+                            "Guest write capabilities are not available.",
+                        )
+                    if self._guest_invocation_guard is None:
+                        raise CapabilityError(
+                            "GUEST_CONTEXT_GUARD_UNAVAILABLE",
+                            "Capability execution is temporarily unavailable.",
+                            retryable=True,
+                        )
+                    return self._guest_invocation_guard.execute(
+                        context=context, operation=run_handler,
+                    )
+                return run_handler()
 
             if definition.effect == Effect.WRITE or definition.idempotency != IdempotencyMode.NOT_APPLICABLE:
                 if self._idempotency_store is None:
@@ -91,13 +118,28 @@ class CapabilityDispatcher:
                     f"{context.tenant.business_id or 'public'}:"
                     f"{context.tenant.table_session_id or 'no-session'}"
                 )
-                output = self._idempotency_store.execute_once(
-                    scope=scope, key=key, fingerprint=payload_digest(normalized_input), operation=execute,
-                )
+                if self._atomic_unit_of_work is None:
+                    raise CapabilityError(
+                        "AUDIT_TRANSACTION_UNAVAILABLE",
+                        "Capability execution is temporarily unavailable.",
+                        retryable=True,
+                    )
+
+                def execute_and_audit():
+                    result = self._idempotency_store.execute_once(
+                        scope=scope, key=key,
+                        fingerprint=payload_digest(normalized_input), operation=execute,
+                    )
+                    # Includes both first execution and idempotent replay. The
+                    # audit row and idempotency result commit or roll back together.
+                    self._audit_sink.record(audit_event(definition, context, "success"))
+                    return result
+
+                output = self._atomic_unit_of_work.run(execute_and_audit)
             else:
                 output = execute()
+                self._audit_sink.record(audit_event(definition, context, "success"))
 
-            self._audit_sink.record(audit_event(definition, context, "success"))
             return CapabilityResult(
                 data=output,
                 meta={

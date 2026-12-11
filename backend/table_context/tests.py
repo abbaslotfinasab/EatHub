@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from unittest import skipUnless
 
 from django.db import close_old_connections, connection
@@ -8,10 +8,12 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from accounts.models import Business
+from accounts.composition import deactivate_business
 from table_context.models import Table, TableHandoffCode, TableQrCredential, TableSession
 from table_context.services import (
     TableContextInvalid,
     consume_handoff_code,
+    consume_handoff_for_oauth,
     deactivate_table,
     issue_qr_credential,
     resolve_qr_token,
@@ -66,6 +68,24 @@ class TableContextLifecycleTests(TestCase):
         consume_handoff_code(resolved.handoff_code)
         with self.assertRaises(TableContextInvalid):
             consume_handoff_code(resolved.handoff_code)
+
+    def test_oauth_handoff_returns_only_minimal_signed_session_binding(self):
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+
+        binding = consume_handoff_for_oauth(resolved.handoff_code)
+
+        self.assertEqual(binding.table_session_id, resolved.table_session_id)
+        self.assertEqual(binding.expires_at, resolved.session_expires_at)
+        self.assertFalse(hasattr(binding, "bearer_credential"))
+        self.assertFalse(hasattr(binding, "business_id"))
+        self.assertFalse(hasattr(binding, "table_id"))
+
+        session = TableSession.objects.get(pk=resolved.table_session_id)
+        self.assertIsNotNone(session.session_token_digest)
+        self.assertEqual(len(session.session_token_digest), 64)
+        with self.assertRaises(TableContextInvalid):
+            consume_handoff_for_oauth(resolved.handoff_code)
 
     def test_qr_rotation_revokes_the_previous_credential(self):
         first = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
@@ -125,10 +145,18 @@ class TableContextLifecycleTests(TestCase):
 
     def test_inactive_business_cannot_resolve_existing_qr(self):
         issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
-        self.business.is_active = False
-        self.business.save(update_fields=("is_active", "updated_at"))
+        deactivate_business().execute(business_id=self.business.pk)
         with self.assertRaises(TableContextInvalid):
             resolve_qr_token(issued.raw_token)
+
+    def test_inactive_business_cannot_issue_or_rotate_qr(self):
+        deactivate_business().execute(business_id=self.business.pk)
+        with self.assertRaises(TableContextInvalid):
+            issue_qr_credential(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            )
+        self.assertFalse(TableQrCredential.objects.filter(table=self.table).exists())
 
     def test_explicit_qr_revocation_invalidates_resolution_and_handoff(self):
         issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
@@ -305,3 +333,175 @@ class HandoffConcurrencyTests(TransactionTestCase):
                 table=table, revoked_at__isnull=True
             ).exists()
         )
+
+
+    def _assert_qr_scan_fails_after_serialized_mutation(self, mutate):
+        business = Business.objects.create(name="QR Bootstrap Race Test")
+        table = Table.objects.create(business=business, label="T-QR-RACE")
+        issued = issue_qr_credential(business_id=business.pk, table_id=table.pk)
+        locator_read = Event()
+        mutation_committed = Event()
+
+        from table_context.application.use_cases import TableUnavailable
+        from table_context.infrastructure.runtime import build_resolve_qr_token
+
+        class PausingQrRepository:
+            def __init__(self, delegate):
+                self.delegate = delegate
+
+            def resolve_active_by_digest(self, *, token_digest):
+                # Capture a valid locator, then pause before the canonical
+                # Business → Table → QR lock/revalidation phase.
+                result = self.delegate.resolve_active_by_digest(
+                    token_digest=token_digest
+                )
+                locator_read.set()
+                if not mutation_committed.wait(timeout=10):
+                    raise AssertionError("Lifecycle mutation did not complete.")
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self.delegate, name)
+
+        resolver = build_resolve_qr_token()
+        resolver.credentials = PausingQrRepository(resolver.credentials)
+
+        def scan():
+            close_old_connections()
+            try:
+                try:
+                    return resolver.execute(raw_token=issued.raw_token)
+                except TableUnavailable:
+                    return None
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            scan_future = executor.submit(scan)
+            self.assertTrue(locator_read.wait(timeout=10))
+            try:
+                mutate(business, table, issued)
+            finally:
+                mutation_committed.set()
+            result = scan_future.result(timeout=15)
+
+        self.assertIsNone(
+            result,
+            "A stale QR locator must fail after the lifecycle mutation commits.",
+        )
+        self.assertFalse(
+            TableSession.objects.filter(qr_credential__table=table).exists(),
+            "A rejected stale scan must not create a TableSession.",
+        )
+        self.assertFalse(
+            TableHandoffCode.objects.filter(
+                table_session__qr_credential__table=table
+            ).exists(),
+            "A rejected stale scan must not create a handoff.",
+        )
+
+    def test_qr_bootstrap_after_winning_revoke_creates_no_session(self):
+        def revoke(business, table, issued):
+            revoke_qr_credential(
+                business_id=business.pk,
+                credential_id=issued.credential_id,
+            )
+
+        self._assert_qr_scan_fails_after_serialized_mutation(revoke)
+
+    def test_qr_bootstrap_after_winning_rotation_creates_no_session(self):
+        def rotate(business, table, issued):
+            replacement = issue_qr_credential(
+                business_id=business.pk,
+                table_id=table.pk,
+            )
+            self.assertNotEqual(replacement.credential_id, issued.credential_id)
+            self.assertEqual(
+                TableQrCredential.objects.filter(
+                    table=table, revoked_at__isnull=True
+                ).count(),
+                1,
+            )
+
+        self._assert_qr_scan_fails_after_serialized_mutation(rotate)
+
+    def _assert_handoff_fails_after_serialized_mutation(self, mutate):
+        business = Business.objects.create(name="Handoff Lifecycle Race Test")
+        table = Table.objects.create(business=business, label="T-HANDOFF-RACE")
+        issued = issue_qr_credential(business_id=business.pk, table_id=table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+        handoff_locator_read = Event()
+        mutation_committed = Event()
+
+        from table_context.application.use_cases import TableUnavailable
+        from table_context.infrastructure.runtime import build_consume_handoff_code
+
+        class PausingHandoffRepository:
+            def __init__(self, delegate):
+                self.delegate = delegate
+
+            def get_unconsumed_by_digest(self, *, code_digests, now):
+                # Pause after the untrusted locator read but before the
+                # canonical Business → Table → QR → Session → Handoff locks.
+                result = self.delegate.get_unconsumed_by_digest(
+                    code_digests=code_digests, now=now
+                )
+                handoff_locator_read.set()
+                if not mutation_committed.wait(timeout=10):
+                    raise AssertionError("Lifecycle mutation did not complete.")
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self.delegate, name)
+
+        consumer = build_consume_handoff_code()
+        consumer.handoffs = PausingHandoffRepository(consumer.handoffs)
+
+        def consume():
+            close_old_connections()
+            try:
+                try:
+                    return consumer.execute(raw_code=resolved.handoff_code)
+                except TableUnavailable:
+                    return None
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            consume_future = executor.submit(consume)
+            self.assertTrue(handoff_locator_read.wait(timeout=10))
+            try:
+                mutate(business, table, resolved)
+            finally:
+                mutation_committed.set()
+            result = consume_future.result(timeout=15)
+
+        self.assertIsNone(
+            result,
+            "A handoff must not issue a bearer after its lifecycle mutation commits.",
+        )
+        session = TableSession.objects.get(pk=resolved.table_session_id)
+        handoff = TableHandoffCode.objects.get(table_session=session)
+        self.assertIsNone(session.session_token_digest)
+        self.assertIsNone(handoff.consumed_at)
+
+    def test_handoff_exchange_after_winning_qr_revoke_issues_no_session_bearer(self):
+        def revoke_qr(business, table, resolved):
+            revoke_qr_credential(
+                business_id=business.pk,
+                credential_id=TableSession.objects.get(
+                    pk=resolved.table_session_id
+                ).qr_credential_id,
+            )
+
+        self._assert_handoff_fails_after_serialized_mutation(revoke_qr)
+
+    def test_handoff_exchange_after_winning_session_revoke_issues_no_bearer(self):
+        def revoke_session(business, table, resolved):
+            revoke_table_session(
+                business_id=business.pk,
+                table_session_id=resolved.table_session_id,
+            )
+
+        self._assert_handoff_fails_after_serialized_mutation(revoke_session)
+

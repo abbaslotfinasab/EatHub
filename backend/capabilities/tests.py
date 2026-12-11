@@ -44,6 +44,11 @@ class FakeRateLimiter:
         self.calls.append((rate_limit_class, context.correlation_id))
 
 
+class FakeAtomicUnitOfWork:
+    def run(self, operation):
+        return operation()
+
+
 class FakeIdempotencyStore:
     def __init__(self):
         self.results = {}
@@ -73,7 +78,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
             policy=CapabilityPolicy(),
             audit_sink=self.audit,
             rate_limiter=self.rate_limiter,
-            idempotency_store=self.idempotency,
+            idempotency_store=self.idempotency, atomic_unit_of_work=FakeAtomicUnitOfWork(),
         )
         self.input_data = {"name": "guest"}
         self.context = ExecutionContext(
@@ -182,6 +187,51 @@ class CapabilityRuntimeTests(SimpleTestCase):
         result = self.invoke(context=valid)
         self.assertEqual(result.data["message"], "hello guest")
 
+    def test_guest_table_session_dispatch_requires_lifecycle_guard(self):
+        self.register(
+            allowed_actor_types=frozenset({ActorType.ANONYMOUS_CUSTOMER}),
+            tenant_mode=TenantMode.TABLE_SESSION,
+        )
+        guest_context = ExecutionContext(
+            actor=ActorContext(
+                ActorType.ANONYMOUS_CUSTOMER,
+                actor_id="table-session:41",
+                permissions=frozenset(),
+            ),
+            tenant=TenantContext(business_id="7", table_session_id="41"),
+            channel="mcp",
+            disclosure_purpose="customer_restaurant_discovery",
+            request_id="guest-request",
+            correlation_id="guest-correlation",
+        )
+        self.assert_code(
+            "GUEST_CONTEXT_GUARD_UNAVAILABLE",
+            lambda: self.invoke(context=guest_context),
+        )
+        self.assertEqual(self.calls, [])
+
+        class Guard:
+            def __init__(self):
+                self.contexts = []
+
+            def execute(self, *, context, operation):
+                self.contexts.append(context)
+                return operation()
+
+        guard = Guard()
+        self.dispatcher = CapabilityDispatcher(
+            registry=self.registry,
+            validator=JsonSchema202012Validator(),
+            policy=CapabilityPolicy(),
+            audit_sink=self.audit,
+            rate_limiter=self.rate_limiter,
+            idempotency_store=self.idempotency,
+            guest_invocation_guard=guard,
+        )
+        result = self.invoke(context=guest_context)
+        self.assertEqual(result.data["message"], "hello guest")
+        self.assertEqual(guard.contexts, [guest_context])
+
     def test_consent_and_confirmation_are_bound_to_exact_payload_and_actor(self):
         self.register(
             allowed_actor_types=frozenset({ActorType.CUSTOMER}),
@@ -255,7 +305,7 @@ class CapabilityRuntimeTests(SimpleTestCase):
         self.assert_code("IDEMPOTENCY_KEY_REQUIRED", lambda: self.invoke())
         self.dispatcher = CapabilityDispatcher(
             registry=self.registry, validator=JsonSchema202012Validator(), policy=CapabilityPolicy(),
-            audit_sink=self.audit, rate_limiter=self.rate_limiter, idempotency_store=None,
+            audit_sink=self.audit, rate_limiter=self.rate_limiter, idempotency_store=None, atomic_unit_of_work=FakeAtomicUnitOfWork(),
         )
         context = ExecutionContext(
             actor=self.context.actor, tenant=self.context.tenant, channel="test", disclosure_purpose="customer_restaurant_discovery", request_id="request-write",
