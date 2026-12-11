@@ -150,4 +150,4 @@ jobs:
         run: python manage.py test --verbosity 2
 
       - name: Run isolated MCP member revocation gate tests
-        run: python -m unittest mcp_sdk_spike.member_revocation_gate_spike_case -v
+        run: python -m unittest mcp_sdk_spike.member_revocation_gate_spike_case mcp_sdk_spike.issuer_routing_validator_spike_case -v
