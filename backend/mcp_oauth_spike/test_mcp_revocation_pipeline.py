@@ -114,6 +114,10 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         from mcp_runtime.jwks_validator import JwksAccessTokenValidator, JwksValidationConfig
         from mcp_runtime.token_contract import AccessTokenValidationError
         from mcp_sdk_spike.oauth_context_authenticator import OAuthMcpContextAuthenticator
+        from mcp_sdk_spike.token_validation_contract import (
+            TokenPrincipalKind as SpikeTokenPrincipalKind,
+            ValidatedAccessToken as SpikeValidatedAccessToken,
+        )
 
         bearer = self._issue_member_bearer()
 
@@ -146,11 +150,37 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         )
         # Exercise the exact runtime composition: fixed issuer routing,
         # runtime RFC 9068/JWKS validation, and mandatory online DOT activity.
-        gated_validator = build_access_token_validator(
+        runtime_validator = build_access_token_validator(
             validators_by_issuer={self.issuer: crypto_validator},
             member_issuer=self.issuer,
             dot_activity_checker=runtime_dot_checker,
         )
+
+        class SpikeAuthenticatorContractAdapter:
+            """Bridge the isolated spike's legacy contract to the runtime contract."""
+
+            def validate_access_token(
+                inner_self, *, bearer_token, expected_issuer, expected_audience
+            ):
+                validated = runtime_validator.validate_access_token(
+                    bearer_token=bearer_token,
+                    expected_issuer=expected_issuer,
+                    expected_audience=expected_audience,
+                )
+                return SpikeValidatedAccessToken(
+                    issuer=validated.issuer,
+                    subject=validated.subject,
+                    audience=validated.audience,
+                    client_id=validated.client_id,
+                    principal_kind=SpikeTokenPrincipalKind(validated.principal_kind.value),
+                    scopes=validated.scopes,
+                    issued_at=validated.issued_at,
+                    expires_at=validated.expires_at,
+                    table_session_id=validated.table_session_id,
+                    token_id=validated.token_id,
+                )
+
+        gated_validator = SpikeAuthenticatorContractAdapter()
 
         class PrincipalResolver:
             def __init__(self):
