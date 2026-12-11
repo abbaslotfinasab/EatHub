@@ -75,17 +75,21 @@ class TableContextLifecycleTests(TestCase):
         resolved = resolve_qr_token(issued.raw_token)
 
         binding = consume_handoff_for_oauth(resolved.handoff_code)
+        issued_at = timezone.now()
         claims = build_guest_access_token_claims(
             binding,
             issuer="https://guest-auth.example.test",
             audience="https://mcp.example.test",
             client_id="chatgpt-guest-client",
-            now=timezone.now(),
+            now=issued_at,
         )
 
         self.assertEqual(claims.table_session_id, str(resolved.table_session_id))
         self.assertEqual(claims.subject, f"guest-table-session:{resolved.table_session_id}")
-        self.assertEqual(claims.expires_at, resolved.session_expires_at)
+        self.assertEqual(
+            claims.expires_at,
+            min(resolved.session_expires_at, issued_at + timedelta(seconds=900)),
+        )
         self.assertEqual(claims.scopes, frozenset({GUEST_MENU_SCOPE}))
         self.assertFalse(hasattr(claims, "business_id"))
         self.assertFalse(hasattr(claims, "table_id"))
