@@ -24,6 +24,9 @@ def validated_token(issuer=ISSUER, principal_kind=TokenPrincipalKind.RESTAURANT_
         audience=AUDIENCE,
         client_id="registered-client",
         principal_kind=principal_kind,
+        table_session_id=(
+            "42" if principal_kind == TokenPrincipalKind.ANONYMOUS_CUSTOMER else None
+        ),
         scopes=frozenset({"eathub:mcp:read"}),
         issued_at=now,
         expires_at=now.replace(year=now.year + 1),
