@@ -2,11 +2,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from unittest import TestCase
 
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
 from mcp_runtime.guest_issuance import (
     DEFAULT_MAX_LIFETIME_SECONDS,
     GUEST_MENU_SCOPE,
     GuestTokenIssuanceError,
     build_guest_access_token_claims,
+    sign_guest_access_token,
 )
 
 
@@ -124,3 +129,74 @@ class GuestTokenClaimsTests(TestCase):
     def test_client_identity_is_required(self):
         with self.assertRaises(GuestTokenIssuanceError):
             self.build(client_id=" ")
+
+
+
+class GuestTokenSigningTests(GuestTokenClaimsTests):
+    def test_signed_guest_jwt_round_trips_through_runtime_jwks_validator(self):
+        from types import SimpleNamespace
+
+        from mcp_runtime.jwks_validator import (
+            JwksAccessTokenValidator,
+            JwksValidationConfig,
+        )
+        from mcp_runtime.token_contract import TokenPrincipalKind
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        private_pem = key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii")
+        public_pem = key.public_key().public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        claims = self.build()
+        token = sign_guest_access_token(
+            claims,
+            private_key_pem=private_pem,
+            key_id="guest-signing-key-2026-01",
+        )
+
+        class StaticJwksResolver:
+            def get_signing_key_from_jwt(self, supplied_token):
+                header = jwt.get_unverified_header(supplied_token)
+                if header.get("kid") != "guest-signing-key-2026-01":
+                    raise AssertionError("Unexpected signing key ID.")
+                return SimpleNamespace(key=public_pem)
+
+        validator = JwksAccessTokenValidator(
+            config=JwksValidationConfig(
+                issuer=ISSUER,
+                audience=AUDIENCE,
+                jwks_url="https://guest-auth.example.test/.well-known/jwks.json",
+                leeway_seconds=0,
+            ),
+            jwks_client=StaticJwksResolver(),
+        )
+        validated = validator.validate_access_token(
+            bearer_token=token,
+            expected_issuer=ISSUER,
+            expected_audience=AUDIENCE,
+        )
+
+        self.assertEqual(validated.principal_kind, TokenPrincipalKind.ANONYMOUS_CUSTOMER)
+        self.assertEqual(validated.table_session_id, "123")
+        self.assertEqual(validated.subject, "guest-table-session:123")
+        self.assertEqual(validated.client_id, "chatgpt-guest-client")
+        self.assertEqual(validated.scopes, frozenset({GUEST_MENU_SCOPE}))
+        self.assertLessEqual(
+            (validated.expires_at - validated.issued_at).total_seconds(),
+            DEFAULT_MAX_LIFETIME_SECONDS,
+        )
+
+    def test_signer_rejects_missing_key_and_invalid_key_id(self):
+        claims = self.build()
+        for key, key_id in (("", "key-1"), ("not-a-private-key", "key-1"), ("unused", "")):
+            with self.subTest(key=key, key_id=key_id), self.assertRaises(GuestTokenIssuanceError):
+                sign_guest_access_token(
+                    claims,
+                    private_key_pem=key,
+                    key_id=key_id,
+                )
