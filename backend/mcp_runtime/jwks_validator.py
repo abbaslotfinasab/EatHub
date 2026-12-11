@@ -218,6 +218,13 @@ class JwksAccessTokenValidator:
             issuer = claims["iss"]
             if not isinstance(subject, str) or not subject.strip() or not isinstance(issuer, str):
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
+            if (
+                principal_kind == TokenPrincipalKind.ANONYMOUS_CUSTOMER
+                and subject != f"guest-table-session:{session_id}"
+            ):
+                # The signed subject and signed TableSession locator must be
+                # one inseparable guest principal; neither may contradict the other.
+                raise AccessTokenValidationError("The MCP access token is not trusted.")
 
             token_id = claims["jti"]
             if not isinstance(token_id, str) or not token_id.strip() or len(token_id) > 256:
