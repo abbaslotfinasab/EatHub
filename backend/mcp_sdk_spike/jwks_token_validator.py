@@ -126,7 +126,7 @@ class JwksAccessTokenValidator:
                 audience=self.config.audience,
                 leeway=self.config.leeway_seconds,
                 options={
-                    "require": ["iss", "sub", "aud", "exp", "iat", "client_id", "scope", "principal_kind"],
+                    "require": ["iss", "sub", "aud", "exp", "iat", "jti", "client_id", "scope", "principal_kind"],
                     "verify_signature": True,
                     "verify_iss": True,
                     "verify_aud": True,
@@ -204,8 +204,8 @@ class JwksAccessTokenValidator:
             if not isinstance(subject, str) or not subject.strip() or not isinstance(issuer, str):
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
 
-            token_id = claims.get("jti")
-            if token_id is not None and (not isinstance(token_id, str) or not token_id):
+            token_id = claims["jti"]
+            if not isinstance(token_id, str) or not token_id.strip() or len(token_id) > 256:
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
 
             return ValidatedAccessToken(
