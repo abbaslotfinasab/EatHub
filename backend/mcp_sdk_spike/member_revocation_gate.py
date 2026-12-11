@@ -101,7 +101,7 @@ class MemberRevocationAwareValidator:
         self,
         *,
         bearer_token: str,
-        expected_issuer: str,
+        expected_issuer: str | None,
         expected_audience: str,
     ) -> ValidatedAccessToken:
         # The delegate performs all cryptographic and protocol checks first.
