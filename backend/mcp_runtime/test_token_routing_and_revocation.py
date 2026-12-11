@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from unittest import TestCase
 
 import jwt
@@ -153,7 +152,7 @@ class RuntimeMemberRevocationTests(TestCase):
     def test_guest_token_does_not_use_member_revocation_checker(self):
         now = datetime.now(timezone.utc)
         guest = ValidatedAccessToken(
-            issuer=ISSUER,
+            issuer="https://guest-auth.example.test/o",
             subject="guest-session",
             audience=AUDIENCE,
             client_id="registered-client",
@@ -174,7 +173,7 @@ class RuntimeMemberRevocationTests(TestCase):
 
         validator.validate_access_token(
             bearer_token="opaque-guest-token",
-            expected_issuer=ISSUER,
+            expected_issuer="https://guest-auth.example.test/o",
             expected_audience=AUDIENCE,
         )
         self.assertEqual(checker.calls, [])
