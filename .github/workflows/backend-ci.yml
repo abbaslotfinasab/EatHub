@@ -53,7 +53,7 @@ jobs:
         run: python -m pip check
       - name: Verify isolated OAuth Django configuration
         run: python manage.py check
-      - name: Test OAuth authorization-server discovery and PKCE metadata
+      - name: Run DOT + MCP online revocation integration suite
         run: python manage.py test mcp_oauth_spike --verbosity 2
 
   django-postgres:
