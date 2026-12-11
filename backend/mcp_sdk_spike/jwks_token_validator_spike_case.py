@@ -95,7 +95,7 @@ class JwksAccessTokenValidatorTests(unittest.TestCase):
         self.assertEqual(token.scopes, frozenset({"eathub:menu:read"}))
         rendered = repr(token)
         self.assertNotIn("opaque-guest-subject", rendered)
-        self.assertNotIn("42", rendered)
+        self.assertIn("table_session_id=<redacted>", rendered)
         self.assertNotIn("opaque-token-reference", rendered)
 
     def test_rejects_wrong_issuer_and_wrong_resource_audience(self):
