@@ -11,6 +11,7 @@ from accounts.models import Business
 from accounts.composition import deactivate_business
 from table_context.models import Table, TableHandoffCode, TableQrCredential, TableSession
 from mcp_runtime.guest_issuance import GUEST_MENU_SCOPE, build_guest_access_token_claims
+from mcp_sdk_spike.table_session_lookup import DjangoTableSessionLookup
 from table_context.services import (
     TableContextInvalid,
     consume_handoff_code,
@@ -542,3 +543,68 @@ class HandoffConcurrencyTests(TransactionTestCase):
 
         self._assert_handoff_fails_after_serialized_mutation(revoke_session)
 
+
+
+@override_settings(
+    TABLE_CONTEXT_HMAC_KEYS={"v1": "k" * 32},
+    TABLE_CONTEXT_ACTIVE_HMAC_KEY_VERSION="v1",
+)
+class McpGuestTableSessionLookupIntegrationTests(TestCase):
+    """Exercise the exact database adapter used by the MCP guest context resolver."""
+
+    def setUp(self):
+        self.business = Business.objects.create(name="MCP Guest Lookup Test")
+        self.table = Table.objects.create(business=self.business, label="MCP-01")
+        issued = issue_qr_credential(
+            business_id=self.business.pk, table_id=self.table.pk
+        )
+        resolved = resolve_qr_token(issued.raw_token)
+        trusted = consume_handoff_code(resolved.handoff_code)
+        self.session_id = trusted.table_session_id
+        self.lookup = DjangoTableSessionLookup()
+
+    def test_returns_only_active_server_derived_session_fields(self):
+        result = self.lookup.resolve(table_session_id=str(self.session_id))
+        self.assertEqual(
+            set(result),
+            {"business_id", "table_id", "table_session_id", "expires_at"},
+        )
+        self.assertEqual(result["business_id"], self.business.pk)
+        self.assertEqual(result["table_id"], self.table.pk)
+        self.assertEqual(result["table_session_id"], self.session_id)
+
+    def test_revoked_table_session_is_not_resolvable(self):
+        revoke_table_session(
+            business_id=self.business.pk, table_session_id=self.session_id
+        )
+        self.assertIsNone(self.lookup.resolve(table_session_id=str(self.session_id)))
+
+    def test_revoked_qr_invalidates_existing_guest_token_context(self):
+        credential_id = TableSession.objects.get(pk=self.session_id).qr_credential_id
+        revoke_qr_credential(
+            business_id=self.business.pk, credential_id=credential_id
+        )
+        self.assertIsNone(self.lookup.resolve(table_session_id=str(self.session_id)))
+
+    def test_deactivated_table_invalidates_existing_guest_token_context(self):
+        deactivate_table(business_id=self.business.pk, table_id=self.table.pk)
+        self.assertIsNone(self.lookup.resolve(table_session_id=str(self.session_id)))
+
+    def test_deactivated_business_invalidates_existing_guest_token_context(self):
+        deactivate_business().execute(business_id=self.business.pk)
+        self.assertIsNone(self.lookup.resolve(table_session_id=str(self.session_id)))
+
+    def test_expired_table_session_is_not_resolvable(self):
+        TableSession.objects.filter(pk=self.session_id).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertIsNone(self.lookup.resolve(table_session_id=str(self.session_id)))
+
+    def test_unissued_session_is_not_resolvable(self):
+        issued = issue_qr_credential(
+            business_id=self.business.pk, table_id=self.table.pk
+        )
+        resolved = resolve_qr_token(issued.raw_token)
+        self.assertIsNone(
+            self.lookup.resolve(table_session_id=str(resolved.table_session_id))
+        )
