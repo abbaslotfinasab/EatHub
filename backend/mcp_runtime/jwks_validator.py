@@ -38,14 +38,29 @@ class JwksValidationConfig:
     network_timeout_seconds: float = 3.0
 
     def __post_init__(self) -> None:
-        issuer_url = urlparse(self.issuer)
-        if issuer_url.scheme != "https" or not issuer_url.netloc or issuer_url.username or issuer_url.password:
-            raise ValueError("Issuer must be an absolute HTTPS URL.")
-        if not self.audience:
-            raise ValueError("Exact resource audience is required.")
-        parsed = urlparse(self.jwks_url)
-        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
-            raise ValueError("JWKS URL must be an absolute HTTPS URL.")
+        for value, label in (
+            (self.issuer, "Issuer"),
+            (self.audience, "Resource audience"),
+            (self.jwks_url, "JWKS URL"),
+        ):
+            if not isinstance(value, str) or not value or value != value.strip():
+                raise ValueError(f"{label} must be an absolute HTTPS URL.")
+            try:
+                parsed = urlparse(value)
+                port = parsed.port
+            except ValueError as exc:
+                raise ValueError(f"{label} contains an invalid port.") from exc
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.query
+                or parsed.fragment
+                or any(character.isspace() or ord(character) < 32 or character == "\\" for character in value)
+                or (port is not None and not 1 <= port <= 65535)
+            ):
+                raise ValueError(f"{label} must be a valid absolute HTTPS URL.")
         if not self.allowed_algorithms or not self.allowed_algorithms.issubset(
             {"RS256", "RS384", "RS512", "ES256", "ES384", "PS256", "PS384", "PS512"}
         ):
