@@ -49,7 +49,7 @@ class Headers(dict):
 
 class GuestMcpTrustBoundaryCompositionTests(unittest.TestCase):
     def test_guest_request_resolves_only_signed_session_and_live_database_context(self):
-        now = datetime(2026, 12, 9, 0, 0, tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
         token = ValidatedAccessToken(
             issuer="https://identity.example.test",
             subject="guest-session-subject",

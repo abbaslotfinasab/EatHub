@@ -7,7 +7,7 @@ persisted TableContext state for every invocation.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Mapping, Protocol
 
 from capabilities.types import (
@@ -75,6 +75,7 @@ class GuestTableSessionContextResolver:
             or not isinstance(expires_at, datetime)
             or expires_at.tzinfo is None
             or expires_at.utcoffset() is None
+            or expires_at <= datetime.now(timezone.utc)
         ):
             raise PermissionError("The MCP guest context is not authorized.")
 
