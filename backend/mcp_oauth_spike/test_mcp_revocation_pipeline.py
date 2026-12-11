@@ -109,15 +109,11 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
     def test_real_dot_jwt_is_rejected_after_revocation_before_principal_resolution(self):
         from oauth2_provider.models import AccessToken, revoke_access_token
 
-        from mcp_oauth_spike.dot_revocation import DotAccessTokenActivityChecker
-        from mcp_sdk_spike.issuer_routing_validator import IssuerRoutingAccessTokenValidator
-        from mcp_sdk_spike.jwks_token_validator import JwksAccessTokenValidator, JwksValidationConfig
-        from mcp_sdk_spike.member_revocation_gate import (
-            DotActivityCheckerAdapter,
-            MemberRevocationAwareValidator,
-        )
+        from mcp_runtime.composition import build_access_token_validator
+        from mcp_runtime.dot_activity import DotAccessTokenActivityChecker
+        from mcp_runtime.jwks_validator import JwksAccessTokenValidator, JwksValidationConfig
+        from mcp_runtime.token_contract import AccessTokenValidationError
         from mcp_sdk_spike.oauth_context_authenticator import OAuthMcpContextAuthenticator
-        from mcp_sdk_spike.token_validation_contract import AccessTokenValidationError
 
         bearer = self._issue_member_bearer()
 
@@ -148,14 +144,12 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             ),
             jwks_client=StaticJwksResolver(),
         )
-        router = IssuerRoutingAccessTokenValidator(
+        # Exercise the exact runtime composition: fixed issuer routing,
+        # runtime RFC 9068/JWKS validation, and mandatory online DOT activity.
+        gated_validator = build_access_token_validator(
             validators_by_issuer={self.issuer: crypto_validator},
-        )
-        dot_checker = DotAccessTokenActivityChecker()
-        gated_validator = MemberRevocationAwareValidator(
-            delegate=router,
             member_issuer=self.issuer,
-            activity_checker=DotActivityCheckerAdapter(checker=dot_checker),
+            dot_activity_checker=runtime_dot_checker,
         )
 
         class PrincipalResolver:
