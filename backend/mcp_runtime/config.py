@@ -24,13 +24,53 @@ class McpRuntimeConfig:
     rate_limit_redis_url: str
 
 
-def _https_origin(value: str, setting_name: str) -> str:
-    parsed = urlparse(value)
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
-        raise ImproperlyConfigured(f"{setting_name} must be an absolute HTTPS URL without credentials.")
-    if parsed.query or parsed.fragment:
-        raise ImproperlyConfigured(f"{setting_name} must not contain a query or fragment.")
-    return value.rstrip("/")
+def _https_url(value: str, setting_name: str) -> str:
+    """Validate an absolute HTTPS identifier without rewriting its exact value."""
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise ImproperlyConfigured(f"{setting_name} must be an absolute HTTPS URL.")
+    if any(character.isspace() or ord(character) < 32 or character == "\\\\" for character in value):
+        raise ImproperlyConfigured(f"{setting_name} contains invalid URL characters.")
+    try:
+        parsed = urlparse(value)
+        # Accessing .port also validates malformed/out-of-range port values.
+        port = parsed.port
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"{setting_name} contains an invalid port.") from exc
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.fragment
+        or parsed.query
+    ):
+        raise ImproperlyConfigured(
+            f"{setting_name} must be an absolute HTTPS URL without credentials, query, or fragment."
+        )
+    if port is not None and not 1 <= port <= 65535:
+        raise ImproperlyConfigured(f"{setting_name} contains an invalid port.")
+    return value
+
+
+def _redis_url(value: str) -> str:
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise ImproperlyConfigured("CAPABILITY_RATE_LIMIT_REDIS_URL must configure Redis.")
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise ImproperlyConfigured("CAPABILITY_RATE_LIMIT_REDIS_URL contains an invalid port.") from exc
+    if (
+        parsed.scheme not in {"redis", "rediss"}
+        or not parsed.hostname
+        or parsed.query
+        or parsed.fragment
+        or (port is not None and not 1 <= port <= 65535)
+    ):
+        raise ImproperlyConfigured(
+            "CAPABILITY_RATE_LIMIT_REDIS_URL must be a valid redis:// or rediss:// URL."
+        )
+    return value
 
 
 def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
@@ -38,21 +78,34 @@ def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
     env = os.environ if environ is None else environ
     enabled = env.get("EATHUB_MCP_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     path = env.get("EATHUB_MCP_PATH", "/mcp/v1").strip()
-    if not path.startswith("/") or path == "/" or "?" in path or "#" in path:
+    if (
+        not path.startswith("/")
+        or path == "/"
+        or "?" in path
+        or "#" in path
+        or "//" in path
+        or any(ord(character) < 32 for character in path)
+    ):
         raise ImproperlyConfigured("EATHUB_MCP_PATH must be a non-root absolute path.")
     path = "/" + path.strip("/")
     if not enabled:
         return McpRuntimeConfig(False, path, "", "", frozenset(), "", "")
 
-    issuer = _https_origin(env.get("EATHUB_MCP_OAUTH_ISSUER", ""), "EATHUB_MCP_OAUTH_ISSUER")
-    audience = _https_origin(env.get("EATHUB_MCP_RESOURCE_AUDIENCE", ""), "EATHUB_MCP_RESOURCE_AUDIENCE")
-    clients = frozenset(item.strip() for item in env.get("EATHUB_MCP_ALLOWED_CLIENT_IDS", "").split(",") if item.strip())
+    issuer = _https_url(env.get("EATHUB_MCP_OAUTH_ISSUER", ""), "EATHUB_MCP_OAUTH_ISSUER")
+    audience = _https_url(env.get("EATHUB_MCP_RESOURCE_AUDIENCE", ""), "EATHUB_MCP_RESOURCE_AUDIENCE")
+    clients = frozenset(
+        item.strip()
+        for item in env.get("EATHUB_MCP_ALLOWED_CLIENT_IDS", "").split(",")
+        if item.strip()
+    )
     if not clients:
-        raise ImproperlyConfigured("EATHUB_MCP_ALLOWED_CLIENT_IDS must contain at least one registered client ID.")
+        raise ImproperlyConfigured(
+            "EATHUB_MCP_ALLOWED_CLIENT_IDS must contain at least one registered client ID."
+        )
     purpose = env.get("EATHUB_MCP_DISCLOSURE_PURPOSE", "").strip()
     if purpose != "customer_menu_browsing":
-        raise ImproperlyConfigured("The initial MCP publication is restricted to customer_menu_browsing.")
-    redis_url = env.get("CAPABILITY_RATE_LIMIT_REDIS_URL", "").strip()
-    if not redis_url.startswith(("redis://", "rediss://")):
-        raise ImproperlyConfigured("CAPABILITY_RATE_LIMIT_REDIS_URL must configure Redis for MCP rate limiting.")
+        raise ImproperlyConfigured(
+            "The initial MCP publication is restricted to customer_menu_browsing."
+        )
+    redis_url = _redis_url(env.get("CAPABILITY_RATE_LIMIT_REDIS_URL", "").strip())
     return McpRuntimeConfig(True, path, issuer, audience, clients, purpose, redis_url)
