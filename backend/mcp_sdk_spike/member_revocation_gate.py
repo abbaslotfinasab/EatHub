@@ -1,4 +1,4 @@
-"""Issuer-specific online revocation gate for MCP access-token validation.
+"Issuer-specific online revocation gate for MCP access-token validation.
 
 Wraps a provider's cryptographic validator. The activity check runs after
 signature/claim validation but before the caller can resolve a principal or
@@ -30,6 +30,44 @@ class MemberAccessTokenActivityChecker(Protocol):
     ) -> bool:
         """Return True only for a currently active, unexpired, matching token."""
         ...
+
+
+class DotCompatibleActivityChecker(Protocol):
+    """Signature exposed by the Django OAuth Toolkit activity checker."""
+
+    def is_active(
+        self,
+        *,
+        bearer_token: str,
+        expected_client_id: str,
+        expected_audience: str,
+        expected_scopes: frozenset[str],
+    ) -> bool:
+        ...
+
+
+class DotActivityCheckerAdapter:
+    """Adapt DOT's explicit expected_* arguments to the provider-neutral port."""
+
+    def __init__(self, *, checker: DotCompatibleActivityChecker) -> None:
+        if checker is None:
+            raise ValueError("A DOT activity checker is required.")
+        self._checker = checker
+
+    def is_active(
+        self,
+        *,
+        bearer_token: str,
+        client_id: str,
+        audience: str,
+        scopes: frozenset[str],
+    ) -> bool:
+        return self._checker.is_active(
+            bearer_token=bearer_token,
+            expected_client_id=client_id,
+            expected_audience=audience,
+            expected_scopes=scopes,
+        )
 
 
 class MemberRevocationAwareValidator:
