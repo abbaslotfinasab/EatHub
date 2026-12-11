@@ -109,17 +109,31 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
     def test_real_dot_jwt_is_rejected_after_revocation_before_principal_resolution(self):
         from oauth2_provider.models import AccessToken, revoke_access_token
 
-        from mcp_oauth_spike.dot_revocation import DotAccessTokenActivityChecker
-        from mcp_sdk_spike.issuer_routing_validator import IssuerRoutingAccessTokenValidator
-        from mcp_sdk_spike.jwks_token_validator import JwksAccessTokenValidator, JwksValidationConfig
-        from mcp_sdk_spike.member_revocation_gate import (
-            DotActivityCheckerAdapter,
-            MemberRevocationAwareValidator,
-        )
+        from mcp_runtime.composition import build_access_token_validator
+        from mcp_runtime.dot_activity import DotAccessTokenActivityChecker
+        from mcp_runtime.jwks_validator import JwksAccessTokenValidator, JwksValidationConfig
+        from mcp_runtime.token_contract import AccessTokenValidationError
         from mcp_sdk_spike.oauth_context_authenticator import OAuthMcpContextAuthenticator
-        from mcp_sdk_spike.token_validation_contract import AccessTokenValidationError
+        from mcp_sdk_spike.token_validation_contract import (
+            TokenPrincipalKind as SpikeTokenPrincipalKind,
+            ValidatedAccessToken as SpikeValidatedAccessToken,
+        )
 
         bearer = self._issue_member_bearer()
+
+        # Exercise the production-runtime adapter against the real DOT model,
+        # not only a mocked manager. This verifies DOT's checksum/resource/scope
+        # storage contract and immediate visibility of row deletion on revoke.
+        from mcp_runtime.dot_activity import DotAccessTokenActivityChecker as RuntimeDotActivityChecker
+
+        runtime_dot_checker = RuntimeDotActivityChecker()
+        runtime_check_args = {
+            "bearer_token": bearer,
+            "expected_client_id": self.application.client_id,
+            "expected_audience": self.audience,
+            "expected_scopes": frozenset({"eathub:mcp:read"}),
+        }
+        self.assertTrue(runtime_dot_checker.is_active(**runtime_check_args))
 
         class StaticJwksResolver:
             def get_signing_key_from_jwt(inner_self, token):
@@ -134,15 +148,40 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             ),
             jwks_client=StaticJwksResolver(),
         )
-        router = IssuerRoutingAccessTokenValidator(
+        # Exercise the exact runtime composition: fixed issuer routing,
+        # runtime RFC 9068/JWKS validation, and mandatory online DOT activity.
+        runtime_validator = build_access_token_validator(
             validators_by_issuer={self.issuer: crypto_validator},
-        )
-        dot_checker = DotAccessTokenActivityChecker()
-        gated_validator = MemberRevocationAwareValidator(
-            delegate=router,
             member_issuer=self.issuer,
-            activity_checker=DotActivityCheckerAdapter(checker=dot_checker),
+            guest_issuers=frozenset(),
+            dot_activity_checker=runtime_dot_checker,
         )
+
+        class SpikeAuthenticatorContractAdapter:
+            """Bridge the isolated spike's legacy contract to the runtime contract."""
+
+            def validate_access_token(
+                inner_self, *, bearer_token, expected_issuer, expected_audience
+            ):
+                validated = runtime_validator.validate_access_token(
+                    bearer_token=bearer_token,
+                    expected_issuer=expected_issuer,
+                    expected_audience=expected_audience,
+                )
+                return SpikeValidatedAccessToken(
+                    issuer=validated.issuer,
+                    subject=validated.subject,
+                    audience=validated.audience,
+                    client_id=validated.client_id,
+                    principal_kind=SpikeTokenPrincipalKind(validated.principal_kind.value),
+                    scopes=validated.scopes,
+                    issued_at=validated.issued_at,
+                    expires_at=validated.expires_at,
+                    table_session_id=validated.table_session_id,
+                    token_id=validated.token_id,
+                )
+
+        gated_validator = SpikeAuthenticatorContractAdapter()
 
         class PrincipalResolver:
             def __init__(self):
@@ -180,6 +219,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         stored = AccessToken.objects.get(token_checksum=checksum)
         self.assertEqual(stored.token, "")
         revoke_access_token(stored)
+        self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
 
         with self.assertRaises(AccessTokenValidationError):
             authenticator.authenticate(bearer_token=bearer, **request_context)
