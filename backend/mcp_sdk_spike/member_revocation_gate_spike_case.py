@@ -27,6 +27,9 @@ def projection(*, issuer=MEMBER_ISSUER, kind=TokenPrincipalKind.RESTAURANT_MEMBE
         scopes=frozenset({"eathub:mcp:read"}),
         issued_at=now,
         expires_at=now + timedelta(minutes=5),
+        table_session_id=(
+            "123" if kind == TokenPrincipalKind.ANONYMOUS_CUSTOMER else None
+        ),
     )
 
 
