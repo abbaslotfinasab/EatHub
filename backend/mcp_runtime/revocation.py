@@ -3,7 +3,8 @@
 Wraps a provider's cryptographic validator. The activity check runs after
 signature/claim validation but before the caller can resolve a principal or
 dispatch a capability. Only the explicitly configured DOT member issuer is
-checked; guest and other provider issuers retain their own lifecycle.
+checked online; every non-member issuer must validate as an anonymous guest
+and continue through the separate TableSession lifecycle.
 """
 from __future__ import annotations
 

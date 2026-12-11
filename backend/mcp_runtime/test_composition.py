@@ -35,6 +35,23 @@ class FakeValidator:
         )
 
 
+class FakeGuestValidator(FakeValidator):
+    def validate_access_token(self, *, bearer_token, expected_issuer, expected_audience):
+        now = datetime.now(timezone.utc)
+        return ValidatedAccessToken(
+            issuer=self.issuer,
+            subject="guest-table-session:42",
+            audience=expected_audience,
+            client_id="registered-client",
+            principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+            table_session_id="42",
+            scopes=frozenset({"eathub:menu:search"}),
+            issued_at=now,
+            expires_at=now.replace(year=now.year + 1),
+            token_id="guest-token-123",
+        )
+
+
 class FakeDotChecker:
     def __init__(self, active=True):
         self.active = active
@@ -53,7 +70,7 @@ class McpRuntimeCompositionTests(TestCase):
     def setUp(self):
         self.validators = {
             MEMBER_ISSUER: FakeValidator(MEMBER_ISSUER),
-            GUEST_ISSUER: FakeValidator(GUEST_ISSUER),
+            GUEST_ISSUER: FakeGuestValidator(GUEST_ISSUER),
         }
         self.checker = FakeDotChecker()
 
@@ -79,6 +96,24 @@ class McpRuntimeCompositionTests(TestCase):
             self.checker.calls,
             [(bearer, "registered-client", AUDIENCE, frozenset({"eathub:mcp:read"}))],
         )
+
+    def test_guest_issuer_is_composed_without_member_dot_lookup(self):
+        validator = build_access_token_validator(
+            validators_by_issuer=self.validators,
+            member_issuer=MEMBER_ISSUER,
+            dot_activity_checker=self.checker,
+        )
+
+        result = validator.validate_access_token(
+            bearer_token=self._bearer(GUEST_ISSUER),
+            expected_issuer=None,
+            expected_audience=AUDIENCE,
+        )
+
+        self.assertEqual(result.issuer, GUEST_ISSUER)
+        self.assertEqual(result.principal_kind, TokenPrincipalKind.ANONYMOUS_CUSTOMER)
+        self.assertEqual(result.table_session_id, "42")
+        self.assertEqual(self.checker.calls, [])
 
     def test_inactive_dot_record_fails_closed(self):
         self.checker.active = False
