@@ -115,6 +115,12 @@ class JwksAccessTokenValidatorTests(unittest.TestCase):
             exp=int((self.now + timedelta(hours=2)).timestamp())
         )))
 
+    def test_rejects_missing_or_invalid_jti(self):
+        self.assert_untrusted(self.token(claims=self.claims(jti=None)))
+        self.assert_untrusted(self.token(claims=self.claims(jti="")))
+        self.assert_untrusted(self.token(claims=self.claims(jti=" ")))
+        self.assert_untrusted(self.token(claims=self.claims(jti="x" * 257)))
+
     def test_rejects_wrong_access_token_type_and_algorithm(self):
         self.assert_untrusted(self.token(typ="JWT"))
         unsigned = jwt.encode(self.claims(), key="", algorithm="none", headers={"kid": "key-1", "typ": "at+jwt"})
