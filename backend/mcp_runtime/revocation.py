@@ -130,4 +130,8 @@ class MemberRevocationAwareValidator:
                 ) from exc
             if active is not True:
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
+        elif validated.principal_kind != TokenPrincipalKind.ANONYMOUS_CUSTOMER:
+            # Every non-member issuer in this runtime is a guest issuer. Never
+            # let its claims enter the restaurant-member identity resolver.
+            raise AccessTokenValidationError("The MCP access token is not trusted.")
         return validated
