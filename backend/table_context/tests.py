@@ -10,6 +10,7 @@ from django.utils import timezone
 from accounts.models import Business
 from accounts.composition import deactivate_business
 from table_context.models import Table, TableHandoffCode, TableQrCredential, TableSession
+from mcp_runtime.guest_issuance import GUEST_MENU_SCOPE, build_guest_access_token_claims
 from table_context.services import (
     TableContextInvalid,
     consume_handoff_code,
@@ -68,6 +69,38 @@ class TableContextLifecycleTests(TestCase):
         consume_handoff_code(resolved.handoff_code)
         with self.assertRaises(TableContextInvalid):
             consume_handoff_code(resolved.handoff_code)
+
+    def test_guest_token_claims_are_derived_from_consumed_oauth_handoff(self):
+        issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
+        resolved = resolve_qr_token(issued.raw_token)
+
+        binding = consume_handoff_for_oauth(resolved.handoff_code)
+        claims = build_guest_access_token_claims(
+            binding,
+            issuer="https://guest-auth.example.test",
+            audience="https://mcp.example.test",
+            client_id="chatgpt-guest-client",
+            now=timezone.now(),
+        )
+
+        self.assertEqual(claims.table_session_id, str(resolved.table_session_id))
+        self.assertEqual(claims.subject, f"guest-table-session:{resolved.table_session_id}")
+        self.assertEqual(claims.expires_at, resolved.session_expires_at)
+        self.assertEqual(claims.scopes, frozenset({GUEST_MENU_SCOPE}))
+        self.assertFalse(hasattr(claims, "business_id"))
+        self.assertFalse(hasattr(claims, "table_id"))
+        self.assertFalse(hasattr(claims, "bearer_credential"))
+
+        # The same one-time handoff cannot be consumed to mint a second claim set.
+        with self.assertRaises(TableContextInvalid):
+            second_binding = consume_handoff_for_oauth(resolved.handoff_code)
+            build_guest_access_token_claims(
+                second_binding,
+                issuer="https://guest-auth.example.test",
+                audience="https://mcp.example.test",
+                client_id="chatgpt-guest-client",
+                now=timezone.now(),
+            )
 
     def test_oauth_handoff_returns_only_minimal_signed_session_binding(self):
         issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
