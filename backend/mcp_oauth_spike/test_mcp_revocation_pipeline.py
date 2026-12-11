@@ -121,6 +121,20 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
 
         bearer = self._issue_member_bearer()
 
+        # Exercise the production-runtime adapter against the real DOT model,
+        # not only a mocked manager. This verifies DOT's checksum/resource/scope
+        # storage contract and immediate visibility of row deletion on revoke.
+        from mcp_runtime.dot_activity import DotAccessTokenActivityChecker as RuntimeDotActivityChecker
+
+        runtime_dot_checker = RuntimeDotActivityChecker()
+        runtime_check_args = {
+            "bearer_token": bearer,
+            "expected_client_id": self.application.client_id,
+            "expected_audience": self.audience,
+            "expected_scopes": frozenset({"eathub:mcp:read"}),
+        }
+        self.assertTrue(runtime_dot_checker.is_active(**runtime_check_args))
+
         class StaticJwksResolver:
             def get_signing_key_from_jwt(inner_self, token):
                 return SimpleNamespace(key=self.public_pem)
@@ -180,6 +194,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         stored = AccessToken.objects.get(token_checksum=checksum)
         self.assertEqual(stored.token, "")
         revoke_access_token(stored)
+        self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
 
         with self.assertRaises(AccessTokenValidationError):
             authenticator.authenticate(bearer_token=bearer, **request_context)
