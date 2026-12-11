@@ -1,6 +1,7 @@
 import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from accounts.enums import InvitationStatus
@@ -46,6 +47,18 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
         return self.email
 
 
+class BusinessQuerySet(models.QuerySet):
+    """Prevent ordinary ORM writes from bypassing Business lifecycle services."""
+
+    def update(self, **kwargs):
+        if "is_active" in kwargs:
+            from django.core.exceptions import ValidationError
+            raise ValidationError(
+                "Business.is_active must be changed through the lifecycle service."
+            )
+        return super().update(**kwargs)
+
+
 class Business(BaseModel):
     name = models.CharField(
         max_length=255
@@ -82,6 +95,8 @@ class Business(BaseModel):
     # Preserve inventory for existing businesses; onboarding opts out by default.
     inventory_enabled = models.BooleanField(default=True)
 
+    objects = models.Manager.from_queryset(BusinessQuerySet)()
+
     def __str__(self):
         return self.name
 
@@ -109,6 +124,17 @@ class Business(BaseModel):
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = self.generate_unique_slug(self, self.name)
+
+        if self.pk and not self._state.adding:
+            persisted_active = (
+                type(self).objects.filter(pk=self.pk)
+                .values_list("is_active", flat=True)
+                .first()
+            )
+            if persisted_active is not None and persisted_active != self.is_active:
+                raise ValidationError({
+                    "is_active": "Business.is_active must be changed through the lifecycle service."
+                })
 
         super().save(*args, **kwargs)
 

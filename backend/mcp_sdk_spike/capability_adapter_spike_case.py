@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+import threading
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -34,14 +35,17 @@ class _Result:
 class _Dispatcher:
     def __init__(self):
         self.calls = []
+        self.thread_ids = []
 
     def invoke(self, **kwargs):
+        self.thread_ids.append(threading.get_ident())
         self.calls.append(kwargs)
         return _Result(data={"items": [{"id": "menu-1"}]})
 
 
 class _ContextFactory:
     def __init__(self):
+        self.thread_ids = []
         self.context = ExecutionContext(
             actor=ActorContext(
                 actor_type=ActorType.RESTAURANT_MEMBER,
@@ -56,6 +60,7 @@ class _ContextFactory:
         )
 
     def resolve(self, _request_context):
+        self.thread_ids.append(threading.get_ident())
         return SimpleNamespace(execution=self.context, oauth_scopes=frozenset({"menu:read"}))
 
 
@@ -94,8 +99,11 @@ class McpCapabilityAdapterTests(unittest.TestCase):
         registry.register(_definition(availability=availability))
         dispatcher = _Dispatcher()
         context_factory = _ContextFactory()
-        context_factory.resolve = lambda _ctx: SimpleNamespace(
-            execution=context_factory.context, oauth_scopes=oauth_scopes
+        context_factory.resolve = lambda _ctx: (
+            context_factory.thread_ids.append(threading.get_ident())
+            or SimpleNamespace(
+                execution=context_factory.context, oauth_scopes=oauth_scopes
+            )
         )
         adapter = McpCapabilityAdapter(
             registry=registry,
@@ -155,6 +163,29 @@ class McpCapabilityAdapterTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_sync_context_and_dispatch_run_off_the_event_loop_thread(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            event_loop_thread = threading.get_ident()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool(
+                    "menu.search_items",
+                    {"query": "pizza"},
+                )
+            self.assertFalse(result.is_error)
+            self.assertEqual(len(dispatcher.thread_ids), 1)
+            self.assertNotEqual(dispatcher.thread_ids[0], event_loop_thread)
+            self.assertNotEqual(
+                adapter._context_factory.thread_ids,
+                [event_loop_thread],
+            )
+            self.assertEqual(
+                adapter._context_factory.thread_ids,
+                dispatcher.thread_ids,
+            )
+
+        asyncio.run(run())
+
     def test_rejects_authority_fields_before_dispatch(self):
         async def run():
             adapter, dispatcher = self._build()
@@ -172,8 +203,6 @@ class McpCapabilityAdapterTests(unittest.TestCase):
 
         asyncio.run(run())
 
-
-
     def test_missing_oauth_scope_is_denied_before_dispatch(self):
         async def run():
             adapter, dispatcher = self._build(oauth_scopes=frozenset())
@@ -181,6 +210,22 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 result = await client.call_tool("menu.search_items", {"query": "pizza"})
                 self.assertTrue(result.is_error)
                 self.assertEqual(result.structured_content["error"]["code"], "OAUTH_SCOPE_DENIED")
+                self.assertEqual(dispatcher.calls, [])
+        asyncio.run(run())
+
+    def test_authentication_failure_is_not_reported_as_retryable_internal_error(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            adapter._context_factory.resolve = lambda _ctx: (_ for _ in ()).throw(
+                PermissionError("do not leak provider or session details")
+            )
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool("menu.search_items", {"query": "pizza"})
+                self.assertTrue(result.is_error)
+                error = result.structured_content["error"]
+                self.assertEqual(error["code"], "AUTHENTICATION_REQUIRED")
+                self.assertFalse(error["retryable"])
+                self.assertNotIn("provider", error["message"])
                 self.assertEqual(dispatcher.calls, [])
         asyncio.run(run())
 

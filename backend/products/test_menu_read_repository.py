@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import Business, Membership, Role, User
+from accounts.composition import deactivate_business
 from products.models import Menu, MenuItem, Order, OrderItem
 from products.services.order_service import OrderService
 from rest_framework.exceptions import ValidationError
@@ -101,8 +102,7 @@ class MenuReadRepositoryApiTests(APITestCase):
         )
 
     def test_public_menu_hides_inactive_business(self):
-        self.business.is_active = False
-        self.business.save(update_fields=["is_active"])
+        deactivate_business().execute(business_id=self.business.pk)
 
         response = self.client.get(
             f"/api/products/{self.business.slug}/menu/"

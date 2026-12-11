@@ -1,6 +1,7 @@
 from django.test import TestCase
 
 from accounts.models import Business, Membership, User
+from accounts.composition import deactivate_business
 from accounts.services.business_service import BusinessService
 from accounts.tenant_context import (
     BusinessAccessDenied,
@@ -50,7 +51,7 @@ class TenantContextResolverTests(TestCase):
             resolve_tenant_context(user=self.user, business_id=self.business.pk)
 
     def test_inactive_business_is_denied(self):
-        Business.objects.filter(pk=self.business.pk).update(is_active=False)
+        deactivate_business().execute(business_id=self.business.pk)
         with self.assertRaises(BusinessAccessDenied):
             resolve_tenant_context(user=self.user, business_id=self.business.pk)
 

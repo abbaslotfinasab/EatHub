@@ -38,6 +38,8 @@ from products.application.discover_public_restaurants import DiscoverPublicResta
 from products.application.get_public_restaurant_profile import GetPublicRestaurantProfile
 from products.application.search_public_menu_items import SearchPublicMenuItems
 from products.application.get_public_menu_item import GetPublicMenuItem
+from products.application.list_orders import ListOrders
+from products.application.get_order_detail import GetOrderDetail
 from products.infrastructure.django.menu_read_repository import DjangoMenuReadRepository
 from products.infrastructure.django.menu_write_repository import DjangoMenuWriteRepository
 from products.infrastructure.django.order_delete_repository import DjangoOrderDeleteRepository
@@ -54,6 +56,9 @@ from products.infrastructure.django.order_status_update_repository import (
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
 from products.infrastructure.django.order_update_repository import DjangoOrderUpdateRepository
 from products.infrastructure.django.order_read_repository import DjangoOrderReadRepository
+from products.infrastructure.django.order_application_read_repository import (
+    DjangoOrderApplicationReadRepository,
+)
 
 
 def record_order_actual_consumption(*, data: OrderActualConsumptionInput):
@@ -285,13 +290,30 @@ def update_order(*, business_id: int, order_id: int, actor_id: int | None, valid
     )
 
 
-def get_order_for_business(*, business_id: int, order_id: int):
-    """Reload the updated API read model through the tenant-scoped read adapter."""
-    return DjangoOrderReadRepository().get_for_business(
+def list_orders_read(
+    *, business_id: int, filters: dict[str, str], ordering: str, offset: int, limit: int
+):
+    """Compose a materialized, tenant-scoped Order list query."""
+    return ListOrders(DjangoOrderApplicationReadRepository()).execute(
+        business_id=business_id,
+        filters=filters,
+        ordering=ordering,
+        offset=offset,
+        limit=limit,
+    )
+
+
+def get_order_detail_read(*, business_id: int, order_id: int):
+    """Compose a materialized, tenant-scoped Order detail query."""
+    return GetOrderDetail(DjangoOrderApplicationReadRepository()).execute(
         business_id=business_id,
         order_id=order_id,
     )
 
+
+def get_order_for_business(*, business_id: int, order_id: int):
+    """Compatibility bootstrap for create/update responses using the Application query."""
+    return get_order_detail_read(business_id=business_id, order_id=order_id)
 
 
 def get_order_refund_recovery(*, business_id: int, order_id: int):
@@ -318,7 +340,6 @@ def create_order_refund(
     )
 
 
-
 def get_order_payment_events(*, business_id: int, order_id: int):
     """Compose the tenant-scoped payment audit history query."""
     return GetOrderPaymentEvents(DjangoOrderPaymentEventReadRepository()).execute(
@@ -342,7 +363,6 @@ def get_order_actual_consumption(*, business_id: int, order_id: int):
             resolve_ingredients=OrderInventoryService.resolve_requirement_ingredients
         )
     ).execute(business_id=business_id, order_id=order_id)
-
 
 
 def discover_public_restaurants(*, query: str, page: int, page_size: int):

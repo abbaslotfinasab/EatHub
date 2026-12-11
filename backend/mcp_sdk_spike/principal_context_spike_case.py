@@ -122,17 +122,17 @@ class McpPrincipalContextResolverTests(unittest.TestCase):
 
     def test_business_selector_is_not_authority(self):
         self.tenants.error = BusinessAccessDeniedError()
-        with self.assertRaises(BusinessAccessDeniedError):
+        with self.assertRaises(PermissionError):
             self.resolve(business_selector="999")
         self.assertEqual(self.tenants.calls, [(41, "999")])
 
     def test_missing_business_context_is_rejected(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaises(PermissionError):
             self.resolve(business_selector="")
         self.assertEqual(self.tenants.calls, [])
 
     def test_missing_trusted_request_metadata_is_rejected(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaises(PermissionError):
             self.resolve(request_id="")
         self.assertEqual(self.tenants.calls, [])
 

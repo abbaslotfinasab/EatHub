@@ -6,6 +6,7 @@ performing the cryptographic and protocol checks documented by the contract.
 """
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 
 
@@ -13,21 +14,31 @@ class AccessTokenValidationError(Exception):
     """A bearer token is absent, malformed, expired, or not trusted."""
 
 
+class TokenPrincipalKind(StrEnum):
+    """Signed EatHub principal mode carried by a validated access token."""
+
+    RESTAURANT_MEMBER = "restaurant_member"
+    ANONYMOUS_CUSTOMER = "anonymous_customer"
+
+
 @dataclass(frozen=True, slots=True)
 class ValidatedAccessToken:
     """Minimal claims emitted by a successful server-side token validator.
 
     Raw bearer tokens and raw provider claims are intentionally not retained.
-    Issuer and subject are opaque, case-sensitive identifiers.
+    Issuer and subject are opaque, case-sensitive identifiers. A guest
+    TableSession is a request principal, never a durable EatHub customer.
     """
 
     issuer: str = field(repr=False)
     subject: str = field(repr=False)
     audience: str = field(repr=False)
     client_id: str = field(repr=False)
+    principal_kind: TokenPrincipalKind
     scopes: frozenset[str]
     issued_at: datetime
     expires_at: datetime
+    table_session_id: str | None = field(default=None, repr=False)
     token_id: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -39,6 +50,22 @@ class ValidatedAccessToken:
         ):
             if not isinstance(value, str) or not value or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string.")
+        if not isinstance(self.principal_kind, TokenPrincipalKind):
+            raise ValueError("Token principal kind must be a recognized enum value.")
+        if self.principal_kind == TokenPrincipalKind.RESTAURANT_MEMBER:
+            if self.table_session_id is not None:
+                raise ValueError("Restaurant-member tokens cannot carry a table session binding.")
+        else:
+            session_id = self.table_session_id
+            if (
+                not isinstance(session_id, str)
+                or not session_id
+                or len(session_id) > 20
+                or not session_id.isascii()
+                or not session_id.isdigit()
+                or session_id.startswith("0")
+            ):
+                raise ValueError("Anonymous-customer tokens require a canonical table session ID.")
         if not isinstance(self.scopes, frozenset) or any(
             not isinstance(scope, str) or not scope or not scope.strip()
             for scope in self.scopes
@@ -64,9 +91,10 @@ class ValidatedAccessToken:
         return (
             "ValidatedAccessToken("
             "issuer=<redacted>, subject=<redacted>, audience=<redacted>, "
-            f"client_id=<redacted>, scopes={self.scopes!r}, "
-            f"issued_at={self.issued_at!r}, expires_at={self.expires_at!r}, "
-            "token_id=<redacted>)"
+            f"client_id=<redacted>, principal_kind={self.principal_kind.value!r}, "
+            f"scopes={self.scopes!r}, issued_at={self.issued_at!r}, "
+            f"expires_at={self.expires_at!r}, "
+            "table_session_id=<redacted>, token_id=<redacted>)"
         )
 
 
@@ -84,18 +112,25 @@ class OAuthAccessTokenValidator(Protocol):
     - validate exp, nbf and iat with bounded clock skew;
     - validate token type, client identity, required protocol claims and
       revocation/session state where the provider supports it;
+    - cryptographically verify the explicit principal-mode claim. For
+      anonymous_customer, verify the signed table-session binding claim and
+      reject a simultaneous restaurant-member identity mode. For
+      restaurant_member, reject any table-session binding claim;
     - reject unknown key IDs, algorithm confusion, unsigned tokens, malformed
       claims, missing resource audiences and ambiguous audience encodings;
     - never log or return the raw token or unfiltered provider claims.
 
     The returned value is a minimal, validated projection, not a raw JWT decode.
+    Principal mode and table-session binding are authority-bearing claims:
+    callers must never construct this projection from request headers, MCP
+    metadata, tool arguments, or an unverified token payload.
     """
 
     def validate_access_token(
         self,
         *,
         bearer_token: str,
-        expected_issuer: str,
+        expected_issuer: str | None,
         expected_audience: str,
     ) -> ValidatedAccessToken:
         """Validate a token or raise AccessTokenValidationError."""

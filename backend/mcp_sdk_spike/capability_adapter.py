@@ -9,6 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Mapping, Protocol
 
+from asgiref.sync import sync_to_async
 from mcp.server import Server, ServerRequestContext
 from mcp.types import (
     CallToolRequestParams,
@@ -23,7 +24,11 @@ from mcp.types import (
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
-from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError, OAuthScopePolicy
+from mcp_sdk_spike.token_validation_contract import (
+    AccessTokenValidationError,
+    OAuthScopeDeniedError,
+    OAuthScopePolicy,
+)
 
 from capabilities.types import (
     Availability,
@@ -141,6 +146,19 @@ class McpCapabilityAdapter:
         ctx: ServerRequestContext,
         params: CallToolRequestParams,
     ) -> CallToolResult:
+        # Django ORM and CapabilityDispatcher are synchronous. Keep the entire
+        # synchronous invocation on one thread-sensitive worker; never execute
+        # these calls directly on the MCP event-loop thread.
+        return await sync_to_async(
+            self._call_tool_sync,
+            thread_sensitive=True,
+        )(ctx, params)
+
+    def _call_tool_sync(
+        self,
+        ctx: ServerRequestContext,
+        params: CallToolRequestParams,
+    ) -> CallToolResult:
         definition = self._published.get(params.name)
         if definition is None:
             return self._error(
@@ -193,6 +211,17 @@ class McpCapabilityAdapter:
                 ],
                 structured_content=dict(result.data),
                 is_error=False,
+            )
+        except (PermissionError, AccessTokenValidationError):
+            correlation_id = (
+                execution_context.correlation_id
+                if "execution_context" in locals()
+                else ""
+            )
+            return self._error(
+                code="AUTHENTICATION_REQUIRED",
+                message="The MCP request is not authorized.",
+                correlation_id=correlation_id,
             )
         except OAuthScopeDeniedError:
             correlation_id = (

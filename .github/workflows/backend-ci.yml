@@ -53,8 +53,10 @@ jobs:
         run: python -m pip check
       - name: Verify isolated OAuth Django configuration
         run: python manage.py check
-      - name: Test OAuth authorization-server discovery and PKCE metadata
+      - name: Test OAuth authorization-server and DOT-to-MCP revocation pipeline
         run: python manage.py test mcp_oauth_spike --verbosity 2
+      - name: Test MCP multi-issuer routing and member revocation gate
+        run: python -m unittest mcp_sdk_spike.issuer_routing_validator_spike_case mcp_sdk_spike.member_revocation_gate_spike_case -v
 
   django-postgres:
     name: Django / PostgreSQL 16
@@ -101,6 +103,7 @@ jobs:
       DB_PORT: "5432"
       CELERY_BROKER_URL: redis://127.0.0.1:6379/0
       CELERY_RESULT_BACKEND: redis://127.0.0.1:6379/0
+      CAPABILITY_RATE_LIMIT_TEST_REDIS_URL: redis://127.0.0.1:6379/1
       PYTHONUNBUFFERED: "1"
 
     steps:
