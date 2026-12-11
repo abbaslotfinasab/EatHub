@@ -1,0 +1,180 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest import TestCase
+
+import jwt
+
+from mcp_runtime.issuer_router import IssuerRoutingAccessTokenValidator
+from mcp_runtime.revocation import MemberRevocationAwareValidator
+from mcp_runtime.token_contract import (
+    AccessTokenValidationError,
+    TokenPrincipalKind,
+    ValidatedAccessToken,
+)
+
+
+ISSUER = "https://auth.example.test/o"
+AUDIENCE = "https://mcp.example.test"
+
+
+def validated_token(issuer=ISSUER):
+    now = datetime.now(timezone.utc)
+    return ValidatedAccessToken(
+        issuer=issuer,
+        subject="member-123",
+        audience=AUDIENCE,
+        client_id="registered-client",
+        principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
+        scopes=frozenset({"eathub:mcp:read"}),
+        issued_at=now,
+        expires_at=now.replace(year=now.year + 1),
+        token_id="token-123",
+    )
+
+
+class FakeValidator:
+    def __init__(self, result=None, error=None):
+        self.result = result or validated_token()
+        self.error = error
+        self.calls = []
+
+    def validate_access_token(self, *, bearer_token, expected_issuer, expected_audience):
+        self.calls.append((bearer_token, expected_issuer, expected_audience))
+        if self.error:
+            raise self.error
+        return self.result
+
+
+class FakeActivityChecker:
+    def __init__(self, active=True, error=None):
+        self.active = active
+        self.error = error
+        self.calls = []
+
+    def is_active(self, *, bearer_token, client_id, audience, scopes):
+        self.calls.append((bearer_token, client_id, audience, scopes))
+        if self.error:
+            raise self.error
+        return self.active
+
+
+class RuntimeIssuerRouterTests(TestCase):
+    def test_routes_only_by_unverified_issuer_to_fixed_validator_and_rechecks_result(self):
+        validator = FakeValidator()
+        router = IssuerRoutingAccessTokenValidator(validators_by_issuer={ISSUER: validator})
+        bearer = jwt.encode({"iss": ISSUER}, "test-only-secret", algorithm="HS256")
+
+        result = router.validate_access_token(
+            bearer_token=bearer,
+            expected_issuer=None,
+            expected_audience=AUDIENCE,
+        )
+
+        self.assertEqual(result.issuer, ISSUER)
+        self.assertEqual(validator.calls, [(bearer, ISSUER, AUDIENCE)])
+
+    def test_unknown_issuer_fails_without_network_discovery(self):
+        validator = FakeValidator()
+        router = IssuerRoutingAccessTokenValidator(validators_by_issuer={ISSUER: validator})
+        bearer = jwt.encode({"iss": "https://attacker.example"}, "test-only-secret", algorithm="HS256")
+
+        with self.assertRaises(AccessTokenValidationError):
+            router.validate_access_token(
+                bearer_token=bearer,
+                expected_issuer=None,
+                expected_audience=AUDIENCE,
+            )
+        self.assertEqual(validator.calls, [])
+
+    def test_router_rejects_a_validator_projection_for_another_issuer(self):
+        validator = FakeValidator(result=validated_token("https://other.example"))
+        router = IssuerRoutingAccessTokenValidator(validators_by_issuer={ISSUER: validator})
+        bearer = jwt.encode({"iss": ISSUER}, "test-only-secret", algorithm="HS256")
+
+        with self.assertRaises(AccessTokenValidationError):
+            router.validate_access_token(
+                bearer_token=bearer,
+                expected_issuer=None,
+                expected_audience=AUDIENCE,
+            )
+
+
+class RuntimeMemberRevocationTests(TestCase):
+    def test_member_token_requires_online_activity(self):
+        delegate = FakeValidator()
+        checker = FakeActivityChecker(active=True)
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate,
+            member_issuer=ISSUER,
+            activity_checker=checker,
+        )
+
+        result = validator.validate_access_token(
+            bearer_token="opaque-to-this-layer",
+            expected_issuer=ISSUER,
+            expected_audience=AUDIENCE,
+        )
+
+        self.assertEqual(result.issuer, ISSUER)
+        self.assertEqual(len(checker.calls), 1)
+
+    def test_revoked_member_token_is_rejected(self):
+        delegate = FakeValidator()
+        checker = FakeActivityChecker(active=False)
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate,
+            member_issuer=ISSUER,
+            activity_checker=checker,
+        )
+
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token="opaque-to-this-layer",
+                expected_issuer=ISSUER,
+                expected_audience=AUDIENCE,
+            )
+
+    def test_revocation_backend_outage_fails_closed(self):
+        delegate = FakeValidator()
+        checker = FakeActivityChecker(error=RuntimeError("database unavailable"))
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate,
+            member_issuer=ISSUER,
+            activity_checker=checker,
+        )
+
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token="opaque-to-this-layer",
+                expected_issuer=ISSUER,
+                expected_audience=AUDIENCE,
+            )
+
+    def test_guest_token_does_not_use_member_revocation_checker(self):
+        now = datetime.now(timezone.utc)
+        guest = ValidatedAccessToken(
+            issuer=ISSUER,
+            subject="guest-session",
+            audience=AUDIENCE,
+            client_id="registered-client",
+            principal_kind=TokenPrincipalKind.ANONYMOUS_CUSTOMER,
+            scopes=frozenset({"eathub:mcp:read"}),
+            issued_at=now,
+            expires_at=now.replace(year=now.year + 1),
+            table_session_id="123",
+            token_id="guest-token",
+        )
+        delegate = FakeValidator(result=guest)
+        checker = FakeActivityChecker(active=True)
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate,
+            member_issuer=ISSUER,
+            activity_checker=checker,
+        )
+
+        validator.validate_access_token(
+            bearer_token="opaque-guest-token",
+            expected_issuer=ISSUER,
+            expected_audience=AUDIENCE,
+        )
+        self.assertEqual(checker.calls, [])
