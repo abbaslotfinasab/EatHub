@@ -22,7 +22,7 @@ class SessionLookup:
 
 class GuestTableSessionContextResolverTests(unittest.TestCase):
     def setUp(self):
-        self.now = datetime(2026, 12, 9, 0, 0, tzinfo=timezone.utc)
+        self.now = datetime.now(timezone.utc)
         self.token = ValidatedAccessToken(
             issuer="https://identity.example.test",
             subject="guest-session-subject",
@@ -107,6 +107,13 @@ class GuestTableSessionContextResolverTests(unittest.TestCase):
             with self.subTest(result=result):
                 with self.assertRaises(PermissionError):
                     self.resolve()
+
+    def test_rejects_expired_session_even_when_lookup_returns_it(self):
+        self.lookup.result = self.session_record(
+            expires_at=self.now - timedelta(seconds=1)
+        )
+        with self.assertRaises(PermissionError):
+            self.resolve()
 
     def test_rejects_missing_or_naive_session_expiry(self):
         self.lookup.result = self.session_record(expires_at=None)
