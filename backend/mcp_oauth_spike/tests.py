@@ -441,3 +441,36 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         plain_error = parse_qs(urlparse(plain["Location"]).query)
         self.assertEqual(plain_error.get("error"), ["invalid_request"])
         self.assertEqual(plain_error.get("state"), ["pkce-required-state"])
+
+
+    def test_online_activity_check_tracks_dot_access_token_revocation(self):
+        import hashlib
+        from mcp_oauth_spike.dot_revocation import DotAccessTokenActivityChecker
+        from oauth2_provider.models import AccessToken, revoke_access_token
+
+        verifier, challenge = self._pkce_pair()
+        code = self._authorization_code(challenge=challenge)
+        response = self._exchange_code(code, verifier)
+        self.assertEqual(response.status_code, 200, response.content.decode("utf-8", errors="replace"))
+        bearer = response.json()["access_token"]
+
+        checker = DotAccessTokenActivityChecker()
+        expected = {
+            "bearer_token": bearer,
+            "expected_client_id": self.application.client_id,
+            "expected_audience": "https://mcp.eathub.example",
+            "expected_scopes": frozenset({"eathub:mcp:read"}),
+        }
+        self.assertTrue(checker.is_active(**expected))
+        self.assertFalse(checker.is_active(**{**expected, "expected_client_id": "another-client"}))
+        self.assertFalse(checker.is_active(**{**expected, "expected_audience": "https://other.example"}))
+        self.assertFalse(checker.is_active(**{**expected, "expected_scopes": frozenset({"eathub:mcp:write"})}))
+        self.assertFalse(checker.is_active(**{**expected, "bearer_token": "not-a-token"}))
+
+        checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
+        stored = AccessToken.objects.get(token_checksum=checksum)
+        self.assertEqual(stored.token, "")
+        revoke_access_token(stored)
+
+        self.assertFalse(checker.is_active(**expected))
+        self.assertFalse(AccessToken.objects.filter(token_checksum=checksum).exists())
