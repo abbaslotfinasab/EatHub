@@ -132,7 +132,23 @@ class GuestTokenClaimsTests(TestCase):
 
 
 
-class GuestTokenSigningTests(GuestTokenClaimsTests):
+class GuestTokenSigningTests(TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+        self.binding = Binding(
+            table_session_id=123,
+            expires_at=self.now + timedelta(hours=2),
+        )
+
+    def build(self):
+        return build_guest_access_token_claims(
+            self.binding,
+            issuer=ISSUER,
+            audience=AUDIENCE,
+            client_id="chatgpt-guest-client",
+            now=self.now,
+        )
+
     def test_signed_guest_jwt_round_trips_through_runtime_jwks_validator(self):
         from types import SimpleNamespace
 
