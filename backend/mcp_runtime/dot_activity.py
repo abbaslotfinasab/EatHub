@@ -53,6 +53,16 @@ class DotAccessTokenActivityChecker:
         ):
             return False
 
+        # Client disablement is an online kill switch: existing JWTs stop
+        # authorizing immediately, even before their cryptographic expiry.
+        try:
+            from django.conf import settings
+            enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        except Exception:
+            return False
+        if not isinstance(enabled_clients, dict) or enabled_clients.get(expected_client_id) is not True:
+            return False
+
         checksum = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
         model = self._access_token_model_provider()
         record = (

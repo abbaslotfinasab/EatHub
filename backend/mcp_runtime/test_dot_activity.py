@@ -3,11 +3,16 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock
 
+from django.test import override_settings
+
 from mcp_runtime.dot_activity import DotAccessTokenActivityChecker
 
 
 class DotAccessTokenActivityCheckerTests(TestCase):
     def setUp(self):
+        self._client_settings = override_settings(MCP_OAUTH_CLIENT_ENABLED={"client-123": True})
+        self._client_settings.enable()
+        self.addCleanup(self._client_settings.disable)
         self.bearer = "signed.jwt.access-token"
         self.checksum = sha256(self.bearer.encode("utf-8")).hexdigest()
         self.record = SimpleNamespace(

@@ -54,6 +54,14 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_METHOD"])
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_REQUIRED"])
 
+    def test_oauth_server_publishes_only_member_read_scope(self):
+        self.assertEqual(
+            set(settings.OAUTH2_PROVIDER["SCOPES"]),
+            {"eathub:mcp:read"},
+        )
+        self.assertNotIn("eathub:menu:search", settings.OAUTH2_PROVIDER["SCOPES"])
+        self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
+
 
 @skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
 class RFC9068MemberTokenConstructionTests(SimpleTestCase):
@@ -66,9 +74,14 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
 
         self._override = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
             MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={
+                "public-client-123": ("eathub:mcp:read",),
+            },
         )
         self._override.enable()
         self.addCleanup(self._override.disable)
@@ -84,12 +97,24 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         from unittest.mock import patch
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
-        with patch("mcp_oauth_spike.jwt_issuer.jwt.encode", return_value="signed.jwt.value") as encode:
+        with (
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key") as load_key,
+            patch(
+                "mcp_oauth_spike.jwt_issuer.sign_access_token",
+                return_value="signed.jwt.value",
+            ) as sign,
+        ):
+            signing_key = load_key.return_value
             result = issue_member_access_token(self.token, self.request, now=self.now)
 
         self.assertEqual(result, "signed.jwt.value")
-        claims, key = encode.call_args.args
-        self.assertEqual(key, "test-only-private-key")
+        load_key.assert_called_once_with(
+            private_key_pem="test-only-private-key",
+            key_id="ci-test-key",
+            algorithm="RS256",
+        )
+        claims, actual_key = sign.call_args.args
+        self.assertIs(actual_key, signing_key)
         self.assertEqual(claims["iss"], "https://auth.eathub.example/o")
         self.assertEqual(claims["aud"], "https://mcp.eathub.example")
         self.assertEqual(claims["sub"], "42")
@@ -98,11 +123,12 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self.assertEqual(claims["iat"], int(self.now.timestamp()))
         self.assertEqual(claims["exp"] - claims["iat"], 900)
         self.assertEqual(claims["token_use"], "access")
-        self.assertEqual(encode.call_args.kwargs["algorithm"], "RS256")
-        self.assertEqual(
-            encode.call_args.kwargs["headers"],
-            {"typ": "at+jwt", "kid": "ci-test-key"},
-        )
+        self.assertEqual(sign.call_args.kwargs, {
+            "issuer": "https://auth.eathub.example/o",
+            "resource_audience": "https://mcp.eathub.example",
+            "max_lifetime_seconds": 900,
+            "now": int(self.now.timestamp()),
+        })
 
     def test_real_rs256_signature_verifies_with_public_key(self):
         from datetime import datetime, timezone
@@ -156,6 +182,74 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
                 self.request.resource = resource
                 with self.assertRaises(FatalClientError):
                     issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_rejects_unconfigured_resource_audience(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.request.resource = ["https://attacker-controlled.example"]
+        with self.assertRaises(FatalClientError):
+            issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_rejects_missing_configured_resource_audience(self):
+        from django.test import override_settings
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_JWT_RESOURCE_AUDIENCE=""):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
+
+    def test_removed_client_scope_cannot_be_reissued(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_CLIENT_SCOPE_POLICY={}):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_disabled_client_cannot_receive_member_access_token(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.request.client.client_id: False}):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_member_issuer_rejects_guest_write_unknown_empty_and_multiple_scopes(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        for scope in (
+            "eathub:menu:search",
+            "eathub:mcp:write",
+            "eathub:mcp:read eathub:menu:search",
+            "eathub:mcp:read eathub:mcp:write",
+            "eathub:unknown",
+            "",
+            "   ",
+        ):
+            with self.subTest(scope=scope):
+                self.token["scope"] = scope
+                with self.assertRaises(FatalClientError):
+                    issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_member_issuer_accepts_only_the_explicit_read_scope(self):
+        from unittest.mock import patch
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.token["scope"] = "eathub:mcp:read"
+        with (
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key"),
+            patch("mcp_oauth_spike.jwt_issuer.sign_access_token", return_value="signed.jwt"),
+        ):
+            self.assertEqual(
+                issue_member_access_token(self.token, self.request, now=self.now),
+                "signed.jwt",
+            )
 
     def test_rejects_non_https_resource_and_issuer(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
@@ -252,14 +346,23 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
         cls._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
             MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="integration-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
         )
         cls._signing_settings.enable()
+        cls._scope_settings = override_settings(
+            MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={
+                cls.application.client_id: ("eathub:mcp:read",),
+            }
+        )
+        cls._scope_settings.enable()
 
     @classmethod
     def tearDownClass(cls):
+        cls._scope_settings.disable()
         cls._signing_settings.disable()
         super().tearDownClass()
 
@@ -313,6 +416,54 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             },
         )
 
+
+    def test_member_client_cannot_request_guest_scope(self):
+        from urllib.parse import parse_qs, urlparse
+
+        verifier, challenge = self._pkce_pair()
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "eathub:menu:search",
+            "state": "client-scope-policy-state",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://mcp.eathub.example",
+        }
+        response = self.client.get("/o/authorize/", params)
+        self.assertEqual(response.status_code, 302)
+        error = parse_qs(urlparse(response["Location"]).query)
+        self.assertEqual(error.get("error"), ["invalid_scope"])
+        self.assertEqual(error.get("state"), ["client-scope-policy-state"])
+
+    def test_unregistered_redirect_uri_is_rejected(self):
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": "https://attacker.example.test/callback",
+            "scope": "eathub:mcp:read",
+            "state": "redirect-uri-policy-state",
+        }
+        response = self.client.get("/o/authorize/", params)
+        self.assertEqual(response.status_code, 400)
+
+    def test_unprovisioned_client_has_no_available_scopes(self):
+        from mcp_oauth_spike.scopes import EatHubClientScopes
+        from oauth2_provider.models import Application
+
+        other = Application.objects.create(
+            name="Unprovisioned OAuth client",
+            user=self.user,
+            client_type=Application.CLIENT_PUBLIC,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+            redirect_uris="https://unprovisioned.example.test/callback",
+            skip_authorization=True,
+        )
+        backend = EatHubClientScopes()
+        self.assertEqual(backend.get_available_scopes(application=other), [])
+        self.assertEqual(backend.get_default_scopes(application=other), [])
+
     def test_authorization_code_pkce_exchange_issues_resource_bound_member_jwt(self):
         import jwt
         from oauth2_provider.models import AccessToken
@@ -361,7 +512,39 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             },
         )
 
+    def test_disabling_client_revokes_existing_refresh_family(self):
+        from django.test import override_settings
+        from oauth2_provider.models import AccessToken, RefreshToken
+
+        verifier, challenge = self._pkce_pair()
+        code = self._authorization_code(challenge=challenge)
+        issued = self._exchange_code(code, verifier)
+        self.assertEqual(issued.status_code, 200, issued.content.decode("utf-8", errors="replace"))
+        refresh_value = issued.json()["refresh_token"]
+        access_value = issued.json()["access_token"]
+
+        refresh = RefreshToken.objects.get(user=self.user, application=self.application)
+        family_id = refresh.token_family
+        self.assertTrue(AccessToken.objects.filter(application=self.application).exists())
+
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
+            disabled = self._refresh_access_token(refresh_value)
+
+        self.assertEqual(disabled.status_code, 400)
+        self.assertEqual(disabled.json().get("error"), "invalid_grant")
+        self.assertFalse(
+            RefreshToken.objects.filter(token_family=family_id, revoked__isnull=True).exists()
+        )
+        self.assertFalse(AccessToken.objects.filter(application=self.application).exists())
+
+        # Re-enabling a client must not resurrect its pre-disable credentials.
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True}):
+            replay = self._refresh_access_token(refresh_value)
+        self.assertEqual(replay.status_code, 400)
+        self.assertEqual(replay.json().get("error"), "invalid_grant")
+
     def test_refresh_rotation_and_reuse_revokes_the_entire_token_family(self):
+        from django.test import override_settings
         from oauth2_provider.models import RefreshToken
 
         verifier, challenge = self._pkce_pair()
@@ -462,6 +645,9 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             "expected_scopes": frozenset({"eathub:mcp:read"}),
         }
         self.assertTrue(checker.is_active(**expected))
+        from django.test import override_settings
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
+            self.assertFalse(checker.is_active(**expected))
         self.assertFalse(checker.is_active(**{**expected, "expected_client_id": "another-client"}))
         self.assertFalse(checker.is_active(**{**expected, "expected_audience": "https://other.example"}))
         self.assertFalse(checker.is_active(**{**expected, "expected_scopes": frozenset({"eathub:mcp:write"})}))
