@@ -86,8 +86,10 @@ def validate_access_token_claims(
         audiences = list(audience)
     else:
         raise SigningConfigurationError("Access-token audience must be a string or non-empty string list.")
-    if resource_audience not in audiences:
-        raise SigningConfigurationError("Access-token audience does not include the configured resource.")
+    # EatHub access tokens are resource-bound: accepting additional audiences
+    # would let the same bearer token cross resource-server trust boundaries.
+    if audiences != [resource_audience]:
+        raise SigningConfigurationError("Access-token audience must exactly match the configured resource.")
     for name in ("iat", "exp"):
         if isinstance(claims[name], bool) or not isinstance(claims[name], int):
             raise SigningConfigurationError(f"Access-token claim {name} must be an integer NumericDate.")
