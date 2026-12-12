@@ -19,7 +19,6 @@ from typing import Any, Callable
 
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityRegistry
-from capabilities.schema_validation import SchemaValidator
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
 from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
