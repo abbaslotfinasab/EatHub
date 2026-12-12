@@ -17,11 +17,10 @@ from capabilities.ports import InvocationAuditEvent
 from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
+from mcp_runtime.token_contract import TokenPrincipalKind, ValidatedAccessToken
 from mcp_sdk_spike.token_validation_contract import (
     OAuthScopePolicy,
     OAuthScopeRequirement,
-    TokenPrincipalKind,
-    ValidatedAccessToken,
 )
 from products.capabilities.menu_search import build_guest_menu_capability_registry
 
