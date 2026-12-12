@@ -163,7 +163,7 @@ class ProductionMcpToolExecutionTests(TestCase):
                 session_lookup=session_lookup,
             )
 
-            bearer = jwt.encode({"iss": GUEST_ISSUER}, "local-test-key", algorithm="HS256")
+            bearer = jwt.encode({"iss": GUEST_ISSUER}, "local-test-key-material-at-least-32-bytes-long", algorithm="HS256")
             request_context = SimpleNamespace(request=SimpleNamespace(headers={
                 "authorization": f"Bearer {bearer}",
                 # A forged tenant selector must be ignored for a guest principal.
@@ -174,7 +174,7 @@ class ProductionMcpToolExecutionTests(TestCase):
                 CallToolRequestParams(name="menu.search_items", arguments={"query": "pizza"}),
             )
 
-            assert result.is_error is False
+            assert result.is_error is False, result.structured_content
             assert result.structured_content == {
                 "items": [{
                     "id": 9,
