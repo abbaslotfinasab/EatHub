@@ -413,8 +413,19 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         self.assertEqual(error.get("error"), ["invalid_scope"])
         self.assertEqual(error.get("state"), ["client-scope-policy-state"])
 
+    def test_unregistered_redirect_uri_is_rejected(self):
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": "https://attacker.example.test/callback",
+            "scope": "eathub:mcp:read",
+            "state": "redirect-uri-policy-state",
+        }
+        response = self.client.get("/o/authorize/", params)
+        self.assertEqual(response.status_code, 400)
+
     def test_unprovisioned_client_has_no_available_scopes(self):
-        from oauth2_provider.scopes import get_scopes_backend
+        from mcp_oauth_spike.scopes import EatHubClientScopes
         from oauth2_provider.models import Application
 
         other = Application.objects.create(
@@ -425,7 +436,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             redirect_uris="https://unprovisioned.example.test/callback",
             skip_authorization=True,
         )
-        backend = get_scopes_backend()
+        backend = EatHubClientScopes()
         self.assertEqual(backend.get_available_scopes(application=other), [])
         self.assertEqual(backend.get_default_scopes(application=other), [])
 
