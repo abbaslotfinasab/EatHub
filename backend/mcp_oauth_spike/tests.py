@@ -66,6 +66,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
 
         self._override = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
             MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
@@ -169,6 +170,23 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
                 self.request.resource = resource
                 with self.assertRaises(FatalClientError):
                     issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_rejects_unconfigured_resource_audience(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.request.resource = ["https://attacker-controlled.example"]
+        with self.assertRaises(FatalClientError):
+            issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_rejects_missing_configured_resource_audience(self):
+        from django.test import override_settings
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_JWT_RESOURCE_AUDIENCE=""):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
 
     def test_rejects_non_https_resource_and_issuer(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
