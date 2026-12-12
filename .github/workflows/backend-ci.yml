@@ -55,6 +55,8 @@ jobs:
         run: python manage.py check
       - name: Test OAuth authorization-server and DOT-to-MCP revocation pipeline
         run: python manage.py test mcp_oauth_spike --verbosity 2
+      - name: Test first-party OAuth signing and public JWKS primitives
+        run: python manage.py test mcp_oauth_server --verbosity 2
       - name: Test MCP multi-issuer routing and member revocation gate
         run: python -m unittest mcp_sdk_spike.issuer_routing_validator_spike_case mcp_sdk_spike.member_revocation_gate_spike_case -v
 
