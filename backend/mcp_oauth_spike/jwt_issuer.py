@@ -86,6 +86,16 @@ def issue_member_access_token(token, request, *, now=None):
     ):
         raise FatalClientError("The approved OAuth scope set is not permitted for a member.")
 
+    # Re-check the current client policy at signing time, including refresh.
+    # A scope removed from a client must not survive merely because an older
+    # refresh token still carries it.
+    from mcp_oauth_spike.scopes import EatHubClientScopes
+    currently_allowed_scopes = frozenset(
+        EatHubClientScopes().get_available_scopes(application=client, request=request)
+    )
+    if scope not in currently_allowed_scopes:
+        raise FatalClientError("The OAuth client is not currently provisioned for this scope.")
+
     audience = _single_resource_audience(getattr(request, "resource", None))
     configured_audience = _https_uri(
         getattr(settings, "MCP_OAUTH_JWT_RESOURCE_AUDIENCE", ""),
