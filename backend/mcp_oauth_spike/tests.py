@@ -607,6 +607,9 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             "expected_scopes": frozenset({"eathub:mcp:read"}),
         }
         self.assertTrue(checker.is_active(**expected))
+        from django.test import override_settings
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
+            self.assertFalse(checker.is_active(**expected))
         self.assertFalse(checker.is_active(**{**expected, "expected_client_id": "another-client"}))
         self.assertFalse(checker.is_active(**{**expected, "expected_audience": "https://other.example"}))
         self.assertFalse(checker.is_active(**{**expected, "expected_scopes": frozenset({"eathub:mcp:write"})}))
