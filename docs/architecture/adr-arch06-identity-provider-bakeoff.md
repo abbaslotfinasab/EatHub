@@ -1,12 +1,16 @@
 # ADR-ARCH-06D — Identity Provider Bake-off Plan
 
-- **Status:** Proposed evaluation plan; no provider selected
+- **Status:** Superseded on 2026-12-12 by [ADR-ARCH-06E — EatHub-owned OAuth authorization server](adr-arch06e-eathub-owned-oauth-authorization-server.md)
 - **Date:** 2026-11-25
 - **Baseline:** `develop` after PR #255 (merge commit `0e299f4420d3216e9b55dc62ff0de7fff148106a`)
-- **Scope:** Evaluate OAuth/OIDC authorization infrastructure for EatHub's ChatGPT custom MCP app and Claude Remote MCP integration
+- **Scope:** Historical record of the 2026-11-25 managed/self-hosted identity-provider bake-off; retained for decision history only
 - **Non-goals:** Provider migration, production credentials, account creation, OAuth runtime, DNS changes, data migration or deployment
 
-## 1. Decision to be made
+## Historical record — superseded decision
+
+The candidate analysis and evidence below are retained for audit/history only. They are not current implementation guidance. EatHub has since selected an internally operated OAuth authorization server based on Django OAuth Toolkit. Descope, WorkOS, Auth0, ZITADEL and Keycloak are not part of the approved runtime architecture or current POC scope. See ADR-ARCH-06E.
+
+## 1. Original decision to be made
 
 Choose whether EatHub should:
 1. Use a managed authorization service while retaining the existing EatHub account and membership system;
