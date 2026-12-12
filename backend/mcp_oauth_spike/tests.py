@@ -78,6 +78,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
         )
         self._override.enable()
         self.addCleanup(self._override.disable)
