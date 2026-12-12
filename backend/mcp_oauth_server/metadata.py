@@ -1,9 +1,8 @@
 """Standards-shaped public metadata documents for the isolated first-party issuer.
 
-These builders do not create HTTP views, register routes, or publish metadata.
-The application must explicitly mount and feature-gate endpoints after review.
+Endpoint URLs must share the exact HTTPS origin of the configured issuer. These
+builders do not create HTTP views, register routes, or publish metadata.
 """
-
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -17,24 +16,21 @@ class MetadataConfigurationError(ValueError):
     """Raised when public OAuth metadata cannot be built safely."""
 
 
-def _https_url(value: str, field: str) -> str:
+def _https_url(value: str, field: str):
     if not isinstance(value, str) or not value or value != value.strip():
         raise MetadataConfigurationError(f"{field} must be an absolute HTTPS URL.")
     parsed = urlsplit(value)
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.password is not None or parsed.query or parsed.fragment):
         raise MetadataConfigurationError(f"{field} must be HTTPS without credentials, query, or fragment.")
     try:
-        parsed.port
+        port = parsed.port
     except ValueError as exc:
         raise MetadataConfigurationError(f"{field} contains an invalid port.") from exc
-    return value
+    # Normalize the default HTTPS port so equivalent origins compare equally.
+    host = parsed.hostname.lower()
+    origin = (host, port or 443)
+    return value, origin
 
 
 def build_jwks_document(signing_keys: Iterable[SigningKey]) -> dict[str, list[dict[str, str]]]:
@@ -43,27 +39,22 @@ def build_jwks_document(signing_keys: Iterable[SigningKey]) -> dict[str, list[di
 
 
 def build_authorization_server_metadata(
-    config: IssuerConfig,
-    *,
-    authorization_endpoint: str,
-    token_endpoint: str,
-    jwks_uri: str,
+    config: IssuerConfig, *, authorization_endpoint: str, token_endpoint: str, jwks_uri: str
 ) -> dict[str, object]:
-    """Build minimal RFC 8414 metadata for the implemented authorization-code flow.
-
-    Endpoint URLs are explicit inputs: this module does not assume or publish routes.
-    Refresh-token, client-authentication, and other capabilities are intentionally
-    omitted until their policies and implementations are reviewed.
-    """
+    """Build minimal RFC 8414 metadata, constrained to the issuer's HTTPS origin."""
     if not isinstance(config, IssuerConfig):
         raise MetadataConfigurationError("A validated issuer configuration is required.")
-
-    endpoints = {
-        "authorization_endpoint": _https_url(authorization_endpoint, "authorization_endpoint"),
-        "token_endpoint": _https_url(token_endpoint, "token_endpoint"),
-        "jwks_uri": _https_url(jwks_uri, "jwks_uri"),
-    }
-    issuer = _https_url(config.issuer, "issuer")
+    issuer, issuer_origin = _https_url(config.issuer, "issuer")
+    endpoints = {}
+    for field, value in (
+        ("authorization_endpoint", authorization_endpoint),
+        ("token_endpoint", token_endpoint),
+        ("jwks_uri", jwks_uri),
+    ):
+        normalized, origin = _https_url(value, field)
+        if origin != issuer_origin:
+            raise MetadataConfigurationError(f"{field} must use the configured issuer HTTPS origin.")
+        endpoints[field] = normalized
     return {
         "issuer": issuer,
         **endpoints,
