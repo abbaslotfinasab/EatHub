@@ -188,6 +188,38 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
+    def test_member_issuer_rejects_guest_write_unknown_empty_and_multiple_scopes(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        for scope in (
+            "eathub:menu:search",
+            "eathub:mcp:write",
+            "eathub:mcp:read eathub:menu:search",
+            "eathub:mcp:read eathub:mcp:write",
+            "eathub:unknown",
+            "",
+            "   ",
+        ):
+            with self.subTest(scope=scope):
+                self.token["scope"] = scope
+                with self.assertRaises(FatalClientError):
+                    issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_member_issuer_accepts_only_the_explicit_read_scope(self):
+        from unittest.mock import patch
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.token["scope"] = "eathub:mcp:read"
+        with (
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key"),
+            patch("mcp_oauth_spike.jwt_issuer.sign_access_token", return_value="signed.jwt"),
+        ):
+            self.assertEqual(
+                issue_member_access_token(self.token, self.request, now=self.now),
+                "signed.jwt",
+            )
+
     def test_rejects_non_https_resource_and_issuer(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
         from django.test import override_settings
