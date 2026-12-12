@@ -54,6 +54,14 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_METHOD"])
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_REQUIRED"])
 
+    def test_oauth_server_publishes_only_member_read_scope(self):
+        self.assertEqual(
+            set(settings.OAUTH2_PROVIDER["SCOPES"]),
+            {"eathub:mcp:read"},
+        )
+        self.assertNotIn("eathub:menu:search", settings.OAUTH2_PROVIDER["SCOPES"])
+        self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
+
 
 @skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
 class RFC9068MemberTokenConstructionTests(SimpleTestCase):
