@@ -13,6 +13,7 @@ ALLOWED_HOSTS = [*ALLOWED_HOSTS, "testserver"]  # noqa: F405
 OAUTH2_PROVIDER = {
     "SCOPES": {
         "eathub:mcp:read": "Read public EatHub restaurant and menu information.",
+        "eathub:menu:search": "Search available menu items for the active guest table session.",
         "eathub:mcp:write": "Perform explicitly authorized EatHub operations.",
     },
     "DEFAULT_SCOPES": [],

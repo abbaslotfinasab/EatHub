@@ -9,12 +9,17 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from accounts.models import Business
+from accounts.composition import deactivate_business
 from table_context.infrastructure.guest_invocation_guard import (
     DjangoGuestTableSessionInvocationGuard,
     GuestTableSessionInvocationDenied,
 )
 from table_context.models import Table, TableQrCredential, TableSession
-from table_context.services import revoke_table_session
+from table_context.services import (
+    deactivate_table,
+    revoke_qr_credential,
+    revoke_table_session,
+)
 
 
 def make_context(business_id, session_id):
@@ -177,3 +182,70 @@ class GuestInvocationGuardRaceTests(TransactionTestCase):
                 operation=lambda: called.append(True),
             )
         self.assertEqual(called, [])
+
+
+    def _assert_lifecycle_writer_waits_for_guest_handler(self, mutate):
+        handler_entered = Event()
+        release_handler = Event()
+
+        def dispatch():
+            close_old_connections()
+            try:
+                return DjangoGuestTableSessionInvocationGuard().execute(
+                    context=self.context,
+                    operation=lambda: (
+                        handler_entered.set(),
+                        release_handler.wait(timeout=10),
+                        "completed",
+                    )[-1],
+                )
+            finally:
+                close_old_connections()
+
+        def lifecycle_write():
+            close_old_connections()
+            try:
+                mutate()
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            dispatch_future = pool.submit(dispatch)
+            self.assertTrue(handler_entered.wait(timeout=5))
+            mutation_future = pool.submit(lifecycle_write)
+            try:
+                with self.assertRaises(FutureTimeoutError):
+                    mutation_future.result(timeout=0.2)
+            finally:
+                release_handler.set()
+            self.assertEqual(dispatch_future.result(timeout=10), "completed")
+            mutation_future.result(timeout=10)
+
+    def test_qr_revocation_waits_for_inflight_guest_handler(self):
+        self._assert_lifecycle_writer_waits_for_guest_handler(
+            lambda: revoke_qr_credential(
+                business_id=self.business.pk,
+                credential_id=self.qr.pk,
+            )
+        )
+        self.qr.refresh_from_db()
+        self.assertIsNotNone(self.qr.revoked_at)
+
+    def test_table_deactivation_waits_for_inflight_guest_handler(self):
+        from table_context.services import deactivate_table
+
+        self._assert_lifecycle_writer_waits_for_guest_handler(
+            lambda: deactivate_table(
+                business_id=self.business.pk,
+                table_id=self.table.pk,
+            )
+        )
+        self.table.refresh_from_db()
+        self.assertFalse(self.table.is_active)
+
+    def test_business_deactivation_waits_for_inflight_guest_handler(self):
+        self._assert_lifecycle_writer_waits_for_guest_handler(
+            lambda: deactivate_business().execute(business_id=self.business.pk)
+        )
+        self.business.refresh_from_db()
+        self.assertFalse(self.business.is_active)
