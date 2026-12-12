@@ -84,12 +84,24 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         from unittest.mock import patch
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
-        with patch("mcp_oauth_spike.jwt_issuer.jwt.encode", return_value="signed.jwt.value") as encode:
+        with (
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key") as load_key,
+            patch(
+                "mcp_oauth_spike.jwt_issuer.sign_access_token",
+                return_value="signed.jwt.value",
+            ) as sign,
+        ):
+            signing_key = load_key.return_value
             result = issue_member_access_token(self.token, self.request, now=self.now)
 
         self.assertEqual(result, "signed.jwt.value")
-        claims, key = encode.call_args.args
-        self.assertEqual(key, "test-only-private-key")
+        load_key.assert_called_once_with(
+            private_key_pem="test-only-private-key",
+            key_id="ci-test-key",
+            algorithm="RS256",
+        )
+        claims, actual_key = sign.call_args.args
+        self.assertIs(actual_key, signing_key)
         self.assertEqual(claims["iss"], "https://auth.eathub.example/o")
         self.assertEqual(claims["aud"], "https://mcp.eathub.example")
         self.assertEqual(claims["sub"], "42")
@@ -98,11 +110,12 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self.assertEqual(claims["iat"], int(self.now.timestamp()))
         self.assertEqual(claims["exp"] - claims["iat"], 900)
         self.assertEqual(claims["token_use"], "access")
-        self.assertEqual(encode.call_args.kwargs["algorithm"], "RS256")
-        self.assertEqual(
-            encode.call_args.kwargs["headers"],
-            {"typ": "at+jwt", "kid": "ci-test-key"},
-        )
+        self.assertEqual(sign.call_args.kwargs, {
+            "issuer": "https://auth.eathub.example/o",
+            "resource_audience": "https://mcp.eathub.example",
+            "max_lifetime_seconds": 900,
+            "now": int(self.now.timestamp()),
+        })
 
     def test_real_rs256_signature_verifies_with_public_key(self):
         from datetime import datetime, timezone
