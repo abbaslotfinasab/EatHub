@@ -23,6 +23,14 @@ class McpRuntimeConfigTests(SimpleTestCase):
         self.assertEqual(config.path, "/mcp/v1")
         self.assertEqual(config.allowed_client_ids, frozenset())
 
+    def test_invalid_enable_flag_is_rejected_instead_of_silently_disabling(self):
+        with self.assertRaises(ImproperlyConfigured):
+            load_mcp_runtime_config({"EATHUB_MCP_ENABLED": "truue"})
+
+    def test_explicit_false_enable_flag_keeps_runtime_disabled(self):
+        config = load_mcp_runtime_config({"EATHUB_MCP_ENABLED": "false"})
+        self.assertFalse(config.enabled)
+
     def test_enabled_runtime_requires_https_issuer_and_audience(self):
         with self.assertRaises(ImproperlyConfigured):
             load_mcp_runtime_config({"EATHUB_MCP_ENABLED": "true"})

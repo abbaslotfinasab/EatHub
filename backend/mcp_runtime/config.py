@@ -76,7 +76,12 @@ def _redis_url(value: str) -> str:
 def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
     """Load production prerequisites; disabled mode needs no secrets or endpoints."""
     env = os.environ if environ is None else environ
-    enabled = env.get("EATHUB_MCP_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    enabled_value = env.get("EATHUB_MCP_ENABLED", "false").strip().lower()
+    if enabled_value not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+        raise ImproperlyConfigured(
+            "EATHUB_MCP_ENABLED must be an explicit boolean (true/false)."
+        )
+    enabled = enabled_value in {"1", "true", "yes", "on"}
     path = env.get("EATHUB_MCP_PATH", "/mcp/v1").strip()
     if (
         not path.startswith("/")
