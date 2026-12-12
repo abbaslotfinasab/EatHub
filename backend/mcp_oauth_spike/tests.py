@@ -513,6 +513,11 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
         initial_refresh = initial_response.json()["refresh_token"]
 
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
+            disabled_refresh = self._refresh_access_token(initial_refresh)
+        self.assertEqual(disabled_refresh.status_code, 400)
+        self.assertEqual(disabled_refresh.json().get("error"), "invalid_grant")
+
         rotated_response = self._refresh_access_token(initial_refresh)
         self.assertEqual(
             rotated_response.status_code,
