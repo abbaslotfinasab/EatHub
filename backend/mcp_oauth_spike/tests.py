@@ -196,6 +196,16 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
+
+    def test_disabled_client_cannot_receive_member_access_token(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.request.client.client_id: False}):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
     def test_member_issuer_rejects_guest_write_unknown_empty_and_multiple_scopes(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
@@ -330,6 +340,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
         cls._signing_settings.enable()
         cls._scope_settings = override_settings(
+            MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 cls.application.client_id: ("eathub:mcp:read",),
             }
