@@ -40,23 +40,34 @@ class FeatureGatedMcpASGI:
     async def __call__(self, scope, receive, send):
         scope_type = scope.get("type")
         if scope_type == "lifespan":
-            await self._lifespan(scope, receive, send)
+            await self._lifespan(receive, send)
             return
         if scope_type == "http" and self._matches(scope.get("path", "")):
             await self.mcp_app(scope, receive, send)
             return
         await self.django_app(scope, receive, send)
 
-    async def _lifespan(self, scope, receive, send):
+    async def _lifespan(self, receive, send):
+        # ASGI servers send lifespan.startup before the application initializes.
+        startup = await receive()
+        if startup.get("type") != "lifespan.startup":
+            raise RuntimeError("Expected ASGI lifespan.startup.")
         async with AsyncExitStack() as stack:
-            await stack.enter_async_context(self.mcp_app.router.lifespan_context(self.mcp_app))
+            try:
+                await stack.enter_async_context(
+                    self.mcp_app.router.lifespan_context(self.mcp_app)
+                )
+            except Exception:
+                await send({
+                    "type": "lifespan.startup.failed",
+                    "message": "MCP application startup failed.",
+                })
+                return
+
             await send({"type": "lifespan.startup.complete"})
-            while True:
-                message = await receive()
-                if message.get("type") == "lifespan.shutdown":
-                    break
-                if message.get("type") != "lifespan.startup":
-                    raise RuntimeError("Unexpected ASGI lifespan message.")
+            shutdown = await receive()
+            if shutdown.get("type") != "lifespan.shutdown":
+                raise RuntimeError("Expected ASGI lifespan.shutdown.")
             await stack.aclose()
             await send({"type": "lifespan.shutdown.complete"})
 
