@@ -59,6 +59,8 @@ jobs:
         run: python manage.py test mcp_oauth_server --verbosity 2
       - name: Test MCP multi-issuer routing and member revocation gate
         run: python -m unittest mcp_sdk_spike.issuer_routing_validator_spike_case mcp_sdk_spike.member_revocation_gate_spike_case -v
+      - name: Test configured MCP runtime composition
+        run: python manage.py test mcp_sdk_spike.test_production_composition --verbosity 2
 
   django-postgres:
     name: Django / PostgreSQL 16
