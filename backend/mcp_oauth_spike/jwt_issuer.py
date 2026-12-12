@@ -121,6 +121,21 @@ def issue_member_access_token(token, request, *, now=None):
 class EatHubMemberJWTValidator(OAuth2Validator):
     """Keep DOT's transaction, checksum storage, refresh rotation and revocation."""
 
+    def validate_refresh_token(self, refresh_token, client, request, *args, **kwargs):
+        # Reject disabled clients during OAuthLib validation, before token
+        # rotation or signing. Raising from _save_bearer_token would turn a
+        # normal invalid_grant into an unhandled server error.
+        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        if (
+            not isinstance(enabled_clients, dict)
+            or not isinstance(getattr(client, "client_id", None), str)
+            or enabled_clients.get(client.client_id) is not True
+        ):
+            return False
+        return super().validate_refresh_token(
+            refresh_token, client, request, *args, **kwargs
+        )
+
     def _save_bearer_token(self, token, request, *args, **kwargs):
         if getattr(request, "grant_type", None) not in {"authorization_code", "refresh_token"}:
             raise FatalClientError("Only member authorization-code and refresh grants are supported.")
