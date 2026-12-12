@@ -17,7 +17,9 @@ OAUTH2_PROVIDER = {
     "SCOPES": {
         "eathub:mcp:read": "Read public EatHub restaurant and menu information.",
     },
-    "DEFAULT_SCOPES": [],
+    "SCOPES_BACKEND_CLASS": "mcp_oauth_spike.scopes.EatHubClientScopes",
+    "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
+    "ALLOW_URI_WILDCARDS": False,
     "PKCE_REQUIRED": True,
     "COMPLIANT_BCP_RFC9700_PKCE_METHOD": True,
     "COMPLIANT_BCP_RFC9700_PKCE_REQUIRED": True,
@@ -37,6 +39,10 @@ MCP_OAUTH_JWT_RESOURCE_AUDIENCE = os.environ.get("MCP_OAUTH_JWT_RESOURCE_AUDIENC
 MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
 MCP_OAUTH_JWT_ALGORITHM = "RS256"
+
+# Empty by default: no OAuth client may request scopes until explicitly
+# provisioned by trusted server-side configuration.
+MCP_OAUTH_CLIENT_SCOPE_POLICY = {}
 
 OAUTH2_PROVIDER["OAUTH2_VALIDATOR_CLASS"] = (
     "mcp_oauth_spike.jwt_issuer.EatHubMemberJWTValidator"
