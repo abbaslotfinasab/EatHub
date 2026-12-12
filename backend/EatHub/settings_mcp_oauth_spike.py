@@ -43,6 +43,8 @@ MCP_OAUTH_JWT_ALGORITHM = "RS256"
 # Empty by default: no OAuth client may request scopes until explicitly
 # provisioned by trusted server-side configuration.
 MCP_OAUTH_CLIENT_SCOPE_POLICY = {}
+# Only explicitly enabled clients may authorize, refresh, or pass runtime activity checks.
+MCP_OAUTH_CLIENT_ENABLED = {}
 
 OAUTH2_PROVIDER["OAUTH2_VALIDATOR_CLASS"] = (
     "mcp_oauth_spike.jwt_issuer.EatHubMemberJWTValidator"
