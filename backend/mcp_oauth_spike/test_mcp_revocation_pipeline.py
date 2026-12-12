@@ -54,6 +54,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         self.client.force_login(self.user)
         self._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER=self.issuer,
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE=self.audience,
             MCP_OAUTH_JWT_PRIVATE_KEY=self.private_pem,
             MCP_OAUTH_JWT_KEY_ID="mcp-revocation-integration-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
