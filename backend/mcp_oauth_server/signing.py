@@ -111,14 +111,14 @@ def validate_access_token_claims(
 
 def sign_access_token(
     claims: Mapping[str, Any], signing_key: SigningKey, *, issuer: str,
-    resource_audience: str, max_lifetime_seconds: int,
+    resource_audience: str, max_lifetime_seconds: int, now: int | None = None,
 ) -> str:
     """Sign only claims that satisfy the configured EatHub access-token contract."""
     if not isinstance(signing_key, SigningKey):
         raise SigningConfigurationError("A validated EatHub signing key is required.")
     validated_claims = validate_access_token_claims(
         claims, issuer=issuer, resource_audience=resource_audience,
-        max_lifetime_seconds=max_lifetime_seconds,
+        max_lifetime_seconds=max_lifetime_seconds, now=now,
     )
     try:
         return jwt.encode(
