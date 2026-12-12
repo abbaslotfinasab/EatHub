@@ -77,16 +77,16 @@ OAuth scopes are separate from EatHub RBAC permission codes. OAuthScopePolicy re
 The draft implements a provider-neutral guest context path:
 - The pinned MCP SDK 2.3.0 ServerRequestContext exposes the underlying Streamable HTTP request. HTTP headers, MCP _meta, protocol request IDs, transport session IDs and client metadata remain client-controlled and are not identity or authority.
 - McpOAuthTrustedContextFactory extracts only the Authorization bearer for cryptographic validation. X-Business-Id is a member tenant selector only; guest resolution ignores it. Request/correlation IDs are generated server-side.
-- A guest access token must contain a provider-signed principal_kind=anonymous_customer and canonical positive table_session_id binding. The actual provider token issuer/validator is not implemented because no OAuth provider has been selected.
+- A guest access token must contain a provider-signed principal_kind=anonymous_customer and canonical positive table_session_id binding. EatHub's own OAuth token issuer/validator is not yet integrated into this spike.
 - table_context.services.resolve_table_session_id resolves that signed locator against current database state. The reader requires an issued session and checks expiry/revocation plus active QR credential, table and business state. It returns only server-derived business/table/session context and never a raw credential.
 - GuestTableSessionContextResolver builds ANONYMOUS_CUSTOMER + TABLE_SESSION ExecutionContext, with a session-scoped actor ID, no durable customer identity and empty RBAC permissions. OAuth scopes remain a separate gate.
 - OAuthMcpContextAuthenticator routes member and guest tokens to separate resolution paths. The MCP adapter returns a stable authentication denial and does not invoke Dispatcher for invalid bearer/session binding.
 
-The guest flow is not production-ready. The `build_guest_menu_mcp_capability_adapter` helper now registers and explicitly allow-lists only `menu.search_items@1.0.0` when a caller supplies the provider-neutral validator, principal resolver, OAuth scope policy and rate limiter. No provider-specific claim issuer exists; the one-time handoff-to-OAuth-grant exchange remains an architecture contract; and no production MCP route is mounted.
+The guest flow is not production-ready. The `build_guest_menu_mcp_capability_adapter` helper now registers and explicitly allow-lists only `menu.search_items@1.0.0` when a caller supplies the validator, principal resolver, OAuth scope policy and rate limiter. EatHub's own OAuth issuer and one-time handoff-to-OAuth-grant exchange still need implementation; no production MCP route is mounted.
 
 ## Hard gates before production
 
-1. Select and explicitly approve an OAuth provider after a synthetic-account POC proves signed guest claim issuance only after one-time handoff redemption, PKCE S256, resource/audience binding, refresh rotation, revocation and JWKS rotation.
+1. Complete EatHub-owned OAuth Authorization Code + PKCE S256 on Django OAuth Toolkit (DOT), including one-time guest handoff redemption, resource/audience binding, refresh-token rotation, revocation and JWKS rotation. DOT is the protocol foundation; EatHub owns issuer policy, clients, consent, claims, keys and lifecycle.
 2. Prove ChatGPT and Claude host compatibility separately against the real provider and HTTPS endpoint.
 3. Add a TableSession execution guard/locking strategy so revocation cannot race a sensitive handler after context resolution. The current active-session reader is a point-in-time read only; it does not hold locks through Dispatcher execution.
 4. The adapter now moves synchronous context resolution and Dispatcher invocation off the MCP event loop using one `sync_to_async(..., thread_sensitive=True)` call. Before production, extend this boundary into the complete authenticate → transaction.atomic() → lock/revalidate → authorize → bounded dispatch unit (or use a fully async implementation); do not split a database transaction across worker threads. The current worker bridge alone does not close the lifecycle TOCTOU gate.
@@ -96,7 +96,7 @@ The guest flow is not production-ready. The `build_guest_menu_mcp_capability_ada
 8. Review ASGI lifespan, TLS, request limits, concurrency, observability and operational failure modes.
 9. Keep production route unmounted until every security gate passes and a separate release approval is given.
 
-Descope remains only a conditional POC lead; WorkOS is a fallback comparator. Neither is selected or approved. Do not create paid accounts, production tenants, credentials or production configuration without explicit approval.
+Descope and WorkOS were explicitly rejected. Do not reintroduce either service or its POC assumptions. EatHub owns the OAuth issuer and identity lifecycle, using Django OAuth Toolkit as the protocol foundation.
 
 
 ## Guest menu adapter composition
@@ -110,4 +110,4 @@ Descope remains only a conditional POC lead; WorkOS is a fallback comparator. Ne
 
 The cryptographic spike tests generate local RSA keys and cover valid guest claims, wrong issuer/audience, expiry/not-before, excessive lifetime, wrong token type/algorithm, invalid signatures, unknown key IDs, client identity mismatch, guest/member binding rules and key rotation. No external identity provider or network endpoint is contacted by these tests.
 
-This is not provider selection and does not issue OAuth tokens, implement Authorization Code + PKCE/CIMD/DCR, introspect opaque tokens, or implement provider logout/revocation APIs. Production must configure the exact provider issuer/JWKS/resource profile after the bake-off; provider-specific claim mapping and revocation behavior require an explicit adapter and end-to-end POC. Live EatHub TableSession and Membership checks remain mandatory even for a cryptographically valid JWT.
+This validator does not issue OAuth tokens, implement Authorization Code + PKCE, client registration, consent, refresh/revocation endpoints or key lifecycle. Those are EatHub-owned responsibilities built on Django OAuth Toolkit. Production must configure the exact EatHub issuer/JWKS/resource profile and complete end-to-end lifecycle tests. Live EatHub TableSession and Membership checks remain mandatory even for a cryptographically valid JWT.
