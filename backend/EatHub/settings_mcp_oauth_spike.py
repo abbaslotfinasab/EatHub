@@ -11,10 +11,11 @@ ROOT_URLCONF = "EatHub.urls_mcp_oauth_spike"
 ALLOWED_HOSTS = [*ALLOWED_HOSTS, "testserver"]  # noqa: F405
 
 OAUTH2_PROVIDER = {
+    # This issuer serves restaurant-member principals only. Guest menu
+    # access is minted by the separate TableSession-bound guest issuer, and
+    # write scopes stay unavailable until a reviewed write capability exists.
     "SCOPES": {
         "eathub:mcp:read": "Read public EatHub restaurant and menu information.",
-        "eathub:menu:search": "Search available menu items for the active guest table session.",
-        "eathub:mcp:write": "Perform explicitly authorized EatHub operations.",
     },
     "DEFAULT_SCOPES": [],
     "PKCE_REQUIRED": True,
