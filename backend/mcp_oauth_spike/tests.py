@@ -283,6 +283,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
         cls._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
             MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="integration-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
