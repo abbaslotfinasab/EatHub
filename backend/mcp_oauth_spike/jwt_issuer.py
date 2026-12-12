@@ -64,6 +64,10 @@ def issue_member_access_token(token, request, *, now=None):
     if client is None or not isinstance(getattr(client, "client_id", None), str) or not client.client_id:
         raise FatalClientError("An authenticated OAuth client is required.")
 
+    enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+    if not isinstance(enabled_clients, dict) or enabled_clients.get(client.client_id) is not True:
+        raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
+
     issuer = _https_uri(getattr(settings, "MCP_OAUTH_JWT_ISSUER", ""), "issuer")
     private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
     key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
