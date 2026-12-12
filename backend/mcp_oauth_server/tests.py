@@ -63,7 +63,9 @@ class OAuthSecurityTests(SimpleTestCase):
     def test_rejects_missing_or_mismatched_required_claims(self):
         invalid = (
             {"sub": None}, {"iss": "https://evil.example"},
-            {"aud": "https://other.example"}, {"jti": ""},
+            {"aud": "https://other.example"},
+            {"aud": ["https://mcp.eathub.ir", "https://other.example"]},
+            {"jti": ""},
             {"client_id": ""}, {"scope": ""}, {"exp": True},
             {"iat": "now"}, {"exp": int(time.time()) - 1},
             {"exp": int(time.time()) + 901},
