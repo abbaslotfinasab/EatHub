@@ -218,6 +218,13 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         self.assertEqual(authenticated.context.client_id, self.application.client_id)
         self.assertEqual(len(resolver.calls), 1)
 
+        # Disabling a client is an online kill switch for already-issued JWTs.
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
+            self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
+            with self.assertRaises(AccessTokenValidationError):
+                authenticator.authenticate(bearer_token=bearer, **request_context)
+            self.assertEqual(len(resolver.calls), 1)
+
         checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
         stored = AccessToken.objects.get(token_checksum=checksum)
         self.assertEqual(stored.token, "")
