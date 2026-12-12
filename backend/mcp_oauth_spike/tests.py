@@ -500,6 +500,37 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             },
         )
 
+    def test_disabling_client_revokes_existing_refresh_family(self):
+        from django.test import override_settings
+        from oauth2_provider.models import AccessToken, RefreshToken
+
+        verifier, challenge = self._pkce_pair()
+        code = self._authorization_code(challenge=challenge)
+        issued = self._exchange_code(code, verifier)
+        self.assertEqual(issued.status_code, 200, issued.content.decode("utf-8", errors="replace"))
+        refresh_value = issued.json()["refresh_token"]
+        access_value = issued.json()["access_token"]
+
+        refresh = RefreshToken.objects.get(user=self.user, application=self.application)
+        family_id = refresh.token_family
+        self.assertTrue(AccessToken.objects.filter(application=self.application).exists())
+
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
+            disabled = self._refresh_access_token(refresh_value)
+
+        self.assertEqual(disabled.status_code, 400)
+        self.assertEqual(disabled.json().get("error"), "invalid_grant")
+        self.assertFalse(
+            RefreshToken.objects.filter(token_family=family_id, revoked__isnull=True).exists()
+        )
+        self.assertFalse(AccessToken.objects.filter(application=self.application).exists())
+
+        # Re-enabling a client must not resurrect its pre-disable credentials.
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True}):
+            replay = self._refresh_access_token(refresh_value)
+        self.assertEqual(replay.status_code, 400)
+        self.assertEqual(replay.json().get("error"), "invalid_grant")
+
     def test_refresh_rotation_and_reuse_revokes_the_entire_token_family(self):
         from django.test import override_settings
         from oauth2_provider.models import RefreshToken
@@ -513,11 +544,6 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             initial_response.content.decode("utf-8", errors="replace"),
         )
         initial_refresh = initial_response.json()["refresh_token"]
-
-        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
-            disabled_refresh = self._refresh_access_token(initial_refresh)
-        self.assertEqual(disabled_refresh.status_code, 400)
-        self.assertEqual(disabled_refresh.json().get("error"), "invalid_grant")
 
         rotated_response = self._refresh_access_token(initial_refresh)
         self.assertEqual(
