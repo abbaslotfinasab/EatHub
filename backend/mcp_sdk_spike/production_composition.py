@@ -157,6 +157,11 @@ def build_configured_mcp_capability_adapter(
     are explicit dependencies. This function never silently supplies permissive
     infrastructure or activates an HTTP transport.
     """
+    # Published and dispatched definitions must come from the exact same registry.
+    # Otherwise list_tools could advertise one capability while Dispatcher resolves another.
+    if getattr(dispatcher, "_registry", None) is not registry:
+        raise ValueError("The MCP adapter and Dispatcher must share the exact capability registry.")
+
     context_factory = build_configured_trusted_mcp_context_factory(
         runtime_config=runtime_config,
         validators_by_issuer=validators_by_issuer,
