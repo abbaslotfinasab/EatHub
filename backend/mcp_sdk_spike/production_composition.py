@@ -14,13 +14,69 @@ from capabilities.schema_validation import SchemaValidator
 from mcp_runtime.composition import build_access_token_validator
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.dot_activity import DotAccessTokenActivityChecker
+from mcp_runtime.token_contract import (
+    AccessTokenValidationError as RuntimeAccessTokenValidationError,
+    ValidatedAccessToken as RuntimeValidatedAccessToken,
+)
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.guest_session_context import ActiveTableSessionLookup, GuestTableSessionContextResolver
 from mcp_sdk_spike.oauth_context_authenticator import OAuthMcpContextAuthenticator
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.table_session_lookup import DjangoTableSessionLookup
-from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
+from mcp_sdk_spike.token_validation_contract import (
+    AccessTokenValidationError as SdkAccessTokenValidationError,
+    OAuthScopePolicy,
+    TokenPrincipalKind as SdkTokenPrincipalKind,
+    ValidatedAccessToken as SdkValidatedAccessToken,
+)
 from mcp_sdk_spike.trusted_context_factory import McpOAuthTrustedContextFactory
+
+
+class _McpSdkTokenValidatorAdapter:
+    """Bridge the runtime trust-chain DTO to the MCP adapter's validated DTO.
+
+    Only a successfully validated projection is copied; raw JWT claims and
+    caller-provided data never cross this adapter.
+    """
+
+    def __init__(self, delegate: Any) -> None:
+        self._delegate = delegate
+
+    def validate_access_token(
+        self, *, bearer_token: str, expected_issuer: str | None,
+        expected_audience: str,
+    ) -> SdkValidatedAccessToken:
+        try:
+            token = self._delegate.validate_access_token(
+                bearer_token=bearer_token,
+                expected_issuer=expected_issuer,
+                expected_audience=expected_audience,
+            )
+        except RuntimeAccessTokenValidationError as exc:
+            raise SdkAccessTokenValidationError(
+                "The MCP access token is not trusted."
+            ) from exc
+        if not isinstance(token, RuntimeValidatedAccessToken):
+            raise SdkAccessTokenValidationError(
+                "The MCP access token is not trusted."
+            )
+        try:
+            return SdkValidatedAccessToken(
+                issuer=token.issuer,
+                subject=token.subject,
+                audience=token.audience,
+                client_id=token.client_id,
+                principal_kind=SdkTokenPrincipalKind(token.principal_kind.value),
+                scopes=token.scopes,
+                issued_at=token.issued_at,
+                expires_at=token.expires_at,
+                table_session_id=token.table_session_id,
+                token_id=token.token_id,
+            )
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise SdkAccessTokenValidationError(
+                "The MCP access token is not trusted."
+            ) from exc
 
 
 def build_configured_trusted_mcp_context_factory(
@@ -58,12 +114,13 @@ def build_configured_trusted_mcp_context_factory(
             raise ValueError("Every issuer validator must pin its exact issuer and configured resource audience.")
 
     checker = dot_activity_checker or DotAccessTokenActivityChecker()
-    token_validator = build_access_token_validator(
+    runtime_token_validator = build_access_token_validator(
         validators_by_issuer=validators,
         member_issuer=runtime_config.issuer,
         guest_issuers=guest_issuers,
         dot_activity_checker=checker,
     )
+    token_validator = _McpSdkTokenValidatorAdapter(runtime_token_validator)
     authenticator = OAuthMcpContextAuthenticator(
         token_validator=token_validator,
         principal_resolver=principal_resolver,
