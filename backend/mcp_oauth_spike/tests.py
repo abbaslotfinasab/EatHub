@@ -501,6 +501,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
 
     def test_refresh_rotation_and_reuse_revokes_the_entire_token_family(self):
+        from django.test import override_settings
         from oauth2_provider.models import RefreshToken
 
         verifier, challenge = self._pkce_pair()
