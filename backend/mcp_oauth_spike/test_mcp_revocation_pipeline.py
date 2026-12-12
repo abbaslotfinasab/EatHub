@@ -58,6 +58,8 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY=self.private_pem,
             MCP_OAUTH_JWT_KEY_ID="mcp-revocation-integration-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True},
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={self.application.client_id: ("eathub:mcp:read",)},
         )
         self._signing_settings.enable()
         self.addCleanup(self._signing_settings.disable)
