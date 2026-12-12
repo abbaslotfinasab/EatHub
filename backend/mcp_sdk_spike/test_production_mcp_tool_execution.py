@@ -6,6 +6,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest import TestCase
 
 import jwt
 from mcp.types import CallToolRequestParams
@@ -14,7 +15,6 @@ from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.policy import CapabilityPolicy
 from capabilities.ports import InvocationAuditEvent
 from capabilities.schema_validation import JsonSchema202012Validator
-from capabilities.types import CapabilityError
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
 from mcp_sdk_spike.token_validation_contract import (
@@ -114,92 +114,93 @@ class FakeGuestInvocationGuard:
         return operation()
 
 
-def test_guest_menu_tool_executes_through_trusted_context_and_dispatcher():
-    async def run():
-        config = McpRuntimeConfig(
-            enabled=True,
-            path="/mcp/v1",
-            issuer=MEMBER_ISSUER,
-            audience=AUDIENCE,
-            allowed_client_ids=frozenset({CLIENT_ID}),
-            disclosure_purpose="customer_menu_browsing",
-            rate_limit_redis_url="rediss://redis.example.test:6379/0",
-        )
-        session_lookup = FakeSessionLookup()
-        repository = FakeMenuRepository()
-        registry = build_guest_menu_capability_registry(repository=repository)
-        audit = FakeAuditSink()
-        guard = FakeGuestInvocationGuard()
-        dispatcher = CapabilityDispatcher(
-            registry=registry,
-            validator=JsonSchema202012Validator(),
-            policy=CapabilityPolicy(),
-            audit_sink=audit,
-            rate_limiter=FakeRateLimiter(),
-            guest_invocation_guard=guard,
-        )
-        adapter = build_configured_mcp_capability_adapter(
-            runtime_config=config,
-            validators_by_issuer={
-                MEMBER_ISSUER: FakeValidator(MEMBER_ISSUER),
-                GUEST_ISSUER: FakeValidator(GUEST_ISSUER),
-            },
-            guest_issuers=frozenset({GUEST_ISSUER}),
-            principal_resolver=object(),  # guest mode must not consult member identity
-            registry=registry,
-            dispatcher=dispatcher,
-            schema_validator=JsonSchema202012Validator(),
-            oauth_scope_policy=OAuthScopePolicy((
-                OAuthScopeRequirement(
-                    capability_id="menu.search_items",
-                    required_scopes=frozenset({"eathub:menu:search"}),
-                ),
-            )),
-            publication_allowlist={
-                "menu.search_items": ("menu.search_items", "1.0.0"),
-            },
-            dot_activity_checker=FakeDotChecker(),
-            session_lookup=session_lookup,
-        )
+class ProductionMcpToolExecutionTests(TestCase):
+    def test_guest_menu_tool_executes_through_trusted_context_and_dispatcher(self):
+        async def run():
+            config = McpRuntimeConfig(
+                enabled=True,
+                path="/mcp/v1",
+                issuer=MEMBER_ISSUER,
+                audience=AUDIENCE,
+                allowed_client_ids=frozenset({CLIENT_ID}),
+                disclosure_purpose="customer_menu_browsing",
+                rate_limit_redis_url="rediss://redis.example.test:6379/0",
+            )
+            session_lookup = FakeSessionLookup()
+            repository = FakeMenuRepository()
+            registry = build_guest_menu_capability_registry(repository=repository)
+            audit = FakeAuditSink()
+            guard = FakeGuestInvocationGuard()
+            dispatcher = CapabilityDispatcher(
+                registry=registry,
+                validator=JsonSchema202012Validator(),
+                policy=CapabilityPolicy(),
+                audit_sink=audit,
+                rate_limiter=FakeRateLimiter(),
+                guest_invocation_guard=guard,
+            )
+            adapter = build_configured_mcp_capability_adapter(
+                runtime_config=config,
+                validators_by_issuer={
+                    MEMBER_ISSUER: FakeValidator(MEMBER_ISSUER),
+                    GUEST_ISSUER: FakeValidator(GUEST_ISSUER),
+                },
+                guest_issuers=frozenset({GUEST_ISSUER}),
+                principal_resolver=object(),  # guest mode must not consult member identity
+                registry=registry,
+                dispatcher=dispatcher,
+                schema_validator=JsonSchema202012Validator(),
+                oauth_scope_policy=OAuthScopePolicy((
+                    OAuthScopeRequirement(
+                        capability_id="menu.search_items",
+                        required_scopes=frozenset({"eathub:menu:search"}),
+                    ),
+                )),
+                publication_allowlist={
+                    "menu.search_items": ("menu.search_items", "1.0.0"),
+                },
+                dot_activity_checker=FakeDotChecker(),
+                session_lookup=session_lookup,
+            )
 
-        bearer = jwt.encode({"iss": GUEST_ISSUER}, "local-test-key", algorithm="HS256")
-        request_context = SimpleNamespace(request=SimpleNamespace(headers={
-            "authorization": f"Bearer {bearer}",
-            # A forged tenant selector must be ignored for a guest principal.
-            "x-business-id": "999999",
-        }))
-        result = await adapter.call_tool(
-            request_context,
-            CallToolRequestParams(name="menu.search_items", arguments={"query": "pizza"}),
-        )
+            bearer = jwt.encode({"iss": GUEST_ISSUER}, "local-test-key", algorithm="HS256")
+            request_context = SimpleNamespace(request=SimpleNamespace(headers={
+                "authorization": f"Bearer {bearer}",
+                # A forged tenant selector must be ignored for a guest principal.
+                "x-business-id": "999999",
+            }))
+            result = await adapter.call_tool(
+                request_context,
+                CallToolRequestParams(name="menu.search_items", arguments={"query": "pizza"}),
+            )
 
-        assert result.is_error is False
-        assert result.structured_content == {
-            "items": [{
-                "id": 9,
-                "menu_id": 3,
-                "menu_name": "Lunch",
-                "category": "Pizza",
-                "name": "Margherita",
-                "description": "Tomato and mozzarella",
-                "price": "12.50",
-                "image_url": None,
-            }],
-            "has_more": False,
-            "next_offset": None,
-        }
-        assert session_lookup.requested_ids == ["321"]
-        assert repository.calls == [{
-            "business_id": 42,
-            "query": "pizza",
-            "category": "",
-            "offset": 0,
-            "limit": 10,
-        }]
-        assert guard.calls == 1
-        assert len(audit.events) == 1
-        assert audit.events[0].outcome == "success"
-        assert audit.events[0].actor_type == "anonymous_customer"
-        assert audit.events[0].business_id == "42"
+            assert result.is_error is False
+            assert result.structured_content == {
+                "items": [{
+                    "id": 9,
+                    "menu_id": 3,
+                    "menu_name": "Lunch",
+                    "category": "Pizza",
+                    "name": "Margherita",
+                    "description": "Tomato and mozzarella",
+                    "price": "12.50",
+                    "image_url": None,
+                }],
+                "has_more": False,
+                "next_offset": None,
+            }
+            assert session_lookup.requested_ids == ["321"]
+            assert repository.calls == [{
+                "business_id": 42,
+                "query": "pizza",
+                "category": "",
+                "offset": 0,
+                "limit": 10,
+            }]
+            assert guard.calls == 1
+            assert len(audit.events) == 1
+            assert audit.events[0].outcome == "success"
+            assert audit.events[0].actor_type == "anonymous_customer"
+            assert audit.events[0].business_id == "42"
 
-    asyncio.run(run())
+        asyncio.run(run())
