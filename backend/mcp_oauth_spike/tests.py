@@ -79,6 +79,9 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={
+                "public-client-123": ("eathub:mcp:read",),
+            },
         )
         self._override.enable()
         self.addCleanup(self._override.disable)
@@ -197,6 +200,15 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
+
+    def test_removed_client_scope_cannot_be_reissued(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_CLIENT_SCOPE_POLICY={}):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
 
     def test_disabled_client_cannot_receive_member_access_token(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
