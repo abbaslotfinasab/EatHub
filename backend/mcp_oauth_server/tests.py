@@ -161,3 +161,72 @@ class OAuthIssuerConfigurationTests(SimpleTestCase):
             with self.subTest(overrides=overrides):
                 with self.assertRaises(IssuerConfigurationError):
                     load_issuer_config(self._settings(**overrides))
+
+
+class OAuthPublicMetadataTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.private_pem = cls.private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+
+    def _config(self):
+        from mcp_oauth_server.config import load_issuer_config
+
+        return load_issuer_config({
+            "MCP_OAUTH_ISSUER": "https://auth.eathub.ir/oauth",
+            "MCP_OAUTH_RESOURCE_AUDIENCE": "https://mcp.eathub.ir",
+            "MCP_OAUTH_SIGNING_PRIVATE_KEY": self.private_pem,
+            "MCP_OAUTH_SIGNING_KEY_ID": "active-2026",
+            "MCP_OAUTH_SIGNING_ALGORITHM": "RS256",
+            "MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": 600,
+        })
+
+    def test_builds_minimal_authorization_server_metadata(self):
+        from mcp_oauth_server.metadata import build_authorization_server_metadata
+
+        metadata = build_authorization_server_metadata(
+            self._config(),
+            authorization_endpoint="https://auth.eathub.ir/oauth/authorize",
+            token_endpoint="https://auth.eathub.ir/oauth/token",
+            jwks_uri="https://auth.eathub.ir/.well-known/jwks.json",
+        )
+        self.assertEqual(metadata["issuer"], "https://auth.eathub.ir/oauth")
+        self.assertEqual(metadata["response_types_supported"], ["code"])
+        self.assertEqual(metadata["grant_types_supported"], ["authorization_code"])
+        self.assertEqual(metadata["code_challenge_methods_supported"], ["S256"])
+        self.assertNotIn("refresh_token", metadata["grant_types_supported"])
+        self.assertNotIn("registration_endpoint", metadata)
+
+    def test_rejects_non_https_or_ambiguous_endpoint_urls(self):
+        from mcp_oauth_server.metadata import MetadataConfigurationError, build_authorization_server_metadata
+
+        invalid_urls = (
+            "http://auth.eathub.ir/authorize",
+            "https://user:pass@auth.eathub.ir/authorize",
+            "https://auth.eathub.ir/authorize?debug=1",
+            "https://auth.eathub.ir/authorize#fragment",
+            "https://auth.eathub.ir:invalid/authorize",
+        )
+        for invalid in invalid_urls:
+            with self.subTest(url=invalid):
+                with self.assertRaises(MetadataConfigurationError):
+                    build_authorization_server_metadata(
+                        self._config(),
+                        authorization_endpoint=invalid,
+                        token_endpoint="https://auth.eathub.ir/oauth/token",
+                        jwks_uri="https://auth.eathub.ir/.well-known/jwks.json",
+                    )
+
+    def test_jwks_document_is_public_only(self):
+        from mcp_oauth_server.metadata import build_jwks_document
+
+        key = load_active_signing_key(private_key_pem=self.private_pem, key_id="active-2026")
+        document = build_jwks_document([key])
+        self.assertEqual(set(document), {"keys"})
+        self.assertEqual(document["keys"][0]["kid"], "active-2026")
+        self.assertTrue({"d", "p", "q", "dp", "dq", "qi"}.isdisjoint(document["keys"][0]))
