@@ -230,3 +230,79 @@ class OAuthPublicMetadataTests(SimpleTestCase):
         self.assertEqual(set(document), {"keys"})
         self.assertEqual(document["keys"][0]["kid"], "active-2026")
         self.assertTrue({"d", "p", "q", "dp", "dq", "qi"}.isdisjoint(document["keys"][0]))
+
+
+class OAuthHttpViewTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.private_pem = cls.private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+
+    def _config_and_key(self):
+        from mcp_oauth_server.config import load_issuer_config
+
+        config = load_issuer_config({
+            "MCP_OAUTH_ISSUER": "https://auth.eathub.ir/oauth",
+            "MCP_OAUTH_RESOURCE_AUDIENCE": "https://mcp.eathub.ir",
+            "MCP_OAUTH_SIGNING_PRIVATE_KEY": self.private_pem,
+            "MCP_OAUTH_SIGNING_KEY_ID": "active-2026",
+            "MCP_OAUTH_SIGNING_ALGORITHM": "RS256",
+            "MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": 600,
+        })
+        key = load_active_signing_key(private_key_pem=self.private_pem, key_id="active-2026")
+        return config, key
+
+    def test_discovery_view_serves_metadata_get_only_with_public_cache_headers(self):
+        import json
+        from django.test import RequestFactory
+        from mcp_oauth_server.views import create_discovery_view
+
+        config, _ = self._config_and_key()
+        view = create_discovery_view(
+            config,
+            authorization_endpoint="https://auth.eathub.ir/oauth/authorize",
+            token_endpoint="https://auth.eathub.ir/oauth/token",
+            jwks_uri="https://auth.eathub.ir/.well-known/jwks.json",
+            cache_max_age=120,
+        )
+        factory = RequestFactory()
+        response = view(factory.get("/.well-known/oauth-authorization-server"))
+        self.assertEqual(response.status_code, 200)
+        body = json.loads(response.content)
+        self.assertEqual(body["issuer"], config.issuer)
+        self.assertEqual(body["code_challenge_methods_supported"], ["S256"])
+        self.assertIn("public", response["Cache-Control"])
+        self.assertIn("max-age=120", response["Cache-Control"])
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(view(factory.post("/.well-known/oauth-authorization-server")).status_code, 405)
+
+    def test_jwks_view_serves_only_public_keys_and_resolves_provider_per_request(self):
+        import json
+        from django.test import RequestFactory
+        from mcp_oauth_server.views import create_jwks_view
+
+        _, key = self._config_and_key()
+        calls = []
+        view = create_jwks_view(lambda: calls.append("called") or [key], cache_max_age=60)
+        factory = RequestFactory()
+        response = view(factory.get("/.well-known/jwks.json"))
+        self.assertEqual(response.status_code, 200)
+        jwks = json.loads(response.content)
+        self.assertEqual(jwks["keys"][0]["kid"], "active-2026")
+        self.assertTrue({"d", "p", "q", "dp", "dq", "qi"}.isdisjoint(jwks["keys"][0]))
+        self.assertEqual(calls, ["called"])
+        self.assertIn("max-age=60", response["Cache-Control"])
+        self.assertEqual(view(factory.post("/.well-known/jwks.json")).status_code, 405)
+
+    def test_http_view_factories_reject_invalid_cache_settings(self):
+        from mcp_oauth_server.views import create_jwks_view
+
+        for value in (True, -1, 3601, "300"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    create_jwks_view(lambda: [], cache_max_age=value)
