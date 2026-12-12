@@ -329,9 +329,16 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             MCP_OAUTH_JWT_ALGORITHM="RS256",
         )
         cls._signing_settings.enable()
+        cls._scope_settings = override_settings(
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={
+                cls.application.client_id: ("eathub:mcp:read",),
+            }
+        )
+        cls._scope_settings.enable()
 
     @classmethod
     def tearDownClass(cls):
+        cls._scope_settings.disable()
         cls._signing_settings.disable()
         super().tearDownClass()
 
@@ -384,6 +391,43 @@ class AuthorizationCodePKCEFlowTests(TestCase):
                 "resource": resource,
             },
         )
+
+
+    def test_member_client_cannot_request_guest_scope(self):
+        from urllib.parse import parse_qs, urlparse
+
+        verifier, challenge = self._pkce_pair()
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "eathub:menu:search",
+            "state": "client-scope-policy-state",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://mcp.eathub.example",
+        }
+        response = self.client.get("/o/authorize/", params)
+        self.assertEqual(response.status_code, 302)
+        error = parse_qs(urlparse(response["Location"]).query)
+        self.assertEqual(error.get("error"), ["invalid_scope"])
+        self.assertEqual(error.get("state"), ["client-scope-policy-state"])
+
+    def test_unprovisioned_client_has_no_available_scopes(self):
+        from oauth2_provider.scopes import get_scopes_backend
+        from oauth2_provider.models import Application
+
+        other = Application.objects.create(
+            name="Unprovisioned OAuth client",
+            user=self.user,
+            client_type=Application.CLIENT_PUBLIC,
+            authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
+            redirect_uris="https://unprovisioned.example.test/callback",
+            skip_authorization=True,
+        )
+        backend = get_scopes_backend()
+        self.assertEqual(backend.get_available_scopes(application=other), [])
+        self.assertEqual(backend.get_default_scopes(application=other), [])
 
     def test_authorization_code_pkce_exchange_issues_resource_bound_member_jwt(self):
         import jwt
