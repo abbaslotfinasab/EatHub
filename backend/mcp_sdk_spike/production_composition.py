@@ -1,20 +1,25 @@
-"""Explicit production-shaped MCP trust composition; no HTTP routes are mounted.
+"""Explicit production-shaped MCP trust and adapter composition.
 
-This is a dependency-injected composition root only. The host application must
-still decide whether and where to mount a transport after separate review.
+Dependency-injected only: this module does not construct an HTTP app, register
+URLs, fetch metadata, load secrets, or mount a public MCP endpoint.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
 
+from capabilities.dispatcher import CapabilityDispatcher
+from capabilities.registry import CapabilityRegistry
+from capabilities.schema_validation import SchemaValidator
 from mcp_runtime.composition import build_access_token_validator
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.dot_activity import DotAccessTokenActivityChecker
+from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.guest_session_context import ActiveTableSessionLookup, GuestTableSessionContextResolver
 from mcp_sdk_spike.oauth_context_authenticator import OAuthMcpContextAuthenticator
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.table_session_lookup import DjangoTableSessionLookup
+from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
 from mcp_sdk_spike.trusted_context_factory import McpOAuthTrustedContextFactory
 
 
@@ -27,17 +32,7 @@ def build_configured_trusted_mcp_context_factory(
     dot_activity_checker: Any | None = None,
     session_lookup: ActiveTableSessionLookup | None = None,
 ) -> McpOAuthTrustedContextFactory:
-    """Compose the complete token-to-principal trust boundary from trusted inputs.
-
-    The enabled runtime config supplies the one member issuer, resource audience,
-    registered client allow-list, and disclosure purpose. Every issuer validator
-    must expose a matching immutable config profile (issuer + audience). Guest
-    issuers are explicit and cannot be inferred from token contents.
-
-    This function does not construct an HTTP app, register URLs, read secrets,
-    fetch remote metadata, or enable the runtime. Callers must explicitly pass
-    an enabled config and prebuilt validators with pinned JWKS URLs.
-    """
+    """Compose the complete token-to-principal trust boundary from trusted inputs."""
     if not isinstance(runtime_config, McpRuntimeConfig) or runtime_config.enabled is not True:
         raise ValueError("An explicitly enabled MCP runtime configuration is required.")
     if not isinstance(validators_by_issuer, Mapping) or not validators_by_issuer:
@@ -53,7 +48,6 @@ def build_configured_trusted_mcp_context_factory(
     if frozenset(validators) != frozenset({runtime_config.issuer}) | guest_issuers:
         raise ValueError("Every trusted issuer must be classified exactly once as member or guest.")
 
-    # Refuse validators whose pinned crypto profile disagrees with host config.
     for issuer, validator in validators.items():
         profile = getattr(validator, "config", None)
         if (
@@ -83,4 +77,42 @@ def build_configured_trusted_mcp_context_factory(
     return McpOAuthTrustedContextFactory(
         authenticator=authenticator,
         disclosure_purpose=runtime_config.disclosure_purpose,
+    )
+
+
+def build_configured_mcp_capability_adapter(
+    *,
+    runtime_config: McpRuntimeConfig,
+    validators_by_issuer: Mapping[str, Any],
+    guest_issuers: frozenset[str],
+    principal_resolver: McpPrincipalContextResolver,
+    registry: CapabilityRegistry,
+    dispatcher: CapabilityDispatcher,
+    schema_validator: SchemaValidator,
+    oauth_scope_policy: OAuthScopePolicy,
+    publication_allowlist: Mapping[str, tuple[str, str]],
+    dot_activity_checker: Any | None = None,
+    session_lookup: ActiveTableSessionLookup | None = None,
+) -> McpCapabilityAdapter:
+    """Compose the trusted auth boundary with the canonical MCP Dispatcher adapter.
+
+    Dispatcher, registry, rate limiter, audit sink and guest invocation guard
+    are explicit dependencies. This function never silently supplies permissive
+    infrastructure or activates an HTTP transport.
+    """
+    context_factory = build_configured_trusted_mcp_context_factory(
+        runtime_config=runtime_config,
+        validators_by_issuer=validators_by_issuer,
+        guest_issuers=guest_issuers,
+        principal_resolver=principal_resolver,
+        dot_activity_checker=dot_activity_checker,
+        session_lookup=session_lookup,
+    )
+    return McpCapabilityAdapter(
+        registry=registry,
+        dispatcher=dispatcher,
+        context_factory=context_factory,
+        schema_validator=schema_validator,
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=publication_allowlist,
     )
