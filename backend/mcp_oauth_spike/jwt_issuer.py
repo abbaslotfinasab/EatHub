@@ -20,6 +20,11 @@ from mcp_oauth_server.signing import (
 )
 
 
+# This issuer is intentionally member-only. Guest TableSession tokens use
+# their separate constrained issuer; no write capability is currently approved.
+MEMBER_ALLOWED_SCOPES = frozenset({"eathub:mcp:read"})
+
+
 def _https_uri(value, label):
     if not isinstance(value, str) or not value or value != value.strip():
         raise FatalClientError(f"The {label} must be an absolute HTTPS URI.")
@@ -70,8 +75,12 @@ def issue_member_access_token(token, request, *, now=None):
     if isinstance(expires_in, bool) or not isinstance(expires_in, int) or not 1 <= expires_in <= 900:
         raise FatalClientError("Access-token lifetime must be between 1 and 900 seconds.")
     scope = token.get("scope")
-    if not isinstance(scope, str):
-        raise FatalClientError("The approved OAuth scope set is invalid.")
+    if (
+        not isinstance(scope, str)
+        or len(scope.split()) != 1
+        or frozenset(scope.split()) != MEMBER_ALLOWED_SCOPES
+    ):
+        raise FatalClientError("The approved OAuth scope set is not permitted for a member.")
 
     audience = _single_resource_audience(getattr(request, "resource", None))
     configured_audience = _https_uri(
