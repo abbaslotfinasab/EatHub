@@ -122,19 +122,29 @@ class EatHubMemberJWTValidator(OAuth2Validator):
     """Keep DOT's transaction, checksum storage, refresh rotation and revocation."""
 
     def validate_refresh_token(self, refresh_token, client, request, *args, **kwargs):
-        # Reject disabled clients during OAuthLib validation, before token
-        # rotation or signing. Raising from _save_bearer_token would turn a
-        # normal invalid_grant into an unhandled server error.
-        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
-        if (
-            not isinstance(enabled_clients, dict)
-            or not isinstance(getattr(client, "client_id", None), str)
-            or enabled_clients.get(client.client_id) is not True
-        ):
-            return False
-        return super().validate_refresh_token(
+        # Let DOT verify token ownership first so a disabled client cannot
+        # invalidate another client's refresh credential.
+        valid = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
         )
+        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        enabled = (
+            isinstance(enabled_clients, dict)
+            and isinstance(getattr(client, "client_id", None), str)
+            and enabled_clients.get(client.client_id) is True
+        )
+        if not valid or enabled:
+            return valid
+
+        # Disabling a client is a revocation event, not merely a temporary
+        # issuance pause. Revoke its complete refresh family and bound access
+        # tokens so re-enabling it cannot resurrect old credentials.
+        refresh_instance = getattr(request, "refresh_token_instance", None)
+        if refresh_instance is not None and refresh_instance.token_family:
+            refresh_instance.revoke_family(refresh_instance.token_family)
+        elif refresh_instance is not None:
+            refresh_instance.revoke()
+        return False
 
     def _save_bearer_token(self, token, request, *args, **kwargs):
         if getattr(request, "grant_type", None) not in {"authorization_code", "refresh_token"}:
