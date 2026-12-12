@@ -101,7 +101,17 @@ class OAuthSigningPrimitiveTests(SimpleTestCase):
             build_jwks([key, key])
 
 
-class OAuthIssuerConfigurationTests(OAuthSigningPrimitiveTests):
+class OAuthIssuerConfigurationTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.private_pem = cls.private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+
     def _settings(self, **overrides):
         values = {
             "MCP_OAUTH_ISSUER": "https://auth.eathub.ir/oauth",
