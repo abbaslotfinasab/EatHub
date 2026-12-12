@@ -74,6 +74,12 @@ def issue_member_access_token(token, request, *, now=None):
         raise FatalClientError("The approved OAuth scope set is invalid.")
 
     audience = _single_resource_audience(getattr(request, "resource", None))
+    configured_audience = _https_uri(
+        getattr(settings, "MCP_OAUTH_JWT_RESOURCE_AUDIENCE", ""),
+        "configured resource audience",
+    )
+    if audience != configured_audience:
+        raise FatalClientError("The requested resource is not an approved EatHub audience.")
     issued_at = int((now or datetime.now(timezone.utc)).timestamp())
     claims = {
         "iss": issuer,
