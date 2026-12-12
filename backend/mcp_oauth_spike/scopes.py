@@ -34,6 +34,10 @@ class EatHubClientScopes(BaseScopes):
         if not isinstance(client_id, str) or not client_id:
             return []
 
+        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        if not isinstance(enabled_clients, Mapping) or enabled_clients.get(client_id) is not True:
+            return []
+
         policy = getattr(settings, "MCP_OAUTH_CLIENT_SCOPE_POLICY", None)
         if not isinstance(policy, Mapping):
             return []
