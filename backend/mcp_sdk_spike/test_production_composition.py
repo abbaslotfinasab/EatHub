@@ -2,7 +2,10 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 from mcp_runtime.config import McpRuntimeConfig
-from mcp_sdk_spike.production_composition import build_configured_trusted_mcp_context_factory
+from mcp_sdk_spike.production_composition import (
+    build_configured_mcp_capability_adapter,
+    build_configured_trusted_mcp_context_factory,
+)
 
 
 MEMBER_ISSUER = "https://auth.eathub.example/o"
@@ -86,3 +89,19 @@ class ProductionCompositionTests(TestCase):
     def test_missing_member_validator_is_rejected(self):
         with self.assertRaises(ValueError):
             self._build(validators_by_issuer={GUEST_ISSUER: self.validators[GUEST_ISSUER]})
+
+
+    def test_adapter_rejects_registry_mismatch_with_dispatcher(self):
+        with self.assertRaisesRegex(ValueError, "exact capability registry"):
+            build_configured_mcp_capability_adapter(
+                runtime_config=self.config,
+                validators_by_issuer=self.validators,
+                guest_issuers=frozenset({GUEST_ISSUER}),
+                principal_resolver=self.principal_resolver,
+                registry=object(),
+                dispatcher=SimpleNamespace(_registry=object()),
+                schema_validator=object(),
+                oauth_scope_policy=object(),
+                publication_allowlist={},
+                dot_activity_checker=FakeDotChecker(),
+            )
