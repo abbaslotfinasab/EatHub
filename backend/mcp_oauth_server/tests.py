@@ -99,3 +99,55 @@ class OAuthSigningPrimitiveTests(SimpleTestCase):
         key = load_active_signing_key(private_key_pem=self.private_pem, key_id="same-id")
         with self.assertRaises(SigningConfigurationError):
             build_jwks([key, key])
+
+
+class OAuthIssuerConfigurationTests(OAuthSigningPrimitiveTests):
+    def _settings(self, **overrides):
+        values = {
+            "MCP_OAUTH_ISSUER": "https://auth.eathub.ir/oauth",
+            "MCP_OAUTH_RESOURCE_AUDIENCE": "https://mcp.eathub.ir",
+            "MCP_OAUTH_SIGNING_PRIVATE_KEY": self.private_pem,
+            "MCP_OAUTH_SIGNING_KEY_ID": "active-2026",
+            "MCP_OAUTH_SIGNING_ALGORITHM": "RS256",
+            "MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": 900,
+        }
+        values.update(overrides)
+        return values
+
+    def test_loads_complete_explicit_configuration(self):
+        from mcp_oauth_server.config import load_issuer_config
+
+        config = load_issuer_config(self._settings())
+        self.assertEqual(config.issuer, "https://auth.eathub.ir/oauth")
+        self.assertEqual(config.resource_audience, "https://mcp.eathub.ir")
+        self.assertEqual(config.signing_key.key_id, "active-2026")
+        self.assertEqual(config.access_token_lifetime_seconds, 900)
+
+    def test_rejects_missing_or_non_https_issuer_and_audience(self):
+        from mcp_oauth_server.config import IssuerConfigurationError, load_issuer_config
+
+        for key, value in (
+            ("MCP_OAUTH_ISSUER", None),
+            ("MCP_OAUTH_ISSUER", "http://auth.eathub.ir"),
+            ("MCP_OAUTH_ISSUER", "https://user:pass@auth.eathub.ir"),
+            ("MCP_OAUTH_ISSUER", "https://auth.eathub.ir?debug=1"),
+            ("MCP_OAUTH_RESOURCE_AUDIENCE", "http://mcp.eathub.ir"),
+            ("MCP_OAUTH_RESOURCE_AUDIENCE", "https://mcp.eathub.ir#fragment"),
+        ):
+            with self.subTest(key=key, value=value):
+                with self.assertRaises(IssuerConfigurationError):
+                    load_issuer_config(self._settings(**{key: value}))
+
+    def test_rejects_missing_signing_key_and_unbounded_lifetime(self):
+        from mcp_oauth_server.config import IssuerConfigurationError, load_issuer_config
+
+        for overrides in (
+            {"MCP_OAUTH_SIGNING_PRIVATE_KEY": ""},
+            {"MCP_OAUTH_SIGNING_KEY_ID": ""},
+            {"MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": 0},
+            {"MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": 901},
+            {"MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": True},
+        ):
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(IssuerConfigurationError):
+                    load_issuer_config(self._settings(**overrides))
