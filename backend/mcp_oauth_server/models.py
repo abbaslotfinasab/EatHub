@@ -203,6 +203,18 @@ class OAuthSigningKey(models.Model):
                 raise ValidationError({"key_id": "Signing key IDs are immutable."})
         super().save(*args, **kwargs)
 
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.filter(pk=self.pk).values(
+                "key_id", "algorithm", "public_jwk", "secret_reference"
+            ).first()
+            if previous and any(
+                previous[field] != getattr(self, field)
+                for field in ("key_id", "algorithm", "public_jwk", "secret_reference")
+            ):
+                raise ValidationError("Signing key identity, public material, and secret reference are immutable.")
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.key_id} ({self.status})"
 
