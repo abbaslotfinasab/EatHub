@@ -99,7 +99,7 @@ class ProductionCompositionTests(TestCase):
                 guest_issuers=frozenset({GUEST_ISSUER}),
                 principal_resolver=self.principal_resolver,
                 registry=object(),
-                dispatcher=SimpleNamespace(_registry=object()),
+                dispatcher=SimpleNamespace(registry=object()),
                 schema_validator=object(),
                 oauth_scope_policy=object(),
                 publication_allowlist={},
