@@ -78,11 +78,40 @@ def issue_member_access_token(token, request, *, now=None):
             raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
 
     issuer = _https_uri(getattr(settings, "MCP_OAUTH_JWT_ISSUER", ""), "issuer")
-    private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
-    key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
-    algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")
-    if not private_key or not key_id or algorithm != "RS256":
-        raise FatalClientError("RFC 9068 signing configuration is unavailable.")
+    signing_key = None
+    try:
+        from django.db import connection
+        from mcp_oauth_server.models import OAuthSigningKey
+        if OAuthSigningKey.objects.exists():
+            if not connection.in_atomic_block:
+                raise FatalClientError("Registry-backed signing requires an atomic token transaction.")
+            active_key = OAuthSigningKey.objects.select_for_update().filter(
+                status=OAuthSigningKey.Status.ACTIVE
+            ).first()
+            resolver = getattr(settings, "MCP_OAUTH_PRIVATE_KEY_RESOLVER", None)
+            if active_key is None or not callable(resolver):
+                raise FatalClientError("The managed OAuth signing-key ring is unavailable.")
+            private_material = resolver(active_key.secret_reference)
+            signing_key = load_active_signing_key(
+                private_key_pem=private_material,
+                key_id=active_key.key_id,
+                algorithm=active_key.algorithm,
+            )
+            if signing_key.public_jwk != active_key.public_jwk:
+                raise FatalClientError("The active signing key does not match its registered public key.")
+    except FatalClientError:
+        raise
+    except Exception as exc:
+        raise FatalClientError("Managed OAuth signing-key resolution failed.") from exc
+
+    if signing_key is None:
+        # Compatibility path for isolated legacy fixtures only. Once any
+        # managed key record exists, this fallback is disabled fail-closed.
+        private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
+        key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
+        algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")
+        if not private_key or not key_id or algorithm != "RS256":
+            raise FatalClientError("RFC 9068 signing configuration is unavailable.")
 
     expires_in = token.get("expires_in")
     if isinstance(expires_in, bool) or not isinstance(expires_in, int) or not 1 <= expires_in <= 900:
@@ -130,9 +159,10 @@ def issue_member_access_token(token, request, *, now=None):
         "token_use": "access",
     }
     try:
-        signing_key = load_active_signing_key(
-            private_key_pem=private_key, key_id=key_id, algorithm=algorithm,
-        )
+        if signing_key is None:
+            signing_key = load_active_signing_key(
+                private_key_pem=private_key, key_id=key_id, algorithm=algorithm,
+            )
         return sign_access_token(
             claims, signing_key, issuer=issuer, resource_audience=audience,
             max_lifetime_seconds=900, now=issued_at,
