@@ -71,7 +71,7 @@ Avoid a dual-write gap: registry mutation, DOT projection mutation, and durable 
 
 ## 6. Signing-key lifecycle
 
-The current issuer config accepts one active RS256 key. The JWKS primitive can publish multiple validated public keys, but there is not yet a persisted/managed key ring or rotation state machine.
+The initial issuer config accepted one active RS256 key. The implementation now adds an isolated persisted key ring with staged, active, verify-only, retired, and revoked states. The private key remains outside the database and is resolved through an injected secret-manager adapter.
 
 Production-ready key management should use a deployment secret manager/KMS reference, not database-stored plaintext private PEM and never source control. Persist only public-key metadata and secret-manager version references:
 
@@ -118,13 +118,22 @@ The isolated OAuth settings now install the first-party `mcp_oauth_server` app. 
 
 The migration is isolated to `EatHub.settings_mcp_oauth_spike`; production settings and URL routing remain unchanged. Backend CI now includes an isolated migration-drift check and a PostgreSQL 16 test step for the registry.
 
+The signing-key lifecycle implementation now includes:
+
+- persisted public-only key metadata and immutable secret-manager version references, with a database constraint allowing at most one active key;
+- staged-key validation of exact public RSA JWK shape, canonical base64url integers, RSA strength, key ID, and secret-reference presence;
+- activation that resolves private material only through an injected trusted resolver, proves the private/public key pair matches, atomically switches the active key, and retains the previous key as verify-only for a 30-minute overlap;
+- overlap-gated retirement, emergency revocation, and durable audit events; revoked/retired keys are excluded from the registry JWKS;
+- member token issuance that locks and uses the managed active key when any managed key record exists, and fails closed rather than falling back to legacy environment key material;
+- a registry-backed JWKS view factory, without mounting it into production routes.
+
 Still outstanding before production adoption:
 
-- exact-head CI must pass, including the new PostgreSQL 16 registry test job;
-- end-to-end authorization-code/PKCE and refresh tests must provision registry-backed clients rather than rely on the legacy settings fallback;
-- verify DOT projection drift and rollback behavior, authorization/refresh/invocation races against disablement, and token/refresh revocation semantics on PostgreSQL;
+- exact-head CI must pass, including the new PostgreSQL 16 lifecycle and registry tests;
+- verify rotation-versus-token-issuance concurrency and emergency revocation propagation to every resource-server validator/cache;
+- replace the injected resolver contract with the selected deployment secret-manager/KMS adapter and operational access policy;
 - harden operator permissions beyond generic staff where the final role model is defined;
-- implement signing-key persistence/secret-manager integration, key rotation, overlap, retirement, and emergency compromise handling;
+- verify DOT projection drift and rollback behavior, plus authorization/invocation races against disablement;
 - finish guest issuer/handoff lifecycle and production ASGI/OAuth composition review.
 
 Keep the PR Draft and unmerged. Do not mount routes, load production credentials, enable production flags, or deploy as part of this work.
