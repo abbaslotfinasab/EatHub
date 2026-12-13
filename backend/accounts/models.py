@@ -309,15 +309,11 @@ class Invitation(BaseModel):
     )
 
     class Meta:
-        unique_together = (
-            "business",
-            "email",
-        )
         constraints = [
             models.UniqueConstraint(
                 fields=["business", "invited_user"],
-                condition=Q(invited_user__isnull=False),
-                name="unique_business_invited_user",
+                condition=Q(invited_user__isnull=False, status=InvitationStatus.PENDING),
+                name="unique_pending_business_invited_user",
             ),
         ]
 
