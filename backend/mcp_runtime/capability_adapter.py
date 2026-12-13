@@ -24,11 +24,8 @@ from mcp.types import (
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
-from mcp_runtime.token_validation_contract import (
-    AccessTokenValidationError,
-    OAuthScopeDeniedError,
-    OAuthScopePolicy,
-)
+from mcp_runtime.token_contract import AccessTokenValidationError
+from mcp_runtime.token_validation_contract import OAuthScopeDeniedError, OAuthScopePolicy
 
 from capabilities.types import (
     Availability,
@@ -283,7 +280,7 @@ class McpCapabilityAdapter:
     def build_server(self, *, name: str = "EatHub MCP Capability Adapter") -> Server:
         return Server(
             name,
-            version="0.0.0-spike",
+            version="1.0.0",
             on_list_tools=self.list_tools,
             on_call_tool=self.call_tool,
         )
