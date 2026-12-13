@@ -63,3 +63,24 @@ def create_jwks_view(signing_keys_provider: SigningKeyProvider, *, cache_max_age
         document = build_jwks_document(signing_keys_provider())
         return _json_response(document, max_age=cache_max_age)
     return jwks_view
+
+
+
+def create_registry_jwks_view(public_jwks_provider: Callable[[], dict[str, list[dict[str, str]]]], *, cache_max_age: int = 300):
+    """Create a GET-only JWKS view backed by the persisted public key ring."""
+    if not callable(public_jwks_provider):
+        raise ValueError("A callable trusted public-JWKS provider is required.")
+    _validate_cache_age(cache_max_age)
+
+    @require_GET
+    @cache_control(public=True, max_age=cache_max_age, must_revalidate=True)
+    def jwks_view(request: HttpRequest) -> JsonResponse:
+        document = public_jwks_provider()
+        if (
+            not isinstance(document, dict)
+            or set(document) != {"keys"}
+            or not isinstance(document["keys"], list)
+        ):
+            raise ValueError("The managed public-JWKS provider returned an invalid document.")
+        return _json_response(document, max_age=cache_max_age)
+    return jwks_view
