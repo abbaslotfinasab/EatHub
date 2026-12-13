@@ -267,15 +267,6 @@ class Invitation(BaseModel):
         related_name="sent_invitations"
     )
 
-    # New invitations use a keyed digest; legacy raw token remains during
-    # the compatibility window and is not used by the new lifecycle.
-    token_digest = models.CharField(
-        max_length=64,
-        unique=True,
-        null=True,
-        blank=True,
-    )
-
     expires_at = models.DateTimeField(null=True, blank=True)
     accepted_by = models.ForeignKey(
         User,
@@ -294,8 +285,6 @@ class Invitation(BaseModel):
     )
     revoked_at = models.DateTimeField(null=True, blank=True)
     revocation_reason = models.TextField(blank=True, default="")
-    last_sent_at = models.DateTimeField(null=True, blank=True)
-
     token = models.UUIDField(
         default=uuid.uuid4,
         unique=True,
