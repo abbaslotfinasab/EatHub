@@ -55,6 +55,8 @@ jobs:
         run: python -m pip check
       - name: Verify isolated OAuth Django configuration
         run: python manage.py check
+      - name: Verify first-party OAuth registry migrations
+        run: python manage.py makemigrations --check --dry-run mcp_oauth_server
       - name: Test OAuth authorization-server and DOT-to-MCP revocation pipeline
         run: python manage.py test mcp_oauth_spike --verbosity 2
       - name: Test first-party OAuth signing and public JWKS primitives
@@ -130,6 +132,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -r requirements-mcp-spike.txt
+          pip install -r requirements-mcp-oauth-spike.txt
 
       - name: Verify Django configuration
         run: python manage.py check
@@ -159,3 +162,8 @@ jobs:
 
       - name: Run Django test suite
         run: python manage.py test --verbosity 2
+
+      - name: Test first-party OAuth client registry on PostgreSQL 16
+        env:
+          DJANGO_SETTINGS_MODULE: EatHub.settings_mcp_oauth_spike
+        run: python manage.py test mcp_oauth_server --verbosity 2
