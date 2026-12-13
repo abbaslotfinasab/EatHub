@@ -1,4 +1,6 @@
 from unittest.mock import Mock, patch
+
+from django.test import override_settings
 import unittest
 
 from capabilities.dispatcher import CapabilityDispatcher
@@ -44,3 +46,73 @@ class ProductionCompositionTests(unittest.TestCase):
         self.assertIs(result, sdk_app)
         build_adapter.assert_called_once_with(runtime_config=_config(), validators_by_issuer={"https://auth.example.test": validator}, guest_issuers=frozenset(), principal_resolver=principal_resolver, registry=registry, dispatcher=dispatcher, schema_validator=schema_validator, oauth_scope_policy=scope_policy, publication_allowlist=allowlist, dot_activity_checker=None, session_lookup=None)
         build_sdk_app.assert_called_once_with(capability_adapter=adapter, path="/mcp/v1", server_factory=server_factory)
+
+class GuestMenuProductionCompositionTests(unittest.TestCase):
+    @override_settings(
+        CAPABILITY_RATE_LIMIT_REDIS_URL="rediss://redis.example.test:6379/0",
+        CAPABILITY_RATE_LIMIT_POLICIES={"guest_menu_search": {"capacity": 20, "refill_per_second": 1}},
+    )
+    def test_guest_menu_factory_builds_durable_dispatcher_and_fixed_allowlist(self):
+        registry = Mock(spec=CapabilityRegistry)
+        dispatcher = Mock(spec=CapabilityDispatcher)
+        dispatcher.registry = registry
+        principal_resolver = Mock(spec=McpPrincipalContextResolver)
+        schema_validator = Mock(validate=Mock())
+        scope_policy = OAuthScopePolicy(())
+        sentinel_app = object()
+        build_registry = Mock(return_value=registry)
+        build_dispatcher = Mock(return_value=dispatcher)
+        with (
+            patch("products.capabilities.menu_search.build_guest_menu_capability_registry", build_registry),
+            patch("capabilities.django_composition.build_django_capability_dispatcher", build_dispatcher),
+            patch.object(composition, "build_production_mcp_sdk_asgi_app", return_value=sentinel_app) as build_root,
+        ):
+            result = composition.build_guest_menu_production_mcp_sdk_asgi_app(
+                runtime_config=_config(),
+                validators_by_issuer={"https://auth.example.test": object()},
+                guest_issuers=frozenset(),
+                principal_resolver=principal_resolver,
+                schema_validator=schema_validator,
+                oauth_scope_policy=scope_policy,
+            )
+        self.assertIs(result, sentinel_app)
+        build_registry.assert_called_once_with()
+        build_dispatcher.assert_called_once_with(registry=registry, validator=schema_validator)
+        kwargs = build_root.call_args.kwargs
+        self.assertIs(kwargs["registry"], registry)
+        self.assertIs(kwargs["dispatcher"], dispatcher)
+        self.assertIs(kwargs["schema_validator"], schema_validator)
+        self.assertEqual(
+            kwargs["publication_allowlist"],
+            {"menu.search_items": ("menu.search_items", "1.0.0")},
+        )
+
+    @override_settings(
+        CAPABILITY_RATE_LIMIT_REDIS_URL="redis://different.example.test:6379/0",
+        CAPABILITY_RATE_LIMIT_POLICIES={"guest_menu_search": {"capacity": 20, "refill_per_second": 1}},
+    )
+    def test_guest_menu_factory_rejects_redis_url_mismatch(self):
+        with self.assertRaisesRegex(ValueError, "exactly match"):
+            composition.build_guest_menu_production_mcp_sdk_asgi_app(
+                runtime_config=_config(),
+                validators_by_issuer={"https://auth.example.test": object()},
+                guest_issuers=frozenset(),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy(()),
+            )
+
+    @override_settings(
+        CAPABILITY_RATE_LIMIT_REDIS_URL="rediss://redis.example.test:6379/0",
+        CAPABILITY_RATE_LIMIT_POLICIES={},
+    )
+    def test_guest_menu_factory_rejects_missing_rate_limit_policy(self):
+        with self.assertRaisesRegex(ValueError, "per-capability"):
+            composition.build_guest_menu_production_mcp_sdk_asgi_app(
+                runtime_config=_config(),
+                validators_by_issuer={"https://auth.example.test": object()},
+                guest_issuers=frozenset(),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy(()),
+            )
