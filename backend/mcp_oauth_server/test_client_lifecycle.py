@@ -84,13 +84,13 @@ class OAuthClientLifecycleTests(TestCase):
     def test_activation_and_disable_are_explicit_audited_transitions(self):
         client = self.provision()
         activated = self.activate_client(actor=self.operator, client_id=client.client_id)
-        self.assertEqual(activated.status, OAuthClient.Status.ACTIVE)
+        self.assertEqual(activated.status, self.OAuthClient.Status.ACTIVE)
         self.assertEqual(activated.version, 2)
 
         disabled = self.disable_client(
             actor=self.operator, client_id=client.client_id, reason="Credential review",
         )
-        self.assertEqual(disabled.status, OAuthClient.Status.DISABLED)
+        self.assertEqual(disabled.status, self.OAuthClient.Status.DISABLED)
         self.assertEqual(disabled.disabled_reason, "Credential review")
         self.assertEqual(disabled.version, 3)
         self.assertEqual(
@@ -119,10 +119,10 @@ class OAuthClientLifecycleTests(TestCase):
 
     def test_disabled_client_cannot_be_reenabled_through_activation(self):
         client = self.provision()
-        activate_client(actor=self.operator, client_id=client.client_id)
+        self.activate_client(actor=self.operator, client_id=client.client_id)
         self.disable_client(actor=self.operator, client_id=client.client_id, reason="Disabled")
         with self.assertRaises(ValidationError):
-            activate_client(actor=self.operator, client_id=client.client_id)
+            self.activate_client(actor=self.operator, client_id=client.client_id)
 
     def test_audit_events_are_append_only_in_admin_and_client_delete_is_protected(self):
         client = self.provision()
@@ -141,7 +141,7 @@ class OAuthClientLifecycleTests(TestCase):
             scopes.get_available_scopes(application=client.dot_application),
             ["eathub:mcp:read"],
         )
-        disable_client(actor=self.operator, client_id=client.client_id, reason="Policy withdrawn")
+        self.disable_client(actor=self.operator, client_id=client.client_id, reason="Policy withdrawn")
         self.assertEqual(scopes.get_available_scopes(application=client.dot_application), [])
 
     def test_disable_revokes_all_dot_access_token_rows_inside_lifecycle_transaction(self):
@@ -155,6 +155,6 @@ class OAuthClientLifecycleTests(TestCase):
             "oauth2_provider.models.get_access_token_model",
             return_value=SimpleNamespace(objects=manager),
         ):
-            disable_client(actor=self.operator, client_id=client.client_id, reason="Security review")
+            self.disable_client(actor=self.operator, client_id=client.client_id, reason="Security review")
         manager.filter.assert_called_once_with(application=client.dot_application)
         manager.filter.return_value.delete.assert_called_once_with()
