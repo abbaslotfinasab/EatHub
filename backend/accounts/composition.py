@@ -12,6 +12,7 @@ from accounts.application.get_me_read_model import GetMeReadModel
 from accounts.application.get_business_profile import GetBusinessProfile
 from accounts.application.list_login_memberships import ListLoginMemberships
 from accounts.application.login_user import LoginUser
+from accounts.application.invitation_lifecycle import InvitationLifecycle
 from accounts.application.select_business import SelectBusiness
 from accounts.application.tenant_context import TenantContextResolver
 from accounts.application.update_business_profile import UpdateBusinessProfile
@@ -101,3 +102,8 @@ def registration_token_pair(*, user_id: int) -> tuple[str, str]:
 
 def deactivate_business() -> DeactivateBusiness:
     return DeactivateBusiness(DjangoBusinessLifecycleRepository())
+
+
+
+def invitation_lifecycle() -> InvitationLifecycle:
+    return InvitationLifecycle()
