@@ -159,6 +159,20 @@ class InvitationLifecycleTests(TestCase):
         self.assertEqual(invitation.revoked_by_id, self.owner.pk)
         self.assertEqual(invitation.revocation_reason, "Changed staffing plan")
 
+    def test_expired_pending_invitation_does_not_block_reinvitation(self):
+        old = self.create_invitation(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        new = self.service.create(
+            actor_id=self.owner.pk,
+            business_id=self.business.pk,
+            email=self.invitee.email,
+            role_id=self.member_role.pk,
+        )
+        old.refresh_from_db()
+        self.assertEqual(old.status, InvitationStatus.EXPIRED)
+        self.assertEqual(new.status, InvitationStatus.PENDING)
+
     def test_closed_invitation_does_not_block_a_new_invitation(self):
         old = self.create_invitation()
         self.service.decline(user_id=self.invitee.pk, invitation_id=old.pk)
