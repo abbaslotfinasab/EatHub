@@ -1,6 +1,8 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
+from unittest import skipUnless
 
 from mcp_oauth_server.client_lifecycle import (
     activate_client,
@@ -9,9 +11,9 @@ from mcp_oauth_server.client_lifecycle import (
     retire_client,
 )
 from mcp_oauth_server.models import OAuthClient, OAuthClientAuditEvent
-from oauth2_provider.models import Application
 
 
+@skipUnless("oauth2_provider" in settings.INSTALLED_APPS, "Requires isolated OAuth provider settings.")
 class OAuthClientLifecycleTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -51,6 +53,8 @@ class OAuthClientLifecycleTests(TestCase):
         return provision_public_client(**values)
 
     def test_provision_creates_pending_public_client_dot_projection_and_audit(self):
+        from oauth2_provider.models import Application
+
         client = self.provision()
         self.assertEqual(client.status, OAuthClient.Status.PENDING)
         self.assertTrue(client.client_id)
