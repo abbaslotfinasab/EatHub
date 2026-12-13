@@ -246,7 +246,7 @@ class Invitation(BaseModel):
     # a compatibility/display snapshot; authorization always uses invited_user.
     invited_user = models.ForeignKey(
         User,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="received_invitations",
