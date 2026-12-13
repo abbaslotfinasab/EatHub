@@ -5,8 +5,8 @@ from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityRegistry
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime import production_composition as composition
-from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
-from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
+from mcp_runtime.principal_context import McpPrincipalContextResolver
+from mcp_runtime.token_validation_contract import OAuthScopePolicy
 
 
 def _dependencies():
