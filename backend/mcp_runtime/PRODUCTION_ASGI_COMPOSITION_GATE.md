@@ -8,6 +8,7 @@
 - `mcp_sdk_spike.asgi_composition.McpDjangoASGI` already implements path dispatch and explicit MCP lifespan ownership, but it is an isolated harness and is not imported by the production ASGI entrypoint.
 - `mcp_sdk_spike.server` is a local SDK probe. It is not the EatHub capability server and must not be reused as a production app.
 - `mcp_runtime.trust_composition` now owns the token trust boundary and Dispatcher-backed capability adapter; `mcp_runtime.production_composition` assembles it with the MCP SDK Streamable HTTP app. Both remain unmounted.
+- `build_guest_menu_production_mcp_sdk_asgi_app` now creates the canonical `menu.search_items@1.0.0` registry and uses `build_django_capability_dispatcher` so Redis rate limiting, Django audit/idempotency, atomic unit-of-work, and the guest TableSession invocation guard are wired into the exact Dispatcher passed to MCP. It requires the validated Redis URL to match Django settings and requires explicit per-capability Redis policies. This factory is still not called by `EatHub.asgi`.
 - `mcp_oauth_server.views` creates dependency-injected discovery and JWKS views, but no production URL routes are registered.
 - Django OAuth Toolkit is currently isolated in `settings_mcp_oauth_spike.py` and `urls_mcp_oauth_spike.py`; it is not installed in the production settings/dependency set.
 
@@ -38,7 +39,9 @@ No OAuth or MCP endpoint may be mounted until this lifecycle is integrated and i
 - [x] Add a production app factory that builds the low-level MCP SDK Server from the capability adapter.
 - [x] Move the adapter, token contract, principal/authentication context, Guest TableSession resolver, trusted context factory, and trust composition into `mcp_runtime`.
 - [x] Add runtime-owned trust-composition tests. Keep the old spike modules as compatibility/history references only.
-- Require explicit, typed dependencies; do not silently create permissive audit, rate-limit, idempotency, token-validation, or principal-resolution implementations.
+- [x] Add a guest-menu-only production-shaped factory that constructs the canonical registry and durable Django Dispatcher dependencies; keep it unmounted until OAuth and host lifecycle gates pass.
+- The guest-menu factory wires the existing Redis rate limiter, Django audit/idempotency adapters, atomic unit of work, and PostgreSQL TableSession guard through the canonical Django Dispatcher. It does not replace these with permissive defaults.
+- Require explicit, typed token/scope/principal dependencies; do not silently create permissive token-validation or principal-resolution implementations.
 - Add an ASGI wrapper that delegates to Django unless the validated runtime gate is enabled.
 - Add tests for disabled mode, malformed enabled configuration, path isolation, lifespan startup/shutdown, and startup failure.
 
