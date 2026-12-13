@@ -30,6 +30,11 @@ class Migration(migrations.Migration):
             ],
             options={"ordering": ("-created_at", "-pk")},
         ),
+        migrations.AddField(
+            model_name="oauthsigningkey",
+            name="verify_until",
+            field=models.DateTimeField(blank=True, null=True),
+        ),
         migrations.CreateModel(
             name="OAuthSigningKeyAuditEvent",
             fields=[
