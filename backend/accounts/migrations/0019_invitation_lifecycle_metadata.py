@@ -37,11 +37,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="invitation",
-            name="token_digest",
-            field=models.CharField(blank=True, max_length=64, null=True, unique=True),
-        ),
-        migrations.AddField(
-            model_name="invitation",
             name="expires_at",
             field=models.DateTimeField(blank=True, null=True),
         ),
@@ -81,10 +76,5 @@ class Migration(migrations.Migration):
             model_name="invitation",
             name="revocation_reason",
             field=models.TextField(blank=True, default=""),
-        ),
-        migrations.AddField(
-            model_name="invitation",
-            name="last_sent_at",
-            field=models.DateTimeField(blank=True, null=True),
         ),
     ]
