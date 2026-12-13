@@ -20,6 +20,7 @@ class OAuthClientLifecycleTests(TestCase):
             email="oauth-operator@example.test",
             password="test-password",
             name="OAuth Operator",
+            number="oauth-operator-1001",
         )
         cls.operator.is_staff = True
         cls.operator.save(update_fields=["is_staff"])
@@ -27,11 +28,13 @@ class OAuthClientLifecycleTests(TestCase):
             email="oauth-owner@example.test",
             password="test-password",
             name="OAuth Owner",
+            number="oauth-owner-1002",
         )
         cls.non_operator = user_model.objects.create_user(
             email="oauth-outsider@example.test",
             password="test-password",
             name="OAuth Outsider",
+            number="oauth-outsider-1003",
         )
 
     def provision(self, **overrides):
