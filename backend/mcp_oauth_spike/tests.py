@@ -307,7 +307,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             validator._save_bearer_token(token, request)
 
 
-@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
+@skipUnless(importlib.util.find_spec("oauthlib") is not None and os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike", "Authorization-code integration tests run only with isolated OAuth settings and dependencies")
 class AuthorizationCodePKCEFlowTests(TestCase):
     """Exercise DOT's real authorization-code exchange with an RFC 9068 issuer."""
 
