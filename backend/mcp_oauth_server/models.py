@@ -20,7 +20,6 @@ class OAuthClient(models.Model):
 
     # Public clients only in the first implementation. Confidential credentials
     # require a separate reviewed one-time-secret and hashing design.
-    id = models.BigAutoField(primary_key=True)
     client_id = models.CharField(max_length=128, unique=True, editable=False)
     display_name = models.CharField(max_length=160)
     owner = models.ForeignKey(
