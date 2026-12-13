@@ -26,6 +26,66 @@ from mcp_runtime.principal_context import McpPrincipalContextResolver
 from mcp_runtime.token_validation_contract import OAuthScopePolicy
 
 
+def build_guest_menu_production_mcp_sdk_asgi_app(
+    *,
+    runtime_config: McpRuntimeConfig,
+    validators_by_issuer: Mapping[str, Any],
+    guest_issuers: frozenset[str],
+    principal_resolver: McpPrincipalContextResolver,
+    schema_validator: SchemaValidator,
+    oauth_scope_policy: OAuthScopePolicy,
+    dot_activity_checker: Any | None = None,
+    session_lookup: Any | None = None,
+    server_factory: Callable[[Any], Any] | None = None,
+) -> Any:
+    """Build the first production-shaped, guest-menu-only MCP composition.
+
+    Unlike the lower-level injectable factory, this function constructs the
+    canonical guest menu registry and the Django Dispatcher with its durable
+    audit/idempotency adapters, Redis limiter, atomic unit of work, and
+    TableSession invocation guard. It never mounts routes or enables traffic.
+    """
+    if not isinstance(runtime_config, McpRuntimeConfig) or runtime_config.enabled is not True:
+        raise ValueError("An explicitly enabled MCP runtime configuration is required.")
+
+    from django.conf import settings
+
+    configured_redis_url = getattr(settings, "CAPABILITY_RATE_LIMIT_REDIS_URL", None)
+    if configured_redis_url != runtime_config.rate_limit_redis_url:
+        raise ValueError("The Django Redis rate-limit URL must exactly match the validated MCP runtime configuration.")
+    policies = getattr(settings, "CAPABILITY_RATE_LIMIT_POLICIES", None)
+    if not isinstance(policies, Mapping) or not policies:
+        raise ValueError("Explicit per-capability Redis rate-limit policies are required.")
+
+    from capabilities.django_composition import build_django_capability_dispatcher
+    from products.capabilities.menu_search import build_guest_menu_capability_registry
+
+    registry = build_guest_menu_capability_registry()
+    dispatcher = build_django_capability_dispatcher(
+        registry=registry,
+        validator=schema_validator,
+    )
+    if dispatcher.registry is not registry:
+        raise ValueError("The production Dispatcher must use the exact canonical guest menu registry.")
+
+    return build_production_mcp_sdk_asgi_app(
+        runtime_config=runtime_config,
+        validators_by_issuer=validators_by_issuer,
+        guest_issuers=guest_issuers,
+        principal_resolver=principal_resolver,
+        registry=registry,
+        dispatcher=dispatcher,
+        schema_validator=schema_validator,
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist={
+            "menu.search_items": ("menu.search_items", "1.0.0"),
+        },
+        dot_activity_checker=dot_activity_checker,
+        session_lookup=session_lookup,
+        server_factory=server_factory,
+    )
+
+
 def build_production_mcp_sdk_asgi_app(
     *,
     runtime_config: McpRuntimeConfig,
