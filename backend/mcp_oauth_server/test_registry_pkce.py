@@ -45,7 +45,7 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             email="registry-oauth-operator@example.test",
             password="test-password",
             name="Registry OAuth Operator",
-            number="registry-oauth-operator-2001",
+            number="oauth-op-2001",
         )
         cls.operator.is_staff = True
         cls.operator.save(update_fields=["is_staff"])
@@ -53,7 +53,7 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             email="registry-oauth-member@example.test",
             password="test-password",
             name="Registry OAuth Member",
-            number="registry-oauth-member-2002",
+            number="oauth-mem-2002",
         )
         cls.redirect_uri = "https://registry-client.example.test/callback"
         client = provision_public_client(
