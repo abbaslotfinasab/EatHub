@@ -104,6 +104,8 @@ class InvitationLifecycle:
         )
 
     def accept(self, *, user_id: int, invitation_id: int) -> int:
+        expired = False
+        membership_id = None
         with transaction.atomic():
             invitation_stub = Invitation.objects.filter(pk=invitation_id).values(
                 "business_id"
@@ -128,35 +130,39 @@ class InvitationLifecycle:
             if invitation.expires_at is None or invitation.expires_at <= now:
                 invitation.status = InvitationStatus.EXPIRED
                 invitation.save(update_fields=("status", "updated_at"))
-                raise InvitationConflict("Invitation has expired.")
-            role = Role.objects.filter(
-                pk=invitation.role_id, business_id=business.pk
-            ).first()
-            if role is None or role.code == RoleCode.OWNER:
-                raise InvitationUnavailable()
-            membership = Membership.objects.select_for_update(of=("self",)).filter(
-                user_id=user_id, business_id=business.pk
-            ).first()
-            if membership is None:
-                membership = Membership.objects.create(
-                    user_id=user_id,
-                    business=business,
-                    role=role,
-                    is_active=True,
-                )
+                expired = True
             else:
-                if membership.is_active:
-                    raise InvitationConflict("The account is already a business member.")
-                membership.role = role
-                membership.is_active = True
-                membership.save(update_fields=("role", "is_active", "updated_at"))
-            invitation.status = InvitationStatus.ACCEPTED
-            invitation.accepted_by_id = user_id
-            invitation.accepted_at = now
-            invitation.save(update_fields=(
-                "status", "accepted_by", "accepted_at", "updated_at"
-            ))
-            return membership.pk
+                role = Role.objects.filter(
+                    pk=invitation.role_id, business_id=business.pk
+                ).first()
+                if role is None or role.code == RoleCode.OWNER:
+                    raise InvitationUnavailable()
+                membership = Membership.objects.select_for_update(of=("self",)).filter(
+                    user_id=user_id, business_id=business.pk
+                ).first()
+                if membership is None:
+                    membership = Membership.objects.create(
+                        user_id=user_id,
+                        business=business,
+                        role=role,
+                        is_active=True,
+                    )
+                else:
+                    if membership.is_active:
+                        raise InvitationConflict("The account is already a business member.")
+                    membership.role = role
+                    membership.is_active = True
+                    membership.save(update_fields=("role", "is_active", "updated_at"))
+                invitation.status = InvitationStatus.ACCEPTED
+                invitation.accepted_by_id = user_id
+                invitation.accepted_at = now
+                invitation.save(update_fields=(
+                    "status", "accepted_by", "accepted_at", "updated_at"
+                ))
+                membership_id = membership.pk
+        if expired:
+            raise InvitationConflict("Invitation has expired.")
+        return membership_id
 
     def decline(self, *, user_id: int, invitation_id: int) -> None:
         with transaction.atomic():
