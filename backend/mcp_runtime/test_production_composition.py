@@ -12,7 +12,7 @@ from mcp_runtime.token_validation_contract import OAuthScopePolicy
 def _dependencies():
     registry = Mock(spec=CapabilityRegistry)
     dispatcher = Mock(spec=CapabilityDispatcher)
-    dispatcher._registry = registry
+    dispatcher.registry = registry
     principal_resolver = Mock(spec=McpPrincipalContextResolver)
     return registry, dispatcher, principal_resolver
 
@@ -29,7 +29,7 @@ class ProductionCompositionTests(unittest.TestCase):
 
     def test_production_composition_requires_shared_registry(self):
         registry, dispatcher, principal_resolver = _dependencies()
-        dispatcher._registry = Mock(spec=CapabilityRegistry)
+        dispatcher.registry = Mock(spec=CapabilityRegistry)
         with self.assertRaisesRegex(ValueError, "share the exact registry"):
             composition.build_production_mcp_sdk_asgi_app(runtime_config=_config(), validators_by_issuer={"https://auth.example.test": object()}, guest_issuers=frozenset(), principal_resolver=principal_resolver, registry=registry, dispatcher=dispatcher, schema_validator=Mock(validate=Mock()), oauth_scope_policy=OAuthScopePolicy(()), publication_allowlist={"menu.search_items@1.0.0": ("menu.search_items", "1.0.0")})
 
