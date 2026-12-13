@@ -443,6 +443,72 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         self.assertTemplateUsed(response, "oauth2_provider/authorize.html")
         self.assertContains(response, self.application.name)
 
+    def test_member_consent_approval_issues_pkce_authorization_code_and_token(self):
+        from urllib.parse import parse_qs, urlparse
+        from oauth2_provider.models import AccessToken
+
+        self.application.skip_authorization = False
+        self.application.save(update_fields=["skip_authorization"])
+        verifier, challenge = self._pkce_pair()
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "eathub:mcp:read",
+            "state": "consent-approved-state",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://mcp.eathub.example",
+        }
+
+        consent = self.client.get("/o/authorize/", params)
+        self.assertEqual(consent.status_code, 200)
+        approved = self.client.post("/o/authorize/", {**params, "allow": "Authorize"})
+        self.assertEqual(approved.status_code, 302, approved.content.decode("utf-8", errors="replace"))
+
+        callback = urlparse(approved["Location"])
+        self.assertEqual(f"{callback.scheme}://{callback.netloc}{callback.path}", self.redirect_uri)
+        values = parse_qs(callback.query)
+        self.assertEqual(values.get("state"), ["consent-approved-state"])
+        self.assertIn("code", values)
+
+        exchanged = self._exchange_code(values["code"][0], verifier)
+        self.assertEqual(exchanged.status_code, 200, exchanged.content.decode("utf-8", errors="replace"))
+        self.assertTrue(exchanged.json().get("access_token"))
+        self.assertTrue(AccessToken.objects.filter(application=self.application).exists())
+
+    def test_member_consent_denial_returns_access_denied_without_issuing_code(self):
+        from urllib.parse import parse_qs, urlparse
+        from oauth2_provider.models import AccessToken, Grant
+
+        self.application.skip_authorization = False
+        self.application.save(update_fields=["skip_authorization"])
+        _, challenge = self._pkce_pair()
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "eathub:mcp:read",
+            "state": "consent-denied-state",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://mcp.eathub.example",
+        }
+
+        consent = self.client.get("/o/authorize/", params)
+        self.assertEqual(consent.status_code, 200)
+        denied = self.client.post("/o/authorize/", {**params, "allow": "Deny"})
+        self.assertEqual(denied.status_code, 302, denied.content.decode("utf-8", errors="replace"))
+
+        callback = urlparse(denied["Location"])
+        self.assertEqual(f"{callback.scheme}://{callback.netloc}{callback.path}", self.redirect_uri)
+        values = parse_qs(callback.query)
+        self.assertEqual(values.get("state"), ["consent-denied-state"])
+        self.assertEqual(values.get("error"), ["access_denied"])
+        self.assertNotIn("code", values)
+        self.assertFalse(Grant.objects.filter(application=self.application).exists())
+        self.assertFalse(AccessToken.objects.filter(application=self.application).exists())
+
     def test_member_client_cannot_request_guest_scope(self):
         from urllib.parse import parse_qs, urlparse
 
