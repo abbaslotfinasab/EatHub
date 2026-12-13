@@ -181,6 +181,7 @@ def retire_client(*, actor, client_id):
     client = OAuthClient.objects.select_for_update().get(client_id=client_id)
     if client.status not in {OAuthClient.Status.PENDING, OAuthClient.Status.DISABLED}:
         raise OAuthClientLifecycleError("Only pending or disabled clients can be retired.")
+    previous_status = client.status
     client.status = OAuthClient.Status.RETIRED
     client.retired_at = timezone.now()
     client.updated_by = actor
@@ -188,6 +189,6 @@ def retire_client(*, actor, client_id):
     client.save(update_fields=["status", "retired_at", "updated_by", "version", "updated_at"])
     OAuthClientAuditEvent.objects.create(
         client=client, actor=actor, action="retired",
-        from_status=OAuthClient.Status.DISABLED, to_status=client.status,
+        from_status=previous_status, to_status=client.status,
     )
     return client
