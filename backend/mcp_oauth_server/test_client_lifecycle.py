@@ -101,7 +101,7 @@ class OAuthClientLifecycleTests(TestCase):
     def test_retirement_is_terminal_and_client_id_is_not_mutable(self):
         client = self.provision()
         retired = self.retire_client(actor=self.operator, client_id=client.client_id)
-        self.assertEqual(retired.status, OAuthClient.Status.RETIRED)
+        self.assertEqual(retired.status, self.OAuthClient.Status.RETIRED)
         self.assertIsNotNone(retired.retired_at)
         with self.assertRaises(ValidationError):
             retired.client_id = "attacker-controlled-client-id"
@@ -136,7 +136,7 @@ class OAuthClientLifecycleTests(TestCase):
         client = self.provision()
         scopes = EatHubClientScopes()
         self.assertEqual(scopes.get_available_scopes(application=client.dot_application), [])
-        activate_client(actor=self.operator, client_id=client.client_id)
+        self.activate_client(actor=self.operator, client_id=client.client_id)
         self.assertEqual(
             scopes.get_available_scopes(application=client.dot_application),
             ["eathub:mcp:read"],
