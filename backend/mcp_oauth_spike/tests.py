@@ -497,7 +497,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
 
         consent = self.client.get("/o/authorize/", params)
         self.assertEqual(consent.status_code, 200)
-        denied = self.client.post("/o/authorize/", {**params, "allow": "Deny"})
+        denied = self.client.post("/o/authorize/", params)
         self.assertEqual(denied.status_code, 302, denied.content.decode("utf-8", errors="replace"))
 
         callback = urlparse(denied["Location"])
