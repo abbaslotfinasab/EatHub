@@ -83,7 +83,7 @@ class OAuthClientLifecycleTests(TestCase):
 
     def test_activation_and_disable_are_explicit_audited_transitions(self):
         client = self.provision()
-        activated = self.self.activate_client(actor=self.operator, client_id=client.client_id)
+        activated = self.activate_client(actor=self.operator, client_id=client.client_id)
         self.assertEqual(activated.status, self.OAuthClient.Status.ACTIVE)
         self.assertEqual(activated.version, 2)
 
@@ -149,7 +149,7 @@ class OAuthClientLifecycleTests(TestCase):
         from unittest.mock import Mock, patch
 
         client = self.provision()
-        activate_client(actor=self.operator, client_id=client.client_id)
+        self.activate_client(actor=self.operator, client_id=client.client_id)
         manager = Mock()
         with patch(
             "oauth2_provider.models.get_access_token_model",
