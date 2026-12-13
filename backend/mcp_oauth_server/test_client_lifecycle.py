@@ -17,10 +17,10 @@ class OAuthClientLifecycleTests(TestCase):
 
         cls.OAuthClient = OAuthClient
         cls.OAuthClientAuditEvent = OAuthClientAuditEvent
-        cls.activate_client = staticmethod(activate_client)
-        cls.disable_client = staticmethod(disable_client)
-        cls.provision_public_client = staticmethod(provision_public_client)
-        cls.retire_client = staticmethod(retire_client)
+        cls.activate_client = activate_client
+        cls.disable_client = disable_client
+        cls.provision_public_client = provision_public_client
+        cls.retire_client = retire_client
         user_model = get_user_model()
         cls.operator = user_model.objects.create_user(
             email="oauth-operator@example.test",
@@ -54,7 +54,7 @@ class OAuthClientLifecycleTests(TestCase):
             "allowed_scopes": ["eathub:mcp:read"],
         }
         values.update(overrides)
-        return self.provision_public_client(**values)
+        return type(self).provision_public_client(**values)
 
     def test_provision_creates_pending_public_client_dot_projection_and_audit(self):
         from oauth2_provider.models import Application
@@ -83,7 +83,7 @@ class OAuthClientLifecycleTests(TestCase):
 
     def test_activation_and_disable_are_explicit_audited_transitions(self):
         client = self.provision()
-        activated = self.activate_client(actor=self.operator, client_id=client.client_id)
+        activated = self.self.activate_client(actor=self.operator, client_id=client.client_id)
         self.assertEqual(activated.status, self.OAuthClient.Status.ACTIVE)
         self.assertEqual(activated.version, 2)
 
