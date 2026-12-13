@@ -13,7 +13,7 @@ from threading import Barrier
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import close_old_connections
+from django.db import close_old_connections, connection
 from django.test import TransactionTestCase, override_settings
 from unittest import skipUnless
 
@@ -21,8 +21,9 @@ from unittest import skipUnless
 @skipUnless(
     importlib.util.find_spec("oauthlib") is not None
     and os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike"
-    and "oauth2_provider" in settings.INSTALLED_APPS,
-    "OAuth concurrency tests require isolated OAuth settings.",
+    and "oauth2_provider" in settings.INSTALLED_APPS
+    and connection.vendor == "postgresql",
+    "OAuth concurrency tests require isolated OAuth settings and PostgreSQL row locks.",
 )
 class RefreshDisablePostgreSQLRaceTests(TransactionTestCase):
     reset_sequences = True
