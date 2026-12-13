@@ -20,12 +20,19 @@ class Migration(migrations.Migration):
                 to=settings.AUTH_USER_MODEL,
             ),
         ),
+        migrations.AlterUniqueTogether(
+            name="invitation",
+            unique_together=set(),
+        ),
         migrations.AddConstraint(
             model_name="invitation",
             constraint=models.UniqueConstraint(
-                condition=models.Q(("invited_user__isnull", False)),
+                condition=models.Q(
+                    ("invited_user__isnull", False),
+                    ("status", "PENDING"),
+                ),
                 fields=("business", "invited_user"),
-                name="unique_business_invited_user",
+                name="unique_pending_business_invited_user",
             ),
         ),
         migrations.AddField(
