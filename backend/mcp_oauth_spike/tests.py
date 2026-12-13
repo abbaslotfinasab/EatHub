@@ -417,6 +417,32 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
 
 
+    def test_authorization_requires_explicit_member_consent_when_not_preapproved(self):
+        # The existing token-exchange tests pre-approve the application to
+        # isolate protocol mechanics. This test exercises DOT's real consent
+        # screen and proves authorization does not silently skip user approval.
+        self.application.skip_authorization = False
+        self.application.save(update_fields=["skip_authorization"])
+
+        _, challenge = self._pkce_pair()
+        response = self.client.get(
+            "/o/authorize/",
+            {
+                "response_type": "code",
+                "client_id": self.application.client_id,
+                "redirect_uri": self.redirect_uri,
+                "scope": "eathub:mcp:read",
+                "state": "consent-required-state",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "oauth2_provider/authorize.html")
+        self.assertContains(response, self.application.name)
+
     def test_member_client_cannot_request_guest_scope(self):
         from urllib.parse import parse_qs, urlparse
 
