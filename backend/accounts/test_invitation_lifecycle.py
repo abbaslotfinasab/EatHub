@@ -31,6 +31,9 @@ class InvitationLifecycleTests(TestCase):
         self.owner_role = Role.objects.create(
             business=self.business, name="Owner", code=RoleCode.OWNER, is_system=True
         )
+        self.manager_role = Role.objects.create(
+            business=self.business, name="Manager", code=RoleCode.MANAGER, is_system=True
+        )
         self.member_role = Role.objects.create(
             business=self.business, name="Cashier", code=RoleCode.CASHIER, is_system=True
         )
@@ -41,6 +44,10 @@ class InvitationLifecycleTests(TestCase):
             name="Create Employees", code=PermissionCode.EMPLOYEES_CREATE
         )
         RolePermission.objects.create(role=self.owner_role, permission=permission)
+        RolePermission.objects.create(role=self.manager_role, permission=permission)
+        Membership.objects.create(
+            user=self.other_user, business=self.business, role=self.manager_role, is_active=True
+        )
         self.service = InvitationLifecycle()
 
     def create_invitation(self, *, user=None, expires_at=None):
@@ -75,6 +82,15 @@ class InvitationLifecycleTests(TestCase):
                 actor_id=self.owner.pk,
                 business_id=self.business.pk,
                 email="missing@example.test",
+                role_id=self.member_role.pk,
+            )
+
+    def test_create_requires_owner_even_if_manager_has_employee_permission(self):
+        with self.assertRaises(InvitationAccessDenied):
+            self.service.create(
+                actor_id=self.other_user.pk,
+                business_id=self.business.pk,
+                email=self.invitee.email,
                 role_id=self.member_role.pk,
             )
 
