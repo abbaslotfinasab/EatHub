@@ -23,7 +23,23 @@ The repository's 2026-12-05 as-is audit records these backend API surfaces:
 
 These are existing REST/domain assets, not proof of MCP availability. The current MCP production-shaped registry has only the guest read-only menu search capability `menu.search_items@1.0.0`. Guest write capabilities are intentionally disabled. Customer public checkout is identified as missing in the as-is audit. The existing restaurant order-create endpoint is authenticated and permission-gated; it is not a public customer checkout flow.
 
-The current inventory/purchase/order integrations must be verified use-case by use-case before being exposed. In particular, automatic stock deduction must not be inferred merely from the presence of order, recipe, reservation, or goods-receipt endpoints.
+This program extends, rather than replaces, the existing architecture decisions:
+- `docs/architecture/ai-tool-capability-matrix.md` (ARCH-06) is the detailed as-is AI exposure audit and initial tool disposition.
+- `docs/architecture/arch-07-03-order-in-person-payment-capabilities.md` and the customer identity/checkout ADR define important customer checkout, quote/consent, and payment boundaries.
+- `docs/architecture/target-architecture.md` defines domain ownership and the modular-monolith/application-boundary rules.
+- `docs/architecture/frontend-decommission-plan.md` defines the Zero-Frontend parity requirement.
+- `docs/architecture/eathub-infra-as-is-audit.md` is the repository-wide baseline audit, dated 2026-12-05.
+
+The source-level order/inventory audit has now confirmed a more precise behavior than the broad endpoint inventory:
+- On order confirmation, the current `OrderInventoryService.confirm` creates immutable recipe/ingredient requirement snapshots and reserves required stock. Confirmation does **not** physically deduct stock.
+- While an order is PREPARING, an operator explicitly posts actual consumption through `OrderInventoryService.record_consumption`. This creates an inventory issue movement, decrements stock, is idempotent, and updates the remaining reservation.
+- The current READY transition requires explicit actual consumption and releases unused reservation remainder.
+- Cancellation before consumption releases the hold without a stock movement; cancellation after partial consumption releases only the remainder and retains the already-posted movement.
+- These behaviors are covered by `backend/products/test_order_inventory.py`.
+
+Therefore the current backend already has a strong reserve/consume/release foundation, including idempotency and rollback tests, but it does **not** yet automatically post recipe-based consumption on every order without an operator consumption action. The user's requested automation is a real workflow change: preserve reservation at confirmation, then decide and implement the automatic consumption trigger (recommended: at the successful READY/fulfillment transition, using the immutable recipe snapshot), with an explicit actual-usage variance path and cancellation compensation. Do not silently deduct stock at order creation, because rejected/cancelled orders would create incorrect inventory movements.
+
+The detailed inventory/purchase/order integrations must still be mapped use-case by use-case before exposure through MCP.
 
 ## 3. Capability domains and acceptance scope
 
