@@ -160,15 +160,18 @@ def disable_client(*, actor, client_id, reason):
     client = OAuthClient.objects.select_for_update().get(client_id=client_id)
     if client.status != OAuthClient.Status.ACTIVE:
         raise OAuthClientLifecycleError("Only active clients can be disabled.")
-    # Registry state and token revocation share this transaction. Deleting the
-    # DOT access-token rows also cascades their bound refresh credentials.
-    from oauth2_provider.models import get_access_token_model
+    # Registry state and both DOT credential families share this transaction.
+    # DOT's refresh-token relation is not guaranteed to cascade from access-token
+    # deletion, so revoke each model explicitly rather than relying on FK behavior.
+    from oauth2_provider.models import get_access_token_model, get_refresh_token_model
     access_token_model = get_access_token_model()
+    refresh_token_model = get_refresh_token_model()
     client.status = OAuthClient.Status.DISABLED
     client.disabled_reason = reason.strip()
     client.updated_by = actor
     client.version += 1
     client.save(update_fields=["status", "disabled_reason", "updated_by", "version", "updated_at"])
+    refresh_token_model.objects.filter(application=client.dot_application).delete()
     access_token_model.objects.filter(application=client.dot_application).delete()
     OAuthClientAuditEvent.objects.create(
         client=client, actor=actor, action="disabled",
