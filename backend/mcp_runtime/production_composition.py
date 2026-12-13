@@ -53,7 +53,7 @@ def build_production_mcp_sdk_asgi_app(
         raise TypeError("The canonical CapabilityRegistry is required.")
     if not isinstance(dispatcher, CapabilityDispatcher):
         raise TypeError("The canonical CapabilityDispatcher is required.")
-    if getattr(dispatcher, "_registry", None) is not registry:
+    if dispatcher.registry is not registry:
         raise ValueError("The MCP adapter and Dispatcher must share the exact registry.")
     if not callable(getattr(schema_validator, "validate", None)):
         raise TypeError("The canonical schema validator is required.")
