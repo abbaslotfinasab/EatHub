@@ -1,7 +1,7 @@
 """OAuth scope policy types retained as a focused runtime module.
 
 Validated token DTOs and the validator protocol are canonically owned by
-:m​​od:`mcp_runtime.token_contract`; imports here are compatibility re-exports
+`mcp_runtime.token_contract`; imports here are compatibility re-exports
 for callers that group authorization policy imports together.
 """
 from dataclasses import dataclass
