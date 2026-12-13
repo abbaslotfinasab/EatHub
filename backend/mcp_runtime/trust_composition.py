@@ -14,69 +14,14 @@ from capabilities.schema_validation import SchemaValidator
 from mcp_runtime.composition import build_access_token_validator
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.dot_activity import DotAccessTokenActivityChecker
-from mcp_runtime.token_contract import (
-    AccessTokenValidationError as RuntimeAccessTokenValidationError,
-    ValidatedAccessToken as RuntimeValidatedAccessToken,
-)
 from mcp_runtime.capability_adapter import McpCapabilityAdapter
 from mcp_runtime.guest_session_context import ActiveTableSessionLookup, GuestTableSessionContextResolver
 from mcp_runtime.oauth_context_authenticator import OAuthMcpContextAuthenticator
 from mcp_runtime.principal_context import McpPrincipalContextResolver
 from mcp_runtime.table_session_lookup import DjangoTableSessionLookup
-from mcp_runtime.token_validation_contract import (
-    AccessTokenValidationError as SdkAccessTokenValidationError,
-    OAuthScopePolicy,
-    TokenPrincipalKind as SdkTokenPrincipalKind,
-    ValidatedAccessToken as SdkValidatedAccessToken,
-)
+from mcp_runtime.token_validation_contract import OAuthScopePolicy
 from mcp_runtime.trusted_context_factory import McpOAuthTrustedContextFactory
-
-
-class _McpSdkTokenValidatorAdapter:
-    """Bridge the runtime trust-chain DTO to the MCP adapter's validated DTO.
-
-    Only a successfully validated projection is copied; raw JWT claims and
-    caller-provided data never cross this adapter.
-    """
-
-    def __init__(self, delegate: Any) -> None:
-        self._delegate = delegate
-
-    def validate_access_token(
-        self, *, bearer_token: str, expected_issuer: str | None,
-        expected_audience: str,
-    ) -> SdkValidatedAccessToken:
-        try:
-            token = self._delegate.validate_access_token(
-                bearer_token=bearer_token,
-                expected_issuer=expected_issuer,
-                expected_audience=expected_audience,
-            )
-        except RuntimeAccessTokenValidationError as exc:
-            raise SdkAccessTokenValidationError(
-                "The MCP access token is not trusted."
-            ) from exc
-        if not isinstance(token, RuntimeValidatedAccessToken):
-            raise SdkAccessTokenValidationError(
-                "The MCP access token is not trusted."
-            )
-        try:
-            return SdkValidatedAccessToken(
-                issuer=token.issuer,
-                subject=token.subject,
-                audience=token.audience,
-                client_id=token.client_id,
-                principal_kind=SdkTokenPrincipalKind(token.principal_kind.value),
-                scopes=token.scopes,
-                issued_at=token.issued_at,
-                expires_at=token.expires_at,
-                table_session_id=token.table_session_id,
-                token_id=token.token_id,
-            )
-        except (AttributeError, TypeError, ValueError) as exc:
-            raise SdkAccessTokenValidationError(
-                "The MCP access token is not trusted."
-            ) from exc
+from mcp_runtime.token_contract import OAuthAccessTokenValidator
 
 
 def build_configured_trusted_mcp_context_factory(
@@ -120,7 +65,7 @@ def build_configured_trusted_mcp_context_factory(
         guest_issuers=guest_issuers,
         dot_activity_checker=checker,
     )
-    token_validator = _McpSdkTokenValidatorAdapter(runtime_token_validator)
+    token_validator = runtime_token_validator
     authenticator = OAuthMcpContextAuthenticator(
         token_validator=token_validator,
         principal_resolver=principal_resolver,
@@ -159,7 +104,7 @@ def build_configured_mcp_capability_adapter(
     """
     # Published and dispatched definitions must come from the exact same registry.
     # Otherwise list_tools could advertise one capability while Dispatcher resolves another.
-    if getattr(dispatcher, "_registry", None) is not registry:
+    if dispatcher.registry is not registry:
         raise ValueError("The MCP adapter and Dispatcher must share the exact capability registry.")
 
     context_factory = build_configured_trusted_mcp_context_factory(
