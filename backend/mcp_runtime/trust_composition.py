@@ -21,7 +21,6 @@ from mcp_runtime.principal_context import McpPrincipalContextResolver
 from mcp_runtime.table_session_lookup import DjangoTableSessionLookup
 from mcp_runtime.token_validation_contract import OAuthScopePolicy
 from mcp_runtime.trusted_context_factory import McpOAuthTrustedContextFactory
-from mcp_runtime.token_contract import OAuthAccessTokenValidator
 
 
 def build_configured_trusted_mcp_context_factory(
