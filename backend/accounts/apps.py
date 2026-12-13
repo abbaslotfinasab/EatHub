@@ -6,4 +6,5 @@ class AccountsConfig(AppConfig):
     name = "accounts"
 
     def ready(self):
+        # Register account lifecycle receivers before invitation deletion events occur.
         import accounts.signals  # noqa: F401
