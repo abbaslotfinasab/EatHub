@@ -64,7 +64,7 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
 
 
 @skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
-class RFC9068MemberTokenConstructionTests(SimpleTestCase):
+class RFC9068MemberTokenConstructionTests(TestCase):
     """Exercise claim construction without a committed signing key."""
 
     def setUp(self):
