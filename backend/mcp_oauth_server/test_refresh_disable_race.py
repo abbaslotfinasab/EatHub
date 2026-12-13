@@ -71,8 +71,9 @@ class RefreshDisablePostgreSQLRaceTests(TransactionTestCase):
             password="test-password",
             name="Race Test Operator",
             number=f"rop-{suffix}",
-            is_staff=True,
         )
+        self.operator.is_staff = True
+        self.operator.save(update_fields=["is_staff"])
         self.member = user_model.objects.create_user(
             email=f"race-member-{suffix}@example.test",
             password="test-password",
