@@ -118,3 +118,32 @@ class OAuthClientLifecycleTests(TestCase):
         self.assertTrue(OAuthClientAuditEvent.objects.filter(client=client).exists())
         with self.assertRaises(Exception):
             client.delete()
+
+    def test_database_registry_is_authoritative_for_scope_availability(self):
+        from mcp_oauth_spike.scopes import EatHubClientScopes
+
+        client = self.provision()
+        scopes = EatHubClientScopes()
+        self.assertEqual(scopes.get_available_scopes(application=client.dot_application), [])
+        activate_client(actor=self.operator, client_id=client.client_id)
+        self.assertEqual(
+            scopes.get_available_scopes(application=client.dot_application),
+            ["eathub:mcp:read"],
+        )
+        disable_client(actor=self.operator, client_id=client.client_id, reason="Policy withdrawn")
+        self.assertEqual(scopes.get_available_scopes(application=client.dot_application), [])
+
+    def test_disable_revokes_all_dot_access_token_rows_inside_lifecycle_transaction(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        client = self.provision()
+        activate_client(actor=self.operator, client_id=client.client_id)
+        manager = Mock()
+        with patch(
+            "oauth2_provider.models.get_access_token_model",
+            return_value=SimpleNamespace(objects=manager),
+        ):
+            disable_client(actor=self.operator, client_id=client.client_id, reason="Security review")
+        manager.filter.assert_called_once_with(application=client.dot_application)
+        manager.filter.return_value.delete.assert_called_once_with()
