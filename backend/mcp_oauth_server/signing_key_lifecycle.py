@@ -7,6 +7,7 @@ mount any production endpoint.
 from __future__ import annotations
 
 import base64
+import re
 from datetime import timedelta
 from typing import Callable
 
@@ -20,6 +21,8 @@ from mcp_oauth_server.signing import SigningConfigurationError, load_active_sign
 
 _VERIFY_OVERLAP_SECONDS = 1800
 _PUBLIC_JWK_FIELDS = {"kty", "use", "alg", "kid", "n", "e"}
+_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_BASE64URL_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class OAuthSigningKeyLifecycleError(ValidationError):
@@ -32,7 +35,7 @@ def _require_operator(actor):
 
 
 def _decode_uint(value: str) -> int:
-    if not isinstance(value, str) or not value or "=" in value:
+    if not isinstance(value, str) or not _BASE64URL_PATTERN.fullmatch(value):
         raise OAuthSigningKeyLifecycleError("RSA JWK integers must be unpadded base64url strings.")
     try:
         raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
@@ -41,11 +44,14 @@ def _decode_uint(value: str) -> int:
         raise OAuthSigningKeyLifecycleError("RSA JWK integer encoding is invalid.") from exc
     if number <= 0:
         raise OAuthSigningKeyLifecycleError("RSA JWK integers must be positive.")
+    canonical = base64.urlsafe_b64encode(number.to_bytes((number.bit_length() + 7) // 8, "big")).rstrip(b"=").decode("ascii")
+    if canonical != value:
+        raise OAuthSigningKeyLifecycleError("RSA JWK integers must use canonical base64url encoding.")
     return number
 
 
 def validate_public_jwk(*, key_id: str, public_jwk: dict) -> dict:
-    if not isinstance(key_id, str) or not key_id or len(key_id) > 128:
+    if not isinstance(key_id, str) or not _KEY_ID_PATTERN.fullmatch(key_id):
         raise OAuthSigningKeyLifecycleError("A bounded immutable key ID is required.")
     if not isinstance(public_jwk, dict) or set(public_jwk) != _PUBLIC_JWK_FIELDS:
         raise OAuthSigningKeyLifecycleError("Only the exact public RSA JWK fields are accepted.")
