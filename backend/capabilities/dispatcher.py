@@ -57,6 +57,11 @@ class CapabilityDispatcher:
         self._atomic_unit_of_work = atomic_unit_of_work
         self._guest_invocation_guard = guest_invocation_guard
 
+    @property
+    def registry(self) -> CapabilityRegistry:
+        """The canonical registry used for every capability resolution."""
+        return self._registry
+
     def invoke(self, *, capability_id: str, version: str,
                input_data: Mapping[str, Any], context: ExecutionContext) -> CapabilityResult:
         definition = self._registry.resolve(capability_id, version)
