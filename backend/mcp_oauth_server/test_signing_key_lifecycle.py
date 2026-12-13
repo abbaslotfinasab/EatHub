@@ -197,3 +197,66 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         }
         with self.assertRaises(OAuthSigningKeyLifecycleError):
             validate_public_jwk(key_id="weak-jwk", public_jwk=weak_jwk)
+
+
+    def test_member_token_uses_active_registry_key_and_registry_jwks_view(self):
+        from types import SimpleNamespace
+        from django.test import RequestFactory, override_settings
+        from mcp_oauth_server.client_lifecycle import activate_client, provision_public_client
+        from mcp_oauth_server.signing_key_lifecycle import (
+            activate_signing_key, get_published_public_jwks, stage_signing_key,
+        )
+        from mcp_oauth_server.views import create_registry_jwks_view
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+        import jwt
+
+        owner = get_user_model().objects.create_user(
+            email="signing-owner@example.test",
+            password="test-password",
+            name="Signing Owner",
+            number="sign-own-3003",
+        )
+        client = provision_public_client(
+            actor=self.operator,
+            owner=owner,
+            display_name="Managed Signing Test Client",
+            environment="development",
+            redirect_uris=["https://client.example.test/managed-callback"],
+            resource_audiences=["https://mcp.eathub.example"],
+            allowed_scopes=["eathub:mcp:read"],
+        )
+        activate_client(actor=self.operator, client_id=client.client_id)
+        key, pem = self.make_key("managed-issuer-key")
+        stage_signing_key(
+            actor=self.operator,
+            key_id=key.key_id,
+            public_jwk=key.public_jwk,
+            secret_reference="secret-manager://eathub/oauth/managed-issuer-key/versions/1",
+        )
+        activate_signing_key(
+            actor=self.operator,
+            key_id=key.key_id,
+            private_key_resolver=lambda reference: pem,
+        )
+        request = SimpleNamespace(
+            user=owner, client=client.dot_application, resource="https://mcp.eathub.example",
+        )
+        with override_settings(
+            MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
+            MCP_OAUTH_PRIVATE_KEY_RESOLVER=lambda reference: pem,
+            MCP_OAUTH_JWT_PRIVATE_KEY="",
+            MCP_OAUTH_JWT_KEY_ID="",
+            MCP_OAUTH_JWT_ALGORITHM="RS256",
+        ):
+            token = issue_member_access_token(
+                {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
+            )
+            self.assertEqual(jwt.get_unverified_header(token)["kid"], "managed-issuer-key")
+            jwks_view = create_registry_jwks_view(get_published_public_jwks)
+            response = jwks_view(RequestFactory().get("/.well-known/jwks.json"))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                [entry["kid"] for entry in __import__("json").loads(response.content)["keys"]],
+                ["managed-issuer-key"],
+            )
