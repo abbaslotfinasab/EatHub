@@ -10,7 +10,7 @@ Scope: business-scoped employee membership, invitations, roles, permissions and 
 - Role: optional business (nullable for global roles), name, code, is_system; unique (business, code). No description or immutable-code guard.
 - Permission: globally unique code and descriptive name.
 - RolePermission: role + permission, unique pair.
-- Invitation: business, email, role, invited_by, UUID token, status (PENDING/ACCEPTED/EXPIRED/REVOKED); unique (business, email). No expiry, accepted/revoked metadata, attempt limit, or token digest.
+- Invitation: business, email, role, invited_by, UUID token, status (PENDING/ACCEPTED/EXPIRED/REVOKED); unique (business, email). The target design binds each invitation to an existing `accounts.User` through `invited_user`; email is only a lookup/display snapshot, never the authorization identity.
 
 ### Application composition
 - accounts.composition exposes business onboarding, tenant resolution, membership read models, registration and profile use cases.
@@ -34,29 +34,31 @@ Scope: business-scoped employee membership, invitations, roles, permissions and 
 
 ## 2. Target lifecycle
 
-### Invite
-1. Authenticated active business member requests an invitation.
-2. Resolve business from trusted tenant context, never from an untrusted body claim alone.
-3. Require employees.create for invite/member administration. Initially restrict role assignment to OWNER; add a separate role-management permission before allowing delegated managers to assign roles.
-4. Normalize email; verify role belongs to business and is assignable; prevent assigning OWNER or platform roles through invitation.
-5. Create or rotate a cryptographically random, single-use invitation secret. Persist only a keyed digest (HMAC using an application secret) or strong one-way digest; never persist or log the raw secret.
-6. Set explicit expires_at (initial policy: 72 hours), status=PENDING, inviter and audit event in one transaction.
-7. Send invitation through a dedicated email-delivery port after commit. If delivery fails, invitation remains pending and can be safely resent with a rotated token.
-8. Avoid account enumeration: public accept/request responses should not reveal whether an email already has an account.
+### Invite (in-app, account-targeted)
+1. An authenticated active business member requests an invitation through trusted tenant context.
+2. Require `employees.create`; initially restrict invitation and role assignment to OWNER.
+3. Resolve the recipient to an existing EatHub `User` account. Email may be used as a lookup input, but the persisted authorization target is `invited_user_id`, not an email string.
+4. Do not create invitations for unknown email addresses and do not send email. Return a neutral not-found response that does not enable account enumeration to unauthorized callers.
+5. Verify the selected role belongs to the target business and is assignable; never invite into OWNER or platform roles.
+6. Create a PENDING invitation visible only to the invited account and authorized business administrators. Set explicit expiry, inviter and audit event in one transaction.
+7. Enforce at most one pending invitation for a given (business, invited_user); serialize concurrent create/re-invite operations with row/unique constraint handling.
+8. The notification/inbox is an in-product surface. It must not expose invitation records to other accounts, even if they guess invitation IDs.
 
-### Accept
-1. User must be authenticated and have a verified email matching the invitation's normalized email.
-2. Verify token digest using constant-time comparison; require PENDING, not expired, business active and role still assignable.
-3. Lock invitation and relevant business/membership rows in a documented order.
-4. Upsert/reactivate the unique (user, business) membership; never create a second membership.
-5. Mark invitation ACCEPTED, record accepted_by/accepted_at and clear/rotate the digest atomically.
-6. Re-check tenant/role state at acceptance; an invitation is not a permanent authorization grant.
-7. A replay returns a generic invalid/consumed response and does not mutate membership.
+### Accept / decline through EatHub MCP
+1. The caller must be authenticated as an EatHub User. The server derives recipient identity from the verified access-token principal; never accept a user ID supplied by the model/client as the acting identity.
+2. List pending invitations with `invited_user_id = authenticated_user.id`. Accept/decline operations lock the invitation and re-check the same recipient binding.
+3. No invitation bearer token or email verification step is needed: the authorization proof is the authenticated account identity matching `invited_user_id`.
+4. Require PENDING, not expired, business active, and role still assignable.
+5. Lock invitation and relevant business/membership rows in a documented order.
+6. Upsert/reactivate the unique (user, business) membership; never create a second membership.
+7. Mark invitation ACCEPTED, record accepted_by/accepted_at and transition atomically. A replay returns a generic invalid/consumed response and does not mutate membership.
+8. Declining transitions PENDING to REVOKED/DECLINED (prefer a dedicated DECLINED status if product semantics require distinguishing it from administrator revocation), records actor/time, and cannot be replayed.
+9. Re-check tenant/role state at acceptance; an invitation is not a permanent authorization grant.
 
 ### Revoke invitation
 - Only authorized business administrators may revoke a pending invitation.
-- Lock invitation, transition PENDING → REVOKED, record actor/reason/time, invalidate digest.
-- Expired and accepted invitations cannot be revived; create a new invitation.
+- Lock invitation, transition PENDING → REVOKED, record actor/reason/time.
+- Expired, accepted, declined and revoked invitations cannot be revived; create a new invitation.
 
 ### Suspend / reactivate / remove member
 - OWNER can suspend/reactivate non-owner members.
@@ -79,7 +81,7 @@ Scope: business-scoped employee membership, invitations, roles, permissions and 
 ## 3. Schema changes proposed
 
 Use a new migration with a backward-compatible transition:
-- Invitation: token_digest (nullable during migration), expires_at, accepted_by, accepted_at, revoked_by, revoked_at, revocation_reason, last_sent_at. created_at is inherited from BaseModel.
+- Invitation: nullable `invited_user` FK during compatibility migration, expires_at, accepted_by, accepted_at, revoked_by, revoked_at, revocation_reason. Keep legacy email/token columns only for compatibility until callers and deployed data are safely migrated; new invitations must target an existing account. No email-delivery timestamp/port is required.
 - Remove raw token only after a data migration invalidates existing pending raw tokens and all callers have moved to digest verification. Never expose token in admin or API serializers.
 - Membership: add status or preserve is_active for compatibility; add suspended_at, suspended_by, suspension_reason, updated_by if needed for reliable audit.
 - Role: add optional description; protect system role identity and reserved codes at the application boundary and, where practical, DB constraints.
@@ -111,7 +113,7 @@ Candidate tools (not registered yet):
 - members.invite — employees.create, OWNER-only initially
 - members.revoke_invitation — employees.create, OWNER-only initially
 - members.suspend / members.reactivate — employees.create, OWNER-only initially
-- members.accept_invitation — authenticated verified-email principal; invitation token handled as secret input and never echoed
+- invitations.list_mine — authenticated account; only invitations whose invited_user is the caller\n- invitations.accept — authenticated account must match invited_user; no bearer token\n- invitations.decline — authenticated account must match invited_user\n- members.accept_invitation — authenticated account must match invited_user; no bearer token
 - roles.list — employees.view
 - roles.create / roles.update / roles.set_permissions — OWNER-only until delegated role administration is explicitly designed
 - members.effective_permissions — self or authorized owner read
@@ -120,8 +122,8 @@ Every mutation gets idempotency, audit, bounded inputs, server-derived tenant, c
 
 ## 6. Required tests before exposure
 
-- Invitation expiry, digest verification, token rotation, one-time acceptance and replay rejection.
-- Verified email match and cross-business token isolation.
+- Invitation expiry, account-target isolation, one-time acceptance/decline and replay rejection.
+- Authenticated account match, cross-account isolation and cross-business isolation.
 - Invite role must belong to business; OWNER/system role cannot be assigned by invitation.
 - Duplicate invitation behavior and unique membership reactivation.
 - Revoked/expired invitation cannot be accepted.
@@ -136,8 +138,8 @@ Every mutation gets idempotency, audit, bounded inputs, server-derived tenant, c
 ## 7. Implementation order
 
 1. Inspect deployed DB state and current invitation data; decide token migration/backfill.
-2. Implement audit models and safe invitation token lifecycle.
-3. Implement invitation and membership write use cases + Django repositories + email port.
+2. Implement audit models and account-targeted invitation lifecycle.
+3. Implement invitation and membership write use cases + Django repositories + in-app invitation inbox.
 4. Implement member list/status and owner-transfer invariants.
 5. Implement custom roles and permission assignment, initially OWNER-only.
 6. Lock down Django Admin direct writes to route changes through the same lifecycle or make these models read-only.
