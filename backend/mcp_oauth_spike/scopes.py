@@ -34,14 +34,25 @@ class EatHubClientScopes(BaseScopes):
         if not isinstance(client_id, str) or not client_id:
             return []
 
-        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
-        if not isinstance(enabled_clients, Mapping) or enabled_clients.get(client_id) is not True:
-            return []
-
-        policy = getattr(settings, "MCP_OAUTH_CLIENT_SCOPE_POLICY", None)
-        if not isinstance(policy, Mapping):
-            return []
-        configured = policy.get(client_id)
+        # A persisted EatHub client is authoritative. The settings-based path
+        # remains solely for older isolated protocol fixtures with no registry row.
+        try:
+            from mcp_oauth_server.models import OAuthClient
+            registered = OAuthClient.objects.filter(client_id=client_id).first()
+        except (ImportError, RuntimeError):
+            registered = None
+        if registered is not None:
+            if registered.status != OAuthClient.Status.ACTIVE:
+                return []
+            configured = registered.allowed_scopes
+        else:
+            enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+            if not isinstance(enabled_clients, Mapping) or enabled_clients.get(client_id) is not True:
+                return []
+            policy = getattr(settings, "MCP_OAUTH_CLIENT_SCOPE_POLICY", None)
+            if not isinstance(policy, Mapping):
+                return []
+            configured = policy.get(client_id)
         if not isinstance(configured, (list, tuple, set, frozenset)) or not configured:
             return []
         if any(not isinstance(scope, str) or not scope for scope in configured):
