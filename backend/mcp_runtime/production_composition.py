@@ -8,9 +8,8 @@ capability registry/dispatcher, and the explicit OAuth scope policy.
 No routes are mounted here, no credentials are loaded, and no feature flag is
 changed. The caller must pass the returned ASGI app to
 mcp_runtime.asgi.build_feature_gated_asgi from an explicitly reviewed
-deployment composition. The current trust-chain implementation is still
-provided by the isolated SDK integration package; this root makes that
-dependency visible rather than silently constructing it.
+deployment composition. The trust-chain implementation and provider-neutral contracts live in
+mcp_runtime; the SDK spike package is not imported by this composition root.
 """
 from __future__ import annotations
 
@@ -20,10 +19,11 @@ from typing import Any, Callable
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityRegistry
 from mcp_runtime.config import McpRuntimeConfig
+from capabilities.schema_validation import SchemaValidator
 from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
-from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
-from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
-from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
+from mcp_runtime.trust_composition import build_configured_mcp_capability_adapter
+from mcp_runtime.principal_context import McpPrincipalContextResolver
+from mcp_runtime.token_validation_contract import OAuthScopePolicy
 
 
 def build_production_mcp_sdk_asgi_app(
