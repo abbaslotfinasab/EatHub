@@ -17,13 +17,13 @@ from core.enums import PermissionCode
 class InvitationLifecycleTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(
-            email="owner@example.test", password="test-password", name="Owner"
+            email="owner@example.test", password="test-password", name="Owner", number="981001"
         )
         self.invitee = User.objects.create_user(
-            email="invitee@example.test", password="test-password", name="Invitee"
+            email="invitee@example.test", password="test-password", name="Invitee", number="981002"
         )
         self.other_user = User.objects.create_user(
-            email="other@example.test", password="test-password", name="Other"
+            email="other@example.test", password="test-password", name="Other", number="981003"
         )
         self.business = Business.objects.create(
             name="Invitation Test", slug="invitation-test"
