@@ -11,6 +11,25 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name="invitation",
+            name="invited_user",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name="received_invitations",
+                to=settings.AUTH_USER_MODEL,
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="invitation",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("invited_user__isnull", False)),
+                fields=("business", "invited_user"),
+                name="unique_business_invited_user",
+            ),
+        ),
+        migrations.AddField(
+            model_name="invitation",
             name="token_digest",
             field=models.CharField(blank=True, max_length=64, null=True, unique=True),
         ),
