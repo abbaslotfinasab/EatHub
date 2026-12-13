@@ -40,7 +40,9 @@ class InvitationLifecycle:
             )
             .first()
         )
-        if membership is None:
+        if membership is None or membership.role.code != RoleCode.OWNER:
+            raise InvitationAccessDenied()
+        if membership.role.business_id != business_id:
             raise InvitationAccessDenied()
         if not RolePermission.objects.filter(
             role_id=membership.role_id,
