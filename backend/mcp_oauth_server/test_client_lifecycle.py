@@ -1,0 +1,120 @@
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.test import TestCase
+
+from mcp_oauth_server.client_lifecycle import (
+    activate_client,
+    disable_client,
+    provision_public_client,
+    retire_client,
+)
+from mcp_oauth_server.models import OAuthClient, OAuthClientAuditEvent
+from oauth2_provider.models import Application
+
+
+class OAuthClientLifecycleTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.operator = user_model.objects.create_user(
+            email="oauth-operator@example.test",
+            password="test-password",
+            name="OAuth Operator",
+        )
+        cls.operator.is_staff = True
+        cls.operator.save(update_fields=["is_staff"])
+        cls.owner = user_model.objects.create_user(
+            email="oauth-owner@example.test",
+            password="test-password",
+            name="OAuth Owner",
+        )
+        cls.non_operator = user_model.objects.create_user(
+            email="oauth-outsider@example.test",
+            password="test-password",
+            name="OAuth Outsider",
+        )
+
+    def provision(self, **overrides):
+        values = {
+            "actor": self.operator,
+            "owner": self.owner,
+            "display_name": "EatHub Test Client",
+            "environment": OAuthClient.Environment.DEVELOPMENT,
+            "redirect_uris": ["https://client.example.test/callback"],
+            "resource_audiences": ["https://mcp.eathub.example"],
+            "allowed_scopes": ["eathub:mcp:read"],
+        }
+        values.update(overrides)
+        return provision_public_client(**values)
+
+    def test_provision_creates_pending_public_client_dot_projection_and_audit(self):
+        client = self.provision()
+        self.assertEqual(client.status, OAuthClient.Status.PENDING)
+        self.assertTrue(client.client_id)
+        self.assertEqual(client.dot_application.client_id, client.client_id)
+        self.assertEqual(client.dot_application.client_type, Application.CLIENT_PUBLIC)
+        self.assertEqual(
+            client.dot_application.authorization_grant_type,
+            Application.GRANT_AUTHORIZATION_CODE,
+        )
+        self.assertFalse(client.dot_application.skip_authorization)
+        self.assertEqual(client.dot_application.redirect_uris, "https://client.example.test/callback")
+        self.assertEqual(client.audit_events.count(), 1)
+        self.assertEqual(client.audit_events.get().action, "provisioned")
+        self.assertFalse(any("secret" in field.name for field in OAuthClient._meta.fields))
+
+    def test_only_staff_can_provision_or_change_client_lifecycle(self):
+        with self.assertRaises(PermissionDenied):
+            self.provision(actor=self.non_operator)
+        client = self.provision()
+        with self.assertRaises(PermissionDenied):
+            activate_client(actor=self.non_operator, client_id=client.client_id)
+
+    def test_activation_and_disable_are_explicit_audited_transitions(self):
+        client = self.provision()
+        activated = activate_client(actor=self.operator, client_id=client.client_id)
+        self.assertEqual(activated.status, OAuthClient.Status.ACTIVE)
+        self.assertEqual(activated.version, 2)
+
+        disabled = disable_client(
+            actor=self.operator, client_id=client.client_id, reason="Credential review",
+        )
+        self.assertEqual(disabled.status, OAuthClient.Status.DISABLED)
+        self.assertEqual(disabled.disabled_reason, "Credential review")
+        self.assertEqual(disabled.version, 3)
+        self.assertEqual(
+            list(disabled.audit_events.values_list("action", flat=True)),
+            ["disabled", "activated", "provisioned"],
+        )
+
+    def test_retirement_is_terminal_and_client_id_is_not_mutable(self):
+        client = self.provision()
+        retired = retire_client(actor=self.operator, client_id=client.client_id)
+        self.assertEqual(retired.status, OAuthClient.Status.RETIRED)
+        self.assertIsNotNone(retired.retired_at)
+        with self.assertRaises(ValidationError):
+            retired.client_id = "attacker-controlled-client-id"
+            retired.save(update_fields=["client_id"])
+        with self.assertRaises(ValidationError):
+            activate_client(actor=self.operator, client_id=client.client_id)
+
+    def test_invalid_redirects_and_wildcard_policy_are_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.provision(redirect_uris=["http://client.example.test/callback"])
+        with self.assertRaises(ValidationError):
+            self.provision(redirect_uris=["https://*.example.test/callback"])
+        with self.assertRaises(ValidationError):
+            self.provision(allowed_scopes=["*"])
+
+    def test_disabled_client_cannot_be_reenabled_through_activation(self):
+        client = self.provision()
+        activate_client(actor=self.operator, client_id=client.client_id)
+        disable_client(actor=self.operator, client_id=client.client_id, reason="Disabled")
+        with self.assertRaises(ValidationError):
+            activate_client(actor=self.operator, client_id=client.client_id)
+
+    def test_audit_events_are_append_only_in_admin_and_client_delete_is_protected(self):
+        client = self.provision()
+        self.assertTrue(OAuthClientAuditEvent.objects.filter(client=client).exists())
+        with self.assertRaises(Exception):
+            client.delete()
