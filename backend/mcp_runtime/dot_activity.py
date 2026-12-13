@@ -60,7 +60,15 @@ class DotAccessTokenActivityChecker:
             enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
         except Exception:
             return False
-        if not isinstance(enabled_clients, dict) or enabled_clients.get(expected_client_id) is not True:
+        try:
+            from mcp_oauth_server.models import OAuthClient
+            registered = OAuthClient.objects.filter(client_id=expected_client_id).first()
+        except (ImportError, RuntimeError):
+            registered = None
+        if registered is not None:
+            if registered.status != OAuthClient.Status.ACTIVE:
+                return False
+        elif not isinstance(enabled_clients, dict) or enabled_clients.get(expected_client_id) is not True:
             return False
 
         checksum = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
