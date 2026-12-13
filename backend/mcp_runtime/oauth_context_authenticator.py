@@ -14,7 +14,7 @@ from mcp_runtime.principal_context import (
     ResolvedMcpContext,
     VerifiedExternalPrincipal,
 )
-from mcp_runtime.token_validation_contract import (
+from mcp_runtime.token_contract import (
     OAuthAccessTokenValidator,
     TokenPrincipalKind,
     ValidatedAccessToken,
