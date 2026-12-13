@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
+from urllib.parse import urlsplit
 from oauth2_provider.models import Application
 
 from mcp_oauth_server.models import OAuthClient, OAuthClientAuditEvent
@@ -31,14 +33,32 @@ def _validate_policy(*, redirect_uris, resource_audiences, allowed_scopes):
         if len(set(items)) != len(items):
             raise OAuthClientLifecycleError({field: "Duplicate values are not allowed."})
     for uri in redirect_uris:
-        if not uri.startswith("https://") or "*" in uri:
-            raise OAuthClientLifecycleError({"redirect_uris": "Only exact HTTPS redirect URIs are accepted."})
+        parsed = urlsplit(uri)
+        if (
+            parsed.scheme != "https" or not parsed.hostname or "*" in uri
+            or parsed.username is not None or parsed.password is not None or parsed.fragment
+        ):
+            raise OAuthClientLifecycleError({"redirect_uris": "Only exact absolute HTTPS redirect URIs are accepted."})
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise OAuthClientLifecycleError({"redirect_uris": "A redirect URI contains an invalid port."}) from exc
     for audience in resource_audiences:
-        if not audience.startswith("https://") or "*" in audience:
-            raise OAuthClientLifecycleError({"resource_audiences": "Only exact HTTPS audiences are accepted."})
-    for scope in allowed_scopes:
-        if scope.startswith("*"):
-            raise OAuthClientLifecycleError({"allowed_scopes": "Wildcard scopes are forbidden."})
+        parsed = urlsplit(audience)
+        if (
+            parsed.scheme != "https" or not parsed.hostname or "*" in audience
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment
+        ):
+            raise OAuthClientLifecycleError({"resource_audiences": "Only exact HTTPS resource audiences are accepted."})
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise OAuthClientLifecycleError({"resource_audiences": "A resource audience contains an invalid port."}) from exc
+    provider = getattr(settings, "OAUTH2_PROVIDER", {})
+    known_scopes = provider.get("SCOPES", {}) if isinstance(provider, dict) else {}
+    if not isinstance(known_scopes, dict) or not set(allowed_scopes).issubset(known_scopes):
+        raise OAuthClientLifecycleError({"allowed_scopes": "Every scope must be explicitly defined by the issuer."})
 
 
 @transaction.atomic
@@ -137,11 +157,16 @@ def disable_client(*, actor, client_id, reason):
     client = OAuthClient.objects.select_for_update().get(client_id=client_id)
     if client.status != OAuthClient.Status.ACTIVE:
         raise OAuthClientLifecycleError("Only active clients can be disabled.")
+    # Registry state and token revocation share this transaction. Deleting the
+    # DOT access-token rows also cascades their bound refresh credentials.
+    from oauth2_provider.models import get_access_token_model
+    access_token_model = get_access_token_model()
     client.status = OAuthClient.Status.DISABLED
     client.disabled_reason = reason.strip()
     client.updated_by = actor
     client.version += 1
     client.save(update_fields=["status", "disabled_reason", "updated_by", "version", "updated_at"])
+    access_token_model.objects.filter(application=client.dot_application).delete()
     OAuthClientAuditEvent.objects.create(
         client=client, actor=actor, action="disabled",
         from_status=OAuthClient.Status.ACTIVE, to_status=client.status,
