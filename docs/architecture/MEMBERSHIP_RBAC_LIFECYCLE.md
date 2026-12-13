@@ -81,7 +81,7 @@ Scope: business-scoped employee membership, invitations, roles, permissions and 
 ## 3. Schema changes proposed
 
 Use a new migration with a backward-compatible transition:
-- Invitation: nullable `invited_user` FK during compatibility migration, expires_at, accepted_by, accepted_at, revoked_by, revoked_at, revocation_reason. Keep legacy email/token columns only for compatibility until callers and deployed data are safely migrated; new invitations must target an existing account. No email-delivery timestamp/port is required.
+- Invitation: nullable `invited_user` FK during compatibility migration, expires_at, accepted_by, accepted_at, revoked_by, revoked_at, revocation_reason. Keep legacy email/token columns only for compatibility until callers and deployed data are safely migrated; new invitations must target an existing account. Do not add token-digest or email-delivery timestamps for the account-bound flow.
 - Remove raw token only after a data migration invalidates existing pending raw tokens and all callers have moved to digest verification. Never expose token in admin or API serializers.
 - Membership: add status or preserve is_active for compatibility; add suspended_at, suspended_by, suspension_reason, updated_by if needed for reliable audit.
 - Role: add optional description; protect system role identity and reserved codes at the application boundary and, where practical, DB constraints.
@@ -104,7 +104,7 @@ Proposed use cases:
 - SetRolePermissions
 - GetEffectiveMemberPermissions
 
-Use case DTOs contain scalar identifiers and safe summaries, never Django model instances or token secrets. Django infrastructure adapters own ORM operations, row locks, uniqueness handling and audit persistence. Email sending is an injected port and runs after transaction commit. REST and MCP adapters both call these same use cases; MCP never calls REST endpoints or ORM directly.
+Use case DTOs contain scalar identifiers and safe summaries, never Django model instances or token secrets. Django infrastructure adapters own ORM operations, row locks, uniqueness handling and audit persistence. There is no email-delivery port: invitation visibility and response are handled inside the authenticated EatHub account. REST and MCP adapters both call these same use cases; MCP never calls REST endpoints or ORM directly.
 
 ## 5. MCP capability contract (future)
 
