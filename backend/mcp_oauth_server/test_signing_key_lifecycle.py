@@ -1,0 +1,193 @@
+"""PostgreSQL-backed lifecycle tests for EatHub-owned OAuth signing keys."""
+from datetime import timedelta
+from unittest import skipUnless
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.test import TestCase
+from django.utils import timezone
+
+
+@skipUnless("oauth2_provider" in settings.INSTALLED_APPS, "Requires isolated OAuth provider settings.")
+class OAuthSigningKeyLifecycleTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.operator = user_model.objects.create_user(
+            email="signing-operator@example.test",
+            password="test-password",
+            name="Signing Operator",
+            number="sign-op-3001",
+        )
+        cls.operator.is_staff = True
+        cls.operator.save(update_fields=["is_staff"])
+        cls.outsider = user_model.objects.create_user(
+            email="signing-outsider@example.test",
+            password="test-password",
+            name="Signing Outsider",
+            number="sign-out-3002",
+        )
+
+    def make_key(self, key_id):
+        from mcp_oauth_server.signing import load_active_signing_key
+
+        private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = private.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        key = load_active_signing_key(private_key_pem=pem, key_id=key_id)
+        return key, pem
+
+    def stage(self, key_id):
+        from mcp_oauth_server.signing_key_lifecycle import stage_signing_key
+
+        key, pem = self.make_key(key_id)
+        row = stage_signing_key(
+            actor=self.operator,
+            key_id=key_id,
+            public_jwk=key.public_jwk,
+            secret_reference=f"secret-manager://eathub/oauth/{key_id}/versions/1",
+        )
+        return row, pem
+
+    def test_stage_persists_public_metadata_and_secret_reference_only(self):
+        from mcp_oauth_server.models import OAuthSigningKey, OAuthSigningKeyAuditEvent
+
+        row, _ = self.stage("stage-key-1")
+        self.assertEqual(row.status, OAuthSigningKey.Status.STAGED)
+        self.assertEqual(row.public_jwk["kid"], row.key_id)
+        self.assertEqual(set(row.public_jwk), {"kty", "use", "alg", "kid", "n", "e"})
+        self.assertIn("secret-manager://", row.secret_reference)
+        self.assertEqual(OAuthSigningKeyAuditEvent.objects.get(key=row).action, "staged")
+        self.assertNotIn("private_key", {field.name for field in OAuthSigningKey._meta.fields})
+        self.assertNotIn("pem", {field.name.lower() for field in OAuthSigningKey._meta.fields})
+
+    def test_only_staff_can_stage_or_activate_keys(self):
+        from mcp_oauth_server.signing_key_lifecycle import (
+            OAuthSigningKeyLifecycleError, activate_signing_key, stage_signing_key,
+        )
+
+        key, pem = self.make_key("forbidden-key")
+        with self.assertRaises(PermissionDenied):
+            stage_signing_key(
+                actor=self.outsider, key_id=key.key_id, public_jwk=key.public_jwk,
+                secret_reference="secret-manager://eathub/oauth/forbidden/1",
+            )
+        row, _ = self.stage("staff-only-key")
+        with self.assertRaises(PermissionDenied):
+            activate_signing_key(
+                actor=self.outsider, key_id=row.key_id,
+                private_key_resolver=lambda _: pem,
+            )
+
+    def test_activation_checks_secret_manager_key_matches_staged_public_key(self):
+        from mcp_oauth_server.signing_key_lifecycle import (
+            OAuthSigningKeyLifecycleError, activate_signing_key,
+        )
+
+        row, _ = self.stage("mismatch-key")
+        _, wrong_pem = self.make_key("different-key")
+        with self.assertRaises(OAuthSigningKeyLifecycleError):
+            activate_signing_key(
+                actor=self.operator, key_id=row.key_id,
+                private_key_resolver=lambda _: wrong_pem,
+            )
+        row.refresh_from_db()
+        self.assertEqual(row.status, row.Status.STAGED)
+
+    def test_rotation_publishes_new_key_and_keeps_old_key_verify_only(self):
+        from mcp_oauth_server.signing_key_lifecycle import (
+            activate_signing_key, get_published_public_jwks,
+        )
+
+        first, first_pem = self.stage("rotation-key-1")
+        now = timezone.now()
+        activate_signing_key(
+            actor=self.operator, key_id=first.key_id,
+            private_key_resolver=lambda _: first_pem, now=now,
+        )
+        second, second_pem = self.stage("rotation-key-2")
+        activate_signing_key(
+            actor=self.operator, key_id=second.key_id,
+            private_key_resolver=lambda _: second_pem, now=now + timedelta(seconds=1),
+        )
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(first.status, first.Status.VERIFY_ONLY)
+        self.assertEqual(first.verify_until, now + timedelta(seconds=1, minutes=30))
+        self.assertEqual(second.status, second.Status.ACTIVE)
+        self.assertEqual(
+            {item["kid"] for item in get_published_public_jwks()["keys"]},
+            {"rotation-key-1", "rotation-key-2"},
+        )
+        self.assertEqual(first.audit_events.get(action="moved_to_verify_only").details["overlap_seconds"], 1800)
+
+    def test_verify_only_key_cannot_retire_before_overlap_but_can_after(self):
+        from mcp_oauth_server.signing_key_lifecycle import (
+            OAuthSigningKeyLifecycleError, activate_signing_key,
+            retire_verify_only_signing_key,
+        )
+
+        first, first_pem = self.stage("retire-key-1")
+        start = timezone.now()
+        activate_signing_key(
+            actor=self.operator, key_id=first.key_id,
+            private_key_resolver=lambda _: first_pem, now=start,
+        )
+        second, second_pem = self.stage("retire-key-2")
+        activate_signing_key(
+            actor=self.operator, key_id=second.key_id,
+            private_key_resolver=lambda _: second_pem, now=start + timedelta(seconds=1),
+        )
+        with self.assertRaises(OAuthSigningKeyLifecycleError):
+            retire_verify_only_signing_key(
+                actor=self.operator, key_id=first.key_id, now=start + timedelta(minutes=10),
+            )
+        retired = retire_verify_only_signing_key(
+            actor=self.operator, key_id=first.key_id, now=start + timedelta(minutes=31),
+        )
+        self.assertEqual(retired.status, retired.Status.RETIRED)
+        self.assertIsNotNone(retired.retired_at)
+
+    def test_emergency_revocation_immediately_removes_key_from_jwks(self):
+        from mcp_oauth_server.signing_key_lifecycle import (
+            activate_signing_key, emergency_revoke_signing_key, get_published_public_jwks,
+        )
+
+        row, pem = self.stage("compromised-key")
+        activate_signing_key(
+            actor=self.operator, key_id=row.key_id,
+            private_key_resolver=lambda _: pem,
+        )
+        revoked = emergency_revoke_signing_key(
+            actor=self.operator, key_id=row.key_id, reason="Suspected private-key compromise",
+        )
+        self.assertEqual(revoked.status, revoked.Status.REVOKED)
+        self.assertIsNotNone(revoked.revoked_at)
+        self.assertEqual(get_published_public_jwks(), {"keys": []})
+        self.assertEqual(revoked.audit_events.get(action="emergency_revoked").details["reason"],
+                         "Suspected private-key compromise")
+
+    def test_public_jwk_rejects_private_material_and_weak_rsa_keys(self):
+        from mcp_oauth_server.signing_key_lifecycle import (
+            OAuthSigningKeyLifecycleError, validate_public_jwk,
+        )
+
+        key, _ = self.make_key("strict-jwk")
+        with self.assertRaises(OAuthSigningKeyLifecycleError):
+            validate_public_jwk(key_id=key.key_id, public_jwk={**key.public_jwk, "d": "private"})
+        weak = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+        weak_pem = weak.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        from mcp_oauth_server.signing import load_active_signing_key
+        weak_key = load_active_signing_key(private_key_pem=weak_pem, key_id="weak-jwk")
+        with self.assertRaises(OAuthSigningKeyLifecycleError):
+            validate_public_jwk(key_id=weak_key.key_id, public_jwk=weak_key.public_jwk)
