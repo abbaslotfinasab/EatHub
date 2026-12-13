@@ -32,7 +32,6 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         )
 
     def make_key(self, key_id):
-        from mcp_oauth_server.signing import load_active_signing_key
 
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         pem = private.private_bytes(
@@ -188,6 +187,13 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             serialization.NoEncryption(),
         )
         from mcp_oauth_server.signing import load_active_signing_key
-        weak_key = load_active_signing_key(private_key_pem=weak_pem, key_id="weak-jwk")
+        numbers = weak.public_key().public_numbers()
+        def encode_uint(value):
+            raw = value.to_bytes((value.bit_length() + 7) // 8, "big")
+            return __import__("base64").urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        weak_jwk = {
+            "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "weak-jwk",
+            "n": encode_uint(numbers.n), "e": encode_uint(numbers.e),
+        }
         with self.assertRaises(OAuthSigningKeyLifecycleError):
-            validate_public_jwk(key_id=weak_key.key_id, public_jwk=weak_key.public_jwk)
+            validate_public_jwk(key_id="weak-jwk", public_jwk=weak_jwk)
