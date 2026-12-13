@@ -5,7 +5,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 from urllib.parse import urlsplit
-from oauth2_provider.models import Application
 
 from mcp_oauth_server.models import OAuthClient, OAuthClientAuditEvent
 
@@ -87,6 +86,8 @@ def provision_public_client(
         allowed_scopes=allowed_scopes,
     )
 
+    from oauth2_provider.models import Application
+
     application = Application.objects.create(
         name=display_name,
         user=owner,
@@ -133,6 +134,8 @@ def activate_client(*, actor, client_id):
         resource_audiences=client.resource_audiences,
         allowed_scopes=client.allowed_scopes,
     )
+    from oauth2_provider.models import Application
+
     if client.dot_application.client_type != Application.CLIENT_PUBLIC:
         raise OAuthClientLifecycleError("Only public OAuth clients are supported.")
     if client.dot_application.authorization_grant_type != Application.GRANT_AUTHORIZATION_CODE:
