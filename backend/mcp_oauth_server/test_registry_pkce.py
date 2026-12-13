@@ -198,3 +198,62 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             issuer="https://auth.eathub.example/o",
         )
         self.assertEqual(rotated_claims["client_id"], self.oauth_client.client_id)
+
+    def test_replayed_rotated_refresh_token_is_rejected_and_revokes_family(self):
+        from oauth2_provider.models import AccessToken
+
+        payload = self._authorize_and_exchange()
+        original_refresh = payload["refresh_token"]
+        rotated = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": original_refresh,
+                "client_id": self.oauth_client.client_id,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(rotated.status_code, 200, rotated.content.decode("utf-8", errors="replace"))
+        self.assertNotEqual(rotated.json()["refresh_token"], original_refresh)
+
+        replay = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": original_refresh,
+                "client_id": self.oauth_client.client_id,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(replay.status_code, 400, replay.content.decode("utf-8", errors="replace"))
+        self.assertFalse(AccessToken.objects.filter(application=self.application).exists())
+
+    def test_disabling_registry_client_revokes_access_and_refresh_before_next_refresh(self):
+        from mcp_oauth_server.client_lifecycle import disable_client
+        from mcp_oauth_server.models import OAuthClient
+        from oauth2_provider.models import AccessToken, RefreshToken
+
+        payload = self._authorize_and_exchange()
+        self.assertTrue(AccessToken.objects.filter(application=self.application).exists())
+        self.assertTrue(RefreshToken.objects.filter(application=self.application).exists())
+
+        disabled = disable_client(
+            actor=self.operator,
+            client_id=self.oauth_client.client_id,
+            reason="Registry integration test disablement",
+        )
+        self.assertEqual(disabled.status, OAuthClient.Status.DISABLED)
+        self.assertFalse(AccessToken.objects.filter(application=self.application).exists())
+        self.assertFalse(RefreshToken.objects.filter(application=self.application).exists())
+
+        refresh = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": payload["refresh_token"],
+                "client_id": self.oauth_client.client_id,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(refresh.status_code, 400, refresh.content.decode("utf-8", errors="replace"))
+
