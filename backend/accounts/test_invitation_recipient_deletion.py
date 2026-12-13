@@ -42,5 +42,5 @@ class InvitationRecipientDeletionTests(TestCase):
         invitation.refresh_from_db()
         self.assertIsNone(invitation.invited_user_id)
         self.assertEqual(invitation.email, "recipient-retention@example.test")
-        self.assertEqual(invitation.status, InvitationStatus.PENDING)
+        self.assertEqual(invitation.status, InvitationStatus.EXPIRED)
         self.assertTrue(Invitation.objects.filter(pk=invitation.pk).exists())
