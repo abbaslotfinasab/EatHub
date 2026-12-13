@@ -151,3 +151,23 @@ Every mutation gets idempotency, audit, bounded inputs, server-derived tenant, c
 - Platform staff/superuser management through business MCP tools.
 - Direct ORM or Django Admin automation.
 - Sending raw invitation tokens to logs, analytics or model-visible output.
+
+## 9. Repository integration audit (develop)
+
+The following presentation files were inspected:
+- `backend/accounts/urls.py`: exposes registration, login, select-business, me, password change, create-business, business profile/settings and refresh routes. No invitation or employee-management route is registered.
+- `backend/accounts/views.py`: exposes the same auth/business flows. No Invitation model import or invitation lifecycle handler is present.
+- `backend/accounts/composition.py`: no invitation/member/role write service factory is wired.
+- Repository search for Invitation token use, invitation acceptance, invitation email and invitation URL references returned no application call site. The current model and initial migration are the only confirmed token persistence definition in this audit.
+- No existing invitation email-delivery adapter or email port was identified by repository search. Email delivery must therefore be introduced as an explicit adapter, not assumed to exist.
+- `backend/core/models.py` has a general ActivityLog, but it is not an append-only membership lifecycle audit contract and should not be treated as a substitute without its own security review.
+
+### Migration/data safety gate
+
+The repository source does not reveal the live database's current Invitation row count or whether pending invitations exist in any deployed environment. GitHub source inspection cannot establish production data state. Before any destructive token-field change or migration that invalidates pending invites, an authorized read-only database inventory is required:
+- count invitations by status and business;
+- identify pending rows and creation ages without selecting or exporting raw token values;
+- confirm deployed schema/migration head and backup/restore readiness;
+- decide whether pending invites are safely invalidated (no invitation endpoint/call site exists in inspected develop) or require an explicit compatibility transition.
+
+Until that check is performed, implementation must be additive and must not drop or rewrite the existing `token` column. No production database has been queried as part of this audit.
