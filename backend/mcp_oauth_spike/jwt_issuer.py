@@ -64,9 +64,18 @@ def issue_member_access_token(token, request, *, now=None):
     if client is None or not isinstance(getattr(client, "client_id", None), str) or not client.client_id:
         raise FatalClientError("An authenticated OAuth client is required.")
 
-    enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
-    if not isinstance(enabled_clients, dict) or enabled_clients.get(client.client_id) is not True:
-        raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
+    try:
+        from mcp_oauth_server.models import OAuthClient
+        registered_client = OAuthClient.objects.filter(client_id=client.client_id).first()
+    except (ImportError, RuntimeError):
+        registered_client = None
+    if registered_client is not None:
+        if registered_client.status != OAuthClient.Status.ACTIVE:
+            raise FatalClientError("The OAuth client is not active in the EatHub registry.")
+    else:
+        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        if not isinstance(enabled_clients, dict) or enabled_clients.get(client.client_id) is not True:
+            raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
 
     issuer = _https_uri(getattr(settings, "MCP_OAUTH_JWT_ISSUER", ""), "issuer")
     private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
@@ -95,6 +104,8 @@ def issue_member_access_token(token, request, *, now=None):
     )
     if scope not in currently_allowed_scopes:
         raise FatalClientError("The OAuth client is not currently provisioned for this scope.")
+    if registered_client is not None and scope not in registered_client.allowed_scopes:
+        raise FatalClientError("The requested scope is not in the current EatHub client policy.")
 
     audience = _single_resource_audience(getattr(request, "resource", None))
     configured_audience = _https_uri(
@@ -103,6 +114,8 @@ def issue_member_access_token(token, request, *, now=None):
     )
     if audience != configured_audience:
         raise FatalClientError("The requested resource is not an approved EatHub audience.")
+    if registered_client is not None and audience not in registered_client.resource_audiences:
+        raise FatalClientError("The requested resource is not registered for this OAuth client.")
     issued_at = int((now or datetime.now(timezone.utc)).timestamp())
     claims = {
         "iss": issuer,
@@ -137,12 +150,20 @@ class EatHubMemberJWTValidator(OAuth2Validator):
         valid = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
         )
-        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
-        enabled = (
-            isinstance(enabled_clients, dict)
-            and isinstance(getattr(client, "client_id", None), str)
-            and enabled_clients.get(client.client_id) is True
-        )
+        try:
+            from mcp_oauth_server.models import OAuthClient
+            registered = OAuthClient.objects.filter(client_id=client.client_id).first()
+        except (ImportError, RuntimeError):
+            registered = None
+        if registered is not None:
+            enabled = registered.status == OAuthClient.Status.ACTIVE
+        else:
+            enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+            enabled = (
+                isinstance(enabled_clients, dict)
+                and isinstance(getattr(client, "client_id", None), str)
+                and enabled_clients.get(client.client_id) is True
+            )
         if not valid or enabled:
             return valid
 
