@@ -105,10 +105,26 @@ Never publish private JWK parameters. Reject duplicate `kid`, weak/non-RSA keys,
 - Key staging, publish-before-use, active signer switch, overlap verification, retirement, duplicate-kid rejection, and emergency compromise handling.
 - End-to-end PostgreSQL concurrency tests cover simultaneous disable vs authorization/refresh/invocation and key rotation vs token issuance.
 
-## 8. Current implementation gap
+## 8. Current implementation status and remaining gates
 
-The isolated DOT POC currently uses `MCP_OAUTH_CLIENT_ENABLED` and `MCP_OAUTH_CLIENT_SCOPE_POLICY` settings dictionaries. They provide fail-closed test policy, not an EatHub-owned client registry, operator management interface, durable lifecycle audit, or transactional DOT projection.
+The isolated OAuth settings now install the first-party `mcp_oauth_server` app. The initial client-registry implementation includes:
 
-The signing package currently loads one active private key from explicit configuration. It can build a public JWKS from multiple validated keys, but it does not yet provide a persisted key ring, secret-manager version management, rotation orchestration, or emergency key revocation.
+- persisted public-client records with immutable generated client IDs, owner/business association, environment, exact redirect and resource lists, explicit scope allow-list, status, version, actor metadata, and a DOT Application projection;
+- append-only-by-admin audit records for provisioning and lifecycle transitions;
+- a transactional provisioning service that creates the DOT Application and EatHub registry row together, defaults to pending, and permits only public Authorization Code clients with explicit HTTPS redirect/resource/scope policy;
+- service-controlled activation, disablement, and retirement; disablement updates the registry and deletes the client's DOT access-token rows in the same database transaction (refresh credentials are removed through DOT's token relation);
+- a restricted Django admin audit surface with lifecycle actions; direct add/edit/delete is disabled so mutations cannot bypass the service;
+- registry-first scope availability, token-issuance, refresh, and online activity checks. The old settings dictionaries remain only as compatibility fallback for existing isolated protocol fixtures without a registry row.
 
-Therefore client lifecycle and signing-key rotation remain release gates. Keep OAuth routes isolated and MCP disabled until the registry, key lifecycle, production composition, and end-to-end security tests are implemented and reviewed.
+The migration is isolated to `EatHub.settings_mcp_oauth_spike`; production settings and URL routing remain unchanged. Backend CI now includes an isolated migration-drift check and a PostgreSQL 16 test step for the registry.
+
+Still outstanding before production adoption:
+
+- exact-head CI must pass, including the new PostgreSQL 16 registry test job;
+- end-to-end authorization-code/PKCE and refresh tests must provision registry-backed clients rather than rely on the legacy settings fallback;
+- verify DOT projection drift and rollback behavior, authorization/refresh/invocation races against disablement, and token/refresh revocation semantics on PostgreSQL;
+- harden operator permissions beyond generic staff where the final role model is defined;
+- implement signing-key persistence/secret-manager integration, key rotation, overlap, retirement, and emergency compromise handling;
+- finish guest issuer/handoff lifecycle and production ASGI/OAuth composition review.
+
+Keep the PR Draft and unmerged. Do not mount routes, load production credentials, enable production flags, or deploy as part of this work.
