@@ -3,6 +3,7 @@ import uuid
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q
 
 from accounts.enums import InvitationStatus
 from accounts.managers import UserManager
@@ -241,6 +242,16 @@ class Invitation(BaseModel):
         related_name="invitations"
     )
 
+    # The invitation targets an existing EatHub account. Email is retained as
+    # a compatibility/display snapshot; authorization always uses invited_user.
+    invited_user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="received_invitations",
+    )
+
     email = models.EmailField()
 
     role = models.ForeignKey(
@@ -302,6 +313,13 @@ class Invitation(BaseModel):
             "business",
             "email",
         )
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "invited_user"],
+                condition=Q(invited_user__isnull=False),
+                name="unique_business_invited_user",
+            ),
+        ]
 
     def __str__(self):
         return self.email
