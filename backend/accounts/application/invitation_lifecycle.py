@@ -1,7 +1,7 @@
 """Account-bound invitation lifecycle; no email delivery or bearer tokens."""
 from datetime import timedelta
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.utils import timezone
 
 from accounts.enums import InvitationStatus, RoleCode
@@ -65,6 +65,14 @@ class InvitationLifecycle:
             # Keep the response generic: do not expose whether an account exists.
             if invited_user is None or invited_user.pk == actor_id:
                 raise InvitationUnavailable()
+            now = timezone.now()
+            expired_pending = Invitation.objects.select_for_update(of=("self",)).filter(
+                business_id=business_id,
+                invited_user_id=invited_user.pk,
+                status=InvitationStatus.PENDING,
+                expires_at__lte=now,
+            )
+            expired_pending.update(status=InvitationStatus.EXPIRED, updated_at=now)
             role = Role.objects.filter(
                 pk=role_id, business_id=business_id
             ).first()
@@ -165,6 +173,7 @@ class InvitationLifecycle:
         return membership_id
 
     def decline(self, *, user_id: int, invitation_id: int) -> None:
+        expired = False
         with transaction.atomic():
             invitation_stub = Invitation.objects.filter(pk=invitation_id).values(
                 "business_id"
@@ -181,8 +190,14 @@ class InvitationLifecycle:
                 raise InvitationUnavailable()
             if invitation.status != InvitationStatus.PENDING:
                 raise InvitationConflict("Invitation is no longer pending.")
-            invitation.status = InvitationStatus.DECLINED
+            if invitation.expires_at is None or invitation.expires_at <= timezone.now():
+                invitation.status = InvitationStatus.EXPIRED
+                expired = True
+            else:
+                invitation.status = InvitationStatus.DECLINED
             invitation.save(update_fields=("status", "updated_at"))
+        if expired:
+            raise InvitationConflict("Invitation has expired.")
 
     def revoke(
         self, *, actor_id: int, business_id: int, invitation_id: int, reason: str = ""
