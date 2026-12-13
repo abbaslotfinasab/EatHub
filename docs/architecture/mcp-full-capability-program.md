@@ -41,6 +41,24 @@ Therefore the current backend already has a strong reserve/consume/release found
 
 The detailed inventory/purchase/order integrations must still be mapped use-case by use-case before exposure through MCP.
 
+## 2.1 Source-backed endpoint and authorization findings
+
+The route files inspected on the repository default branch confirm the following concrete baseline. These are REST surfaces; none of the routes below should be counted as MCP tools.
+
+| Domain | Source route file | Confirmed surface | Initial MCP disposition |
+|---|---|---|---|
+| Accounts | `backend/accounts/urls.py` | `auth/register`, `auth/login`, `auth/refresh`, `auth/me`, `auth/change-password`, `auth/select-business`, `create/business`, `business/profile`, `business/inventory-settings` | Reuse underlying identity/business use cases only after MCP principal/linking design; registration/login are not equivalent to provider OAuth. |
+| Membership/RBAC | `backend/accounts/models.py`, `backend/accounts/admin.py`, `backend/accounts/urls.py` | Models for Membership, Role, Permission, RolePermission, Invitation; admin registrations exist. No membership/invitation/role management route appears in `accounts/urls.py`. | Treat invite/member/role lifecycle as a missing application/API capability until a dedicated service and endpoint/use-case are verified. Do not expose Django Admin as an AI tool. |
+| Menus/items | `backend/products/urls.py` and `backend/products/presentation/menu_*_views.py` | Menu and menu-item list/detail/create/update/delete routes. Create/update views call bootstrap functions and application-level validation for Catalog product and Inventory recipe references. | Existing REST/use-case foundation; MCP gap. The inspected menu mutation views show authenticated explicit-tenant context but no direct granular permission check in the view; verify shared enforcement and add explicit capability policy before MCP exposure. |
+| Orders | `backend/products/urls.py`, `order_create_views.py`, `order_status_update_views.py`, `order_actual_consumption_views.py` | Operator order create/list/detail/status/history/payment events/consumption/refund/update/delete. | Existing operator workflows; MCP gap. Create checks `ORDERS_CREATE`; status changes check `ORDERS_UPDATE`, cancellation checks `ORDERS_CANCEL`, inventory fulfillment transitions check `INVENTORY_ORDER_FULFILL`; payment changes additionally require OWNER/MANAGER/ACCOUNTANT plus `PAYMENTS_MANAGE`. Actual consumption requires `ORDERS_UPDATE` and `INVENTORY_ORDER_FULFILL`. |
+| Inventory | `backend/inventory/urls.py` | Items, compound materials, warehouses, issues, transfers, stocktakes, movements, reservations, opening stock, recipes, recipe inputs/outputs. | Broad REST surface; MCP gap. Audit each view/use case for exact permission, idempotency, tenant/resource checks and risk classification before exposure. |
+| Purchasing | `backend/purchase/presentation/api/urls.py` | Suppliers, requisitions and decisions, purchase orders/send/cancel, goods receipts and stock-movement trace, invoices/approval/match/post/cancel, supplier payments, accounts payable and payment allocations. | Rich application/use-case foundation; MCP gap. Separate operational purchasing from payable/payment capabilities and enforce approval/finance roles. |
+| Customer checkout | Existing customer-order capability matrix and checkout ADR | No verified customer-self quote/submit/track/cancel journey; operator `ORDERS_CREATE` is not customer checkout. | Product gap; dedicated customer identity, quote/consent, order ownership and safe DTOs required. |
+
+The membership finding is intentionally narrow: model and admin registrations are proven, but a supported member invitation/role-management application workflow has not been found in the inspected route surface. A follow-up code search and source review must determine whether reusable non-HTTP services exist before deciding whether to implement new use cases.
+
+The permission findings are not a blanket claim that every route is unprotected. They distinguish explicit checks visible in the inspected order views from menu/inventory/purchase paths whose full authorization chain still needs per-view and per-use-case verification.
+
 ## 3. Capability domains and acceptance scope
 
 Status vocabulary:
