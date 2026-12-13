@@ -152,7 +152,14 @@ class EatHubMemberJWTValidator(OAuth2Validator):
         )
         try:
             from mcp_oauth_server.models import OAuthClient
-            registered = OAuthClient.objects.filter(client_id=client.client_id).first()
+            # Serialize refresh validation with client disablement. DOT invokes
+            # this validator inside its token-endpoint transaction; holding this
+            # row lock through token rotation/signing means either refresh commits
+            # first (then disablement deletes the newly issued credentials), or
+            # disablement commits first (then refresh observes DISABLED and fails).
+            registered = OAuthClient.objects.select_for_update().filter(
+                client_id=client.client_id
+            ).first()
         except (ImportError, RuntimeError):
             registered = None
         if registered is not None:
