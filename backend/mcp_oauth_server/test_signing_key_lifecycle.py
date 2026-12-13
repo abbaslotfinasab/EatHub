@@ -32,6 +32,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         )
 
     def make_key(self, key_id):
+        from mcp_oauth_server.signing import load_active_signing_key
 
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         pem = private.private_bytes(
