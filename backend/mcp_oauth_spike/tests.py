@@ -63,7 +63,7 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
 
 
-@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
+@skipUnless(importlib.util.find_spec("oauthlib") is not None and os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike", "OAuth provider tests run only with isolated OAuth settings")
 class RFC9068MemberTokenConstructionTests(TestCase):
     """Exercise claim construction without a committed signing key."""
 
