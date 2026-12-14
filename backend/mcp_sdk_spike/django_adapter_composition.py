@@ -58,7 +58,6 @@ def build_django_mcp_capability_adapter(
     )
 
 
-
 def build_invitation_oauth_scope_policy() -> OAuthScopePolicy:
     """Canonical OAuth scope mapping for EatHub invitation tools."""
     return OAuthScopePolicy((
@@ -83,6 +82,7 @@ def build_invitation_oauth_scope_policy() -> OAuthScopePolicy:
             required_scopes=frozenset({"invitation:write"}),
         ),
     ))
+
 
 def build_invitation_mcp_capability_adapter(
     *,
