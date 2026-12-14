@@ -107,7 +107,7 @@ class InvitationCapabilityTests(SimpleTestCase):
             self.assertEqual(definition.required_scopes, frozenset({"employees.create"}))
 
         created = self.definitions["invitations.create"].handler(
-            {"email": "staff@example.test", "role_id": 4},
+            {"email": "staff@example.test", "invite_role_id": 4},
             _context(business_id="3", permissions=frozenset({"employees.create"})),
         )
         self.assertEqual(created["invitation_id"], 9)
