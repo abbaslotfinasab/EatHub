@@ -18,6 +18,7 @@ from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import (
     OAuthAccessTokenValidator,
     OAuthScopePolicy,
+    OAuthScopeRequirement,
 )
 
 
@@ -57,6 +58,32 @@ def build_django_mcp_capability_adapter(
     )
 
 
+
+def build_invitation_oauth_scope_policy() -> OAuthScopePolicy:
+    """Canonical OAuth scope mapping for EatHub invitation tools."""
+    return OAuthScopePolicy((
+        OAuthScopeRequirement(
+            capability_id="invitations.list_mine",
+            required_scopes=frozenset({"invitation:read"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.accept",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.decline",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.create",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.revoke",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+    ))
+
 def build_invitation_mcp_capability_adapter(
     *,
     token_validator: OAuthAccessTokenValidator,
@@ -64,13 +91,13 @@ def build_invitation_mcp_capability_adapter(
     expected_issuer: str,
     expected_audience: str,
     allowed_client_ids: frozenset[str],
-    oauth_scope_policy: OAuthScopePolicy,
+    oauth_scope_policy: OAuthScopePolicy | None = None,
     rate_limiter=None,
 ):
     """Compose the five account/business invitation tools without mounting HTTP.
 
-    The OAuthScopePolicy must explicitly map every invitation capability to
-    invitation:read or invitation:write. EatHub RBAC remains a separate gate.
+    Uses the canonical invitation:read/write mapping unless a reviewed policy
+    is explicitly injected. EatHub RBAC remains a separate gate.
     """
     from accounts.capabilities.invitations import (
         DISCLOSURE_PURPOSE,
@@ -86,7 +113,7 @@ def build_invitation_mcp_capability_adapter(
         expected_audience=expected_audience,
         allowed_client_ids=allowed_client_ids,
         disclosure_purpose=DISCLOSURE_PURPOSE,
-        oauth_scope_policy=oauth_scope_policy,
+        oauth_scope_policy=oauth_scope_policy or build_invitation_oauth_scope_policy(),
         publication_allowlist=INVITATION_PUBLICATION_ALLOWLIST,
         rate_limiter=rate_limiter,
     )
