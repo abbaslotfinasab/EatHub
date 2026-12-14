@@ -139,7 +139,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
             idempotency=(
                 IdempotencyMode.NOT_APPLICABLE
                 if effect == Effect.READ
-                else IdempotencyMode.SERVER_DEDUPLICATED
+                else IdempotencyMode.REQUIRED
             ),
             data_classification="private",
             allowed_disclosure_purposes=frozenset({DISCLOSURE_PURPOSE}),
