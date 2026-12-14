@@ -11,6 +11,8 @@ from accounts.capabilities.invitations import (
 )
 from capabilities.types import ActorContext, ActorType, TenantContext, ExecutionContext, TenantMode, Effect, IdempotencyMode
 from capabilities.schema_validation import JsonSchema202012Validator
+from mcp_sdk_spike.django_adapter_composition import build_invitation_oauth_scope_policy
+from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError
 
 
 class FakeInvitationLifecycle:
@@ -157,6 +159,33 @@ class InvitationCapabilityTests(SimpleTestCase):
             self.assertEqual(
                 self.definitions[capability_id].idempotency,
                 IdempotencyMode.REQUIRED,
+            )
+
+    def test_canonical_oauth_scope_mapping_is_explicit_and_separate_from_rbac(self):
+        policy = build_invitation_oauth_scope_policy()
+        policy.authorize(
+            capability_id="invitations.list_mine",
+            granted_scopes=frozenset({"invitation:read"}),
+        )
+        for capability_id in (
+            "invitations.accept",
+            "invitations.decline",
+            "invitations.create",
+            "invitations.revoke",
+        ):
+            policy.authorize(
+                capability_id=capability_id,
+                granted_scopes=frozenset({"invitation:write"}),
+            )
+        with self.assertRaises(OAuthScopeDeniedError):
+            policy.authorize(
+                capability_id="invitations.create",
+                granted_scopes=frozenset({"invitation:read"}),
+            )
+        with self.assertRaises(OAuthScopeDeniedError):
+            policy.authorize(
+                capability_id="invitations.list_mine",
+                granted_scopes=frozenset({"invitation:write"}),
             )
 
     def test_disclosure_purpose_is_explicit(self):
