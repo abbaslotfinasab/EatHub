@@ -65,6 +65,7 @@ class OAuthClient(models.Model):
 
     class Meta:
         ordering = ("display_name", "pk")
+        permissions = [("manage_oauth_clients", "Can manage EatHub OAuth clients")]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(version__gte=1),
@@ -163,6 +164,7 @@ class OAuthSigningKey(models.Model):
 
     class Meta:
         ordering = ("-created_at", "-pk")
+        permissions = [("manage_oauth_signing_keys", "Can manage EatHub OAuth signing keys")]
         constraints = [
             models.UniqueConstraint(
                 fields=("status",),
