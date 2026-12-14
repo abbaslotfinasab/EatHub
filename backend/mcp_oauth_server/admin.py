@@ -40,13 +40,16 @@ class OAuthClientAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
-    @admin.action(description="Activate selected pending OAuth clients")
+    def has_manage_oauth_clients_permission(self, request):
+        return request.user.has_perm("mcp_oauth_server.manage_oauth_clients")
+
+    @admin.action(description="Activate selected pending OAuth clients", permissions=["manage_oauth_clients"])
     def activate_pending_clients(self, request, queryset):
         for client in queryset.filter(status=OAuthClient.Status.PENDING):
             activate_client(actor=request.user, client_id=client.client_id)
         self.message_user(request, "Pending OAuth clients activated through the lifecycle service.", messages.SUCCESS)
 
-    @admin.action(description="Disable selected active OAuth clients")
+    @admin.action(description="Disable selected active OAuth clients", permissions=["manage_oauth_clients"])
     def disable_active_clients(self, request, queryset):
         for client in queryset.filter(status=OAuthClient.Status.ACTIVE):
             disable_client(
@@ -56,7 +59,7 @@ class OAuthClientAdmin(admin.ModelAdmin):
             )
         self.message_user(request, "Active OAuth clients disabled through the lifecycle service.", messages.SUCCESS)
 
-    @admin.action(description="Retire selected pending or disabled OAuth clients")
+    @admin.action(description="Retire selected pending or disabled OAuth clients", permissions=["manage_oauth_clients"])
     def retire_inactive_clients(self, request, queryset):
         eligible = queryset.filter(status__in=(OAuthClient.Status.PENDING, OAuthClient.Status.DISABLED))
         for client in eligible:
