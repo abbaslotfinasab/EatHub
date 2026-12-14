@@ -14,8 +14,8 @@ class OAuthClientLifecycleError(ValidationError):
 
 
 def _require_operator(actor):
-    if not getattr(actor, "is_authenticated", False) or not getattr(actor, "is_staff", False):
-        raise PermissionDenied("Only authenticated staff may manage OAuth clients.")
+    if not getattr(actor, "is_authenticated", False) or not actor.has_perm("mcp_oauth_server.manage_oauth_clients"):
+        raise PermissionDenied("Only authenticated operators with the dedicated OAuth-client permission may manage clients.")
 
 
 def _validate_policy(*, redirect_uris, resource_audiences, allowed_scopes):
