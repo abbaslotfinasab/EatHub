@@ -17,8 +17,6 @@ from accounts.application.invitation_lifecycle import (
     InvitationUnavailable,
 )
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
-from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy, OAuthScopeRequirement
-
 from capabilities.types import (
     ActorType,
     Availability,
@@ -275,31 +273,6 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
     )
     return registry
 
-
-def build_invitation_oauth_scope_policy() -> OAuthScopePolicy:
-    """Return the canonical OAuth scopes for the five invitation capabilities."""
-    return OAuthScopePolicy((
-        OAuthScopeRequirement(
-            capability_id="invitations.list_mine",
-            required_scopes=frozenset({"invitation:read"}),
-        ),
-        OAuthScopeRequirement(
-            capability_id="invitations.accept",
-            required_scopes=frozenset({"invitation:write"}),
-        ),
-        OAuthScopeRequirement(
-            capability_id="invitations.decline",
-            required_scopes=frozenset({"invitation:write"}),
-        ),
-        OAuthScopeRequirement(
-            capability_id="invitations.create",
-            required_scopes=frozenset({"invitation:write"}),
-        ),
-        OAuthScopeRequirement(
-            capability_id="invitations.revoke",
-            required_scopes=frozenset({"invitation:write"}),
-        ),
-    ))
 
 
 INVITATION_PUBLICATION_ALLOWLIST = {
