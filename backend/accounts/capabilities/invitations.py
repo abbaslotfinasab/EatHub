@@ -225,7 +225,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
                 "invitation_id": {"type": "integer"},
                 "business_id": {"type": "integer"},
                 "business_name": {"type": "string"},
-                "invite_role_id": {"type": "integer"},
+                "role_id": {"type": "integer"},
                 "role_name": {"type": "string"},
                 "expires_at": {"type": ["string", "null"]},
             },
