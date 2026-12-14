@@ -30,8 +30,8 @@ class OAuthSigningKeyLifecycleError(ValidationError):
 
 
 def _require_operator(actor):
-    if not getattr(actor, "is_authenticated", False) or not getattr(actor, "is_staff", False):
-        raise PermissionDenied("Only authenticated staff may manage OAuth signing keys.")
+    if not getattr(actor, "is_authenticated", False) or not actor.has_perm("mcp_oauth_server.manage_oauth_signing_keys"):
+        raise PermissionDenied("Only authenticated operators with the dedicated signing-key permission may manage signing keys.")
 
 
 def _decode_uint(value: str) -> int:
