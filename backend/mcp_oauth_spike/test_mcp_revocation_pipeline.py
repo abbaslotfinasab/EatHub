@@ -206,7 +206,6 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
                     expires_at=validated.expires_at,
                     table_session_id=validated.table_session_id,
                     token_id=validated.token_id,
-                    key_id=validated.key_id,
                 )
 
         gated_validator = SpikeAuthenticatorContractAdapter()
