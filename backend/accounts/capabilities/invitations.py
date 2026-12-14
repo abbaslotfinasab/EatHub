@@ -47,10 +47,10 @@ _CREATE_INPUT = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["email", "role_id"],
+    "required": ["email", "invite_role_id"],
     "properties": {
         "email": {"type": "string", "format": "email", "maxLength": 254},
-        "role_id": {"type": "integer", "minimum": 1},
+        "invite_role_id": {"type": "integer", "minimum": 1},
     },
 }
 _REVOKE_INPUT = {
@@ -190,7 +190,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
                 actor_id=_actor_id(context),
                 business_id=_business_id(context),
                 email=payload["email"],
-                role_id=payload["role_id"],
+                role_id=payload["invite_role_id"],
             )
             return {
                 "created": True,
@@ -225,7 +225,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
                 "invitation_id": {"type": "integer"},
                 "business_id": {"type": "integer"},
                 "business_name": {"type": "string"},
-                "role_id": {"type": "integer"},
+                "invite_role_id": {"type": "integer"},
                 "role_name": {"type": "string"},
                 "expires_at": {"type": ["string", "null"]},
             },
