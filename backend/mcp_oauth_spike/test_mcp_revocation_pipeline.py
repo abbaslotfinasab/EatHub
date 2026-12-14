@@ -52,6 +52,22 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             skip_authorization=True,
         )
 
+        from mcp_oauth_server.models import OAuthClient
+        cls.oauth_client = OAuthClient.objects.create(
+            client_id=cls.application.client_id,
+            display_name="MCP revocation integration client",
+            owner=cls.user,
+            environment=OAuthClient.Environment.PRODUCTION,
+            status=OAuthClient.Status.ACTIVE,
+            redirect_uris=[cls.redirect_uri],
+            resource_audiences=[cls.audience],
+            allowed_scopes=["eathub:mcp:read"],
+            require_consent=True,
+            dot_application=cls.application,
+            created_by=cls.user,
+            updated_by=cls.user,
+        )
+
         # The runtime online gate requires the exact signing key in EatHub's registry.
         from django.utils import timezone
         from mcp_oauth_server.models import OAuthSigningKey
@@ -242,12 +258,15 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         self.assertEqual(authenticated.context.client_id, self.application.client_id)
         self.assertEqual(len(resolver.calls), 1)
 
-        # Disabling a client is an online kill switch for already-issued JWTs.
-        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
-            self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
-            with self.assertRaises(AccessTokenValidationError):
-                authenticator.authenticate(bearer_token=bearer, **request_context)
-            self.assertEqual(len(resolver.calls), 1)
+        # The persisted EatHub registry is the online kill switch for issued JWTs.
+        from mcp_oauth_server.models import OAuthClient
+        OAuthClient.objects.filter(pk=self.oauth_client.pk).update(
+            status=OAuthClient.Status.DISABLED
+        )
+        self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
+        with self.assertRaises(AccessTokenValidationError):
+            authenticator.authenticate(bearer_token=bearer, **request_context)
+        self.assertEqual(len(resolver.calls), 1)
 
         checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
         stored = AccessToken.objects.get(token_checksum=checksum)
