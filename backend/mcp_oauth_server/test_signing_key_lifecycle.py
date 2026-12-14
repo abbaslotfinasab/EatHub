@@ -26,6 +26,9 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         cls.operator.is_staff = True
         cls.operator.save(update_fields=["is_staff"])
         cls.operator.user_permissions.add(
+            Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_clients")
+        )
+        cls.operator.user_permissions.add(
             Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_signing_keys")
         )
         cls.outsider = user_model.objects.create_user(
