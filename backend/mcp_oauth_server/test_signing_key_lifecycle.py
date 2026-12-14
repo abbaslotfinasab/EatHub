@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
 from django.utils import timezone
@@ -33,6 +34,14 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             name="Signing Outsider",
             number="sign-out-3002",
         )
+        cls.staff_without_permission = user_model.objects.create_user(
+            email="signing-staff-no-perm@example.test",
+            password="test-password",
+            name="Staff Without Lifecycle Permission",
+            number="sign-staff-3004",
+        )
+        cls.staff_without_permission.is_staff = True
+        cls.staff_without_permission.save(update_fields=["is_staff"])
 
     def make_key(self, key_id):
         from mcp_oauth_server.signing import load_active_signing_key
@@ -82,6 +91,11 @@ class OAuthSigningKeyLifecycleTests(TestCase):
                 secret_reference="secret-manager://eathub/oauth/forbidden/1",
             )
         row, _ = self.stage("staff-only-key")
+        with self.assertRaises(PermissionDenied):
+            activate_signing_key(
+                actor=self.staff_without_permission, key_id=row.key_id,
+                private_key_resolver=lambda _: pem,
+            )
         with self.assertRaises(PermissionDenied):
             activate_signing_key(
                 actor=self.outsider, key_id=row.key_id,
