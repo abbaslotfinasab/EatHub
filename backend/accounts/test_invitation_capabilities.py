@@ -10,6 +10,7 @@ from accounts.capabilities.invitations import (
     build_invitation_capability_registry,
 )
 from capabilities.types import ActorContext, ActorType, TenantContext, ExecutionContext, TenantMode, Effect, IdempotencyMode
+from capabilities.schema_validation import JsonSchema202012Validator
 
 
 class FakeInvitationLifecycle:
@@ -137,6 +138,26 @@ class InvitationCapabilityTests(SimpleTestCase):
         result = definition.handler({}, _context(actor_id="52"))
         self.assertEqual(result["invitations"][0]["invitation_id"], 7)
         self.assertEqual(self.lifecycle.calls[-1], ("list", 52))
+
+    def test_list_output_matches_declared_schema(self):
+        definition = self.definitions["invitations.list_mine"]
+        output = definition.handler({}, _context())
+        JsonSchema202012Validator().validate(output, definition.output_schema)
+        item_schema = definition.output_schema["properties"]["invitations"]["items"]
+        self.assertIn("role_id", item_schema["properties"])
+        self.assertNotIn("invite_role_id", item_schema["properties"])
+
+    def test_every_invitation_write_requires_transport_idempotency(self):
+        for capability_id in (
+            "invitations.accept",
+            "invitations.decline",
+            "invitations.create",
+            "invitations.revoke",
+        ):
+            self.assertEqual(
+                self.definitions[capability_id].idempotency,
+                IdempotencyMode.REQUIRED,
+            )
 
     def test_disclosure_purpose_is_explicit(self):
         self.assertTrue(all(
