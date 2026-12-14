@@ -27,8 +27,18 @@ class DotAccessTokenActivityCheckerTests(TestCase):
         self.manager.select_related.return_value = self.manager
         self.manager.filter.return_value = self.queryset
         self.model = SimpleNamespace(objects=self.manager)
+        self.signing_key = SimpleNamespace(status="active")
+        self.signing_queryset = Mock()
+        self.signing_queryset.first.return_value = self.signing_key
+        self.signing_manager = Mock()
+        self.signing_manager.filter.return_value = self.signing_queryset
+        self.signing_model = SimpleNamespace(
+            objects=self.signing_manager,
+            Status=SimpleNamespace(ACTIVE="active", VERIFY_ONLY="verify_only", REVOKED="revoked"),
+        )
         self.checker = DotAccessTokenActivityChecker(
             access_token_model_provider=lambda: self.model,
+            signing_key_model_provider=lambda: self.signing_model,
         )
 
     def _check(self, **overrides):
@@ -37,14 +47,31 @@ class DotAccessTokenActivityCheckerTests(TestCase):
             "expected_client_id": "client-123",
             "expected_audience": "https://mcp.example.test",
             "expected_scopes": frozenset({"eathub:mcp:read"}),
+            "expected_key_id": "managed-key-1",
         }
         args.update(overrides)
         return self.checker.is_active(**args)
 
     def test_active_dot_row_is_accepted_using_checksum_lookup(self):
         self.assertTrue(self._check())
+        self.signing_manager.filter.assert_called_once_with(key_id="managed-key-1")
         self.manager.filter.assert_called_once_with(token_checksum=self.checksum)
         self.record.is_expired.assert_called_once_with()
+
+
+    def test_emergency_revocation_rejects_previously_issued_token_even_if_signature_is_cached(self):
+        # The cryptographic validator may still possess the old public key in
+        # its JWKS cache. The online registry check is authoritative per request.
+        self.signing_key.status = "revoked"
+        self.assertFalse(self._check())
+        self.manager.filter.assert_not_called()
+
+    def test_unknown_or_retired_signing_key_fails_closed(self):
+        self.signing_queryset.first.return_value = None
+        self.assertFalse(self._check())
+        self.signing_queryset.first.return_value = SimpleNamespace(status="retired")
+        self.assertFalse(self._check())
+        self.manager.filter.assert_not_called()
 
     def test_missing_or_expired_token_is_inactive(self):
         self.queryset.first.return_value = None
@@ -62,4 +89,5 @@ class DotAccessTokenActivityCheckerTests(TestCase):
     def test_malformed_inputs_fail_closed_without_database_lookup(self):
         self.assertFalse(self._check(bearer_token=""))
         self.assertFalse(self._check(expected_scopes={"eathub:mcp:read"}))
+        self.assertFalse(self._check(expected_key_id=""))
         self.manager.filter.assert_not_called()
