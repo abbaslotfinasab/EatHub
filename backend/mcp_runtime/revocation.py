@@ -30,8 +30,9 @@ class MemberAccessTokenActivityChecker(Protocol):
         client_id: str,
         audience: str,
         scopes: frozenset[str],
+        key_id: str,
     ) -> bool:
-        """Return True only for a currently active, unexpired, matching token."""
+        """Return True only for a currently active, unexpired, matching token and signing key."""
         ...
 
 
@@ -45,6 +46,7 @@ class DotCompatibleActivityChecker(Protocol):
         expected_client_id: str,
         expected_audience: str,
         expected_scopes: frozenset[str],
+        expected_key_id: str,
     ) -> bool:
         ...
 
@@ -64,12 +66,14 @@ class DotActivityCheckerAdapter:
         client_id: str,
         audience: str,
         scopes: frozenset[str],
+        key_id: str,
     ) -> bool:
         return self._checker.is_active(
             bearer_token=bearer_token,
             expected_client_id=client_id,
             expected_audience=audience,
             expected_scopes=scopes,
+            expected_key_id=key_id,
         )
 
 
@@ -131,7 +135,7 @@ class MemberRevocationAwareValidator:
             raise AccessTokenValidationError("The MCP access token is not trusted.")
 
         if validated.issuer == self._member_issuer:
-            if validated.principal_kind != TokenPrincipalKind.RESTAURANT_MEMBER:
+            if validated.principal_kind != TokenPrincipalKind.RESTAURANT_MEMBER or not validated.key_id:
                 raise AccessTokenValidationError("The MCP access token is not trusted.")
             try:
                 active = self._activity_checker.is_active(
@@ -139,6 +143,7 @@ class MemberRevocationAwareValidator:
                     client_id=validated.client_id,
                     audience=validated.audience,
                     scopes=validated.scopes,
+                    key_id=validated.key_id,
                 )
             except Exception as exc:
                 # A database/introspection outage must never become authorization.
