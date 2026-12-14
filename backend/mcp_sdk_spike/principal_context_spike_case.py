@@ -126,7 +126,17 @@ class McpPrincipalContextResolverTests(unittest.TestCase):
             self.resolve(business_selector="999")
         self.assertEqual(self.tenants.calls, [(41, "999")])
 
-    def test_missing_business_context_is_rejected(self):
+    def test_missing_business_context_resolves_identity_only(self):
+        result = self.resolve(business_selector=None)
+        self.assertEqual(self.identities.calls, [
+            ("https://id.example.test", "opaque-provider-subject")
+        ])
+        self.assertEqual(self.tenants.calls, [])
+        self.assertEqual(result.execution.actor.actor_id, "41")
+        self.assertEqual(result.execution.actor.permissions, frozenset())
+        self.assertIsNone(result.execution.tenant.business_id)
+
+    def test_empty_business_selector_is_rejected(self):
         with self.assertRaises(PermissionError):
             self.resolve(business_selector="")
         self.assertEqual(self.tenants.calls, [])
