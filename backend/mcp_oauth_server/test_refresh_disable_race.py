@@ -13,6 +13,7 @@ from threading import Barrier
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.db import close_old_connections, connection
 from django.test import TransactionTestCase, override_settings
 from unittest import skipUnless
@@ -75,6 +76,9 @@ class RefreshDisablePostgreSQLRaceTests(TransactionTestCase):
         )
         self.operator.is_staff = True
         self.operator.save(update_fields=["is_staff"])
+        self.operator.user_permissions.add(
+            Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_clients")
+        )
         self.member = user_model.objects.create_user(
             email=f"race-member-{suffix}@example.test",
             password="test-password",
