@@ -52,6 +52,26 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             skip_authorization=True,
         )
 
+        # The runtime online gate requires the exact signing key in EatHub's registry.
+        from django.utils import timezone
+        from mcp_oauth_server.models import OAuthSigningKey
+        from mcp_oauth_server.signing import load_active_signing_key
+
+        signing_key = load_active_signing_key(
+            private_key_pem=cls.private_pem,
+            key_id="mcp-revocation-integration-key",
+        )
+        OAuthSigningKey.objects.create(
+            key_id="mcp-revocation-integration-key",
+            algorithm="RS256",
+            public_jwk=signing_key.public_jwk,
+            secret_reference="secret-manager://tests/mcp-revocation/versions/1",
+            status=OAuthSigningKey.Status.ACTIVE,
+            created_by=cls.user,
+            activated_by=cls.user,
+            activated_at=timezone.now(),
+        )
+
     def setUp(self):
         self.client.force_login(self.user)
         self._signing_settings = override_settings(
