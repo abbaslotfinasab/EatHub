@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.db import close_old_connections, connection, transaction
 from django.test import TransactionTestCase, override_settings
 
@@ -49,6 +50,12 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
         )
         self.operator.is_staff = True
         self.operator.save(update_fields=["is_staff"])
+        self.operator.user_permissions.add(
+            Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_clients")
+        )
+        self.operator.user_permissions.add(
+            Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_signing_keys")
+        )
         self.owner = user_model.objects.create_user(
             email="rotation-race-owner@example.test",
             password="test-password",
