@@ -36,16 +36,18 @@ class DotAccessTokenActivityCheckerTests(TestCase):
             objects=self.signing_manager,
             Status=SimpleNamespace(ACTIVE="active", VERIFY_ONLY="verify_only", REVOKED="revoked"),
         )
-        from mcp_oauth_server.models import OAuthClient
-        self.client_registry_patch = patch.object(OAuthClient.objects, "filter")
-        self.client_registry_filter = self.client_registry_patch.start()
-        self.addCleanup(self.client_registry_patch.stop)
         self.client_registry_queryset = Mock()
-        self.client_registry_queryset.first.return_value = SimpleNamespace(status=OAuthClient.Status.ACTIVE)
-        self.client_registry_filter.return_value = self.client_registry_queryset
+        self.client_registry_queryset.first.return_value = SimpleNamespace(status="active")
+        self.client_registry_manager = Mock()
+        self.client_registry_manager.filter.return_value = self.client_registry_queryset
+        self.client_registry_model = SimpleNamespace(
+            objects=self.client_registry_manager,
+            Status=SimpleNamespace(ACTIVE="active"),
+        )
         self.checker = DotAccessTokenActivityChecker(
             access_token_model_provider=lambda: self.model,
             signing_key_model_provider=lambda: self.signing_model,
+            client_model_provider=lambda: self.client_registry_model,
         )
 
     def _check(self, **overrides):
