@@ -24,6 +24,9 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         )
         cls.operator.is_staff = True
         cls.operator.save(update_fields=["is_staff"])
+        cls.operator.user_permissions.add(
+            Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_signing_keys")
+        )
         cls.outsider = user_model.objects.create_user(
             email="signing-outsider@example.test",
             password="test-password",
@@ -67,7 +70,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         self.assertNotIn("private_key", {field.name for field in OAuthSigningKey._meta.fields})
         self.assertNotIn("pem", {field.name.lower() for field in OAuthSigningKey._meta.fields})
 
-    def test_only_staff_can_stage_or_activate_keys(self):
+    def test_only_explicitly_authorized_operator_can_stage_or_activate_keys(self):
         from mcp_oauth_server.signing_key_lifecycle import (
             OAuthSigningKeyLifecycleError, activate_signing_key, stage_signing_key,
         )
