@@ -67,22 +67,15 @@ class DotAccessTokenActivityChecker:
         ):
             return False
 
-        # Client disablement is an online kill switch: existing JWTs stop
-        # authorizing immediately, even before their cryptographic expiry.
-        try:
-            from django.conf import settings
-            enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
-        except Exception:
-            return False
+        # The persisted EatHub registry is the sole authority. Compatibility
+        # settings must never authorize a client missing from the database.
         try:
             from mcp_oauth_server.models import OAuthClient
             registered = OAuthClient.objects.filter(client_id=expected_client_id).first()
-        except (ImportError, RuntimeError):
-            registered = None
-        if registered is not None:
-            if registered.status != OAuthClient.Status.ACTIVE:
-                return False
-        elif not isinstance(enabled_clients, dict) or enabled_clients.get(expected_client_id) is not True:
+        except Exception:
+            # Missing registry configuration and database outages fail closed.
+            return False
+        if registered is None or registered.status != OAuthClient.Status.ACTIVE:
             return False
 
         # This database lookup is the emergency-revocation kill switch. It is
@@ -94,10 +87,18 @@ class DotAccessTokenActivityChecker:
         except Exception:
             # Registry outages or missing registry configuration fail closed.
             return False
-        if signing_key is None or signing_key.status not in {
-            signing_key_model.Status.ACTIVE,
-            signing_key_model.Status.VERIFY_ONLY,
-        }:
+        if signing_key is None:
+            return False
+        if signing_key.status == signing_key_model.Status.ACTIVE:
+            pass
+        elif signing_key.status == signing_key_model.Status.VERIFY_ONLY:
+            # Verification overlap is a hard deadline, not merely a cleanup
+            # hint. Expired keys stop authorizing even if retirement is delayed.
+            from django.utils import timezone
+            verify_until = getattr(signing_key, "verify_until", None)
+            if verify_until is None or timezone.now() >= verify_until:
+                return False
+        else:
             return False
 
         checksum = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
