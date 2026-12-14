@@ -1,0 +1,141 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+from django.test import SimpleTestCase
+
+from accounts.capabilities.invitations import (
+    DISCLOSURE_PURPOSE,
+    INVITATION_PUBLICATION_ALLOWLIST,
+    VERSION,
+    build_invitation_capability_registry,
+)
+from capabilities.types import ActorContext, ActorType, TenantContext, ExecutionContext, TenantMode, Effect
+
+
+class FakeInvitationLifecycle:
+    def __init__(self):
+        self.calls = []
+
+    def list_my_pending(self, *, user_id):
+        self.calls.append(("list", user_id))
+        return (SimpleNamespace(
+            pk=7, business_id=3, business=SimpleNamespace(name="Cafe"),
+            role_id=4, role=SimpleNamespace(name="Cashier"),
+            expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        ),)
+
+    def accept(self, *, user_id, invitation_id):
+        self.calls.append(("accept", user_id, invitation_id))
+        return 81
+
+    def decline(self, *, user_id, invitation_id):
+        self.calls.append(("decline", user_id, invitation_id))
+
+    def create(self, *, actor_id, business_id, email, role_id):
+        self.calls.append(("create", actor_id, business_id, email, role_id))
+        return SimpleNamespace(
+            pk=9, status="PENDING",
+            expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        )
+
+    def revoke(self, *, actor_id, business_id, invitation_id, reason=""):
+        self.calls.append(("revoke", actor_id, business_id, invitation_id, reason))
+
+
+def _context(*, actor_id="41", business_id=None, permissions=frozenset()):
+    return ExecutionContext(
+        actor=ActorContext(
+            actor_type=ActorType.RESTAURANT_MEMBER,
+            actor_id=actor_id,
+            permissions=permissions,
+        ),
+        tenant=TenantContext(business_id=business_id),
+        channel="mcp",
+        disclosure_purpose=DISCLOSURE_PURPOSE,
+        request_id="request-1",
+        correlation_id="correlation-1",
+    )
+
+
+class InvitationCapabilityTests(SimpleTestCase):
+    def setUp(self):
+        self.lifecycle = FakeInvitationLifecycle()
+        self.registry = build_invitation_capability_registry(lifecycle=self.lifecycle)
+        self.definitions = {item.capability_id: item for item in self.registry.definitions()}
+
+    def test_exact_five_capabilities_are_registered_and_publishable(self):
+        expected = {
+            "invitations.create",
+            "invitations.list_mine",
+            "invitations.accept",
+            "invitations.decline",
+            "invitations.revoke",
+        }
+        self.assertEqual(set(self.definitions), expected)
+        self.assertEqual(set(INVITATION_PUBLICATION_ALLOWLIST), expected)
+        self.assertTrue(all(item.version == VERSION for item in self.definitions.values()))
+        self.assertTrue(all(item.availability.value == "implemented" for item in self.definitions.values()))
+
+    def test_recipient_inbox_and_transitions_are_account_scoped(self):
+        for capability_id in ("invitations.list_mine", "invitations.accept", "invitations.decline"):
+            definition = self.definitions[capability_id]
+            self.assertEqual(definition.tenant_mode, TenantMode.PUBLIC)
+            self.assertEqual(definition.allowed_actor_types, frozenset({ActorType.RESTAURANT_MEMBER}))
+
+        listed = self.definitions["invitations.list_mine"].handler({}, _context())
+        self.assertEqual(listed["invitations"][0]["invitation_id"], 7)
+        self.assertEqual(listed["invitations"][0]["business_name"], "Cafe")
+
+        accepted = self.definitions["invitations.accept"].handler(
+            {"invitation_id": 7}, _context()
+        )
+        self.assertEqual(accepted, {"accepted": True, "membership_id": 81})
+
+        declined = self.definitions["invitations.decline"].handler(
+            {"invitation_id": 8}, _context()
+        )
+        self.assertEqual(declined, {"declined": True, "invitation_id": 8})
+        self.assertEqual(self.lifecycle.calls[:3], [
+            ("list", 41), ("accept", 41, 7), ("decline", 41, 8)
+        ])
+
+    def test_owner_mutations_require_tenant_and_employees_create(self):
+        for capability_id in ("invitations.create", "invitations.revoke"):
+            definition = self.definitions[capability_id]
+            self.assertEqual(definition.tenant_mode, TenantMode.REQUIRED)
+            self.assertEqual(definition.effect, Effect.WRITE)
+            self.assertEqual(definition.required_scopes, frozenset({"employees.create"}))
+
+        created = self.definitions["invitations.create"].handler(
+            {"email": "staff@example.test", "role_id": 4},
+            _context(business_id="3", permissions=frozenset({"employees.create"})),
+        )
+        self.assertEqual(created["invitation_id"], 9)
+        self.assertEqual(
+            self.lifecycle.calls[-1],
+            ("create", 41, 3, "staff@example.test", 4),
+        )
+
+        revoked = self.definitions["invitations.revoke"].handler(
+            {"invitation_id": 9, "reason": "No longer needed"},
+            _context(business_id="3", permissions=frozenset({"employees.create"})),
+        )
+        self.assertEqual(revoked, {"revoked": True, "invitation_id": 9})
+        self.assertEqual(
+            self.lifecycle.calls[-1],
+            ("revoke", 41, 3, 9, "No longer needed"),
+        )
+
+    def test_account_inbox_never_uses_client_supplied_user_or_business_ids(self):
+        definition = self.definitions["invitations.list_mine"]
+        self.assertEqual(definition.input_schema["properties"], {})
+        self.assertEqual(definition.input_schema["additionalProperties"], False)
+        result = definition.handler({}, _context(actor_id="52"))
+        self.assertEqual(result["invitations"][0]["invitation_id"], 7)
+        self.assertEqual(self.lifecycle.calls[-1], ("list", 52))
+
+    def test_disclosure_purpose_is_explicit(self):
+        self.assertTrue(all(
+            item.allowed_disclosure_purposes == frozenset({DISCLOSURE_PURPOSE})
+            for item in self.definitions.values()
+        ))
