@@ -31,7 +31,8 @@ class InvitationLifecycle:
     @staticmethod
     def _require_employee_admin(*, actor_id: int, business_id: int) -> None:
         membership = (
-            Membership.objects.select_related("business", "role")
+            Membership.objects.select_for_update(of=("self",))
+            .select_related("business", "role")
             .filter(
                 user_id=actor_id,
                 business_id=business_id,
