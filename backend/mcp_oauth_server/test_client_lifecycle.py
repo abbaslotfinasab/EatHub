@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
 from unittest import skipUnless
@@ -45,6 +46,14 @@ class OAuthClientLifecycleTests(TestCase):
             name="OAuth Outsider",
             number="oauth-outsider-1003",
         )
+        cls.staff_without_permission = user_model.objects.create_user(
+            email="oauth-staff-no-perm@example.test",
+            password="test-password",
+            name="Staff Without Lifecycle Permission",
+            number="oauth-staff-1004",
+        )
+        cls.staff_without_permission.is_staff = True
+        cls.staff_without_permission.save(update_fields=["is_staff"])
 
     def provision(self, **overrides):
         values = {
@@ -80,7 +89,11 @@ class OAuthClientLifecycleTests(TestCase):
     def test_only_explicitly_authorized_operator_can_change_client_lifecycle(self):
         with self.assertRaises(PermissionDenied):
             self.provision(actor=self.non_operator)
+        with self.assertRaises(PermissionDenied):
+            self.provision(actor=self.staff_without_permission)
         client = self.provision()
+        with self.assertRaises(PermissionDenied):
+            self.activate_client(actor=self.staff_without_permission, client_id=client.client_id)
         with self.assertRaises(PermissionDenied):
             self.activate_client(actor=self.non_operator, client_id=client.client_id)
 
