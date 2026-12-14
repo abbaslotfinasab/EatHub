@@ -12,6 +12,14 @@ from collections.abc import Callable
 from typing import Any
 
 
+def _get_dot_signing_key_model():
+    try:
+        from mcp_oauth_server.models import OAuthSigningKey
+    except ImportError as exc:
+        raise RuntimeError("EatHub OAuth signing-key registry is required for member-token validation.") from exc
+    return OAuthSigningKey
+
+
 def _get_dot_access_token_model():
     try:
         from oauth2_provider.models import get_access_token_model
@@ -27,10 +35,12 @@ class DotAccessTokenActivityChecker:
         self,
         *,
         access_token_model_provider: Callable[[], Any] = _get_dot_access_token_model,
+        signing_key_model_provider: Callable[[], Any] = _get_dot_signing_key_model,
     ) -> None:
-        if not callable(access_token_model_provider):
-            raise ValueError("A DOT access-token model provider is required.")
+        if not callable(access_token_model_provider) or not callable(signing_key_model_provider):
+            raise ValueError("DOT token and EatHub signing-key model providers are required.")
         self._access_token_model_provider = access_token_model_provider
+        self._signing_key_model_provider = signing_key_model_provider
 
     def is_active(
         self,
@@ -39,6 +49,7 @@ class DotAccessTokenActivityChecker:
         expected_client_id: str,
         expected_audience: str,
         expected_scopes: frozenset[str],
+        expected_key_id: str,
     ) -> bool:
         if (
             not isinstance(bearer_token, str)
@@ -48,6 +59,9 @@ class DotAccessTokenActivityChecker:
             or not expected_client_id.strip()
             or not isinstance(expected_audience, str)
             or not expected_audience.strip()
+            or not isinstance(expected_key_id, str)
+            or not expected_key_id
+            or len(expected_key_id) > 256
             or not isinstance(expected_scopes, frozenset)
             or any(not isinstance(scope, str) or not scope.strip() for scope in expected_scopes)
         ):
@@ -69,6 +83,21 @@ class DotAccessTokenActivityChecker:
             if registered.status != OAuthClient.Status.ACTIVE:
                 return False
         elif not isinstance(enabled_clients, dict) or enabled_clients.get(expected_client_id) is not True:
+            return False
+
+        # This database lookup is the emergency-revocation kill switch. It is
+        # deliberately independent of JWKS cache state: a signature may still
+        # verify with a cached public key, but a revoked kid must never authorize.
+        try:
+            signing_key_model = self._signing_key_model_provider()
+            signing_key = signing_key_model.objects.filter(key_id=expected_key_id).first()
+        except Exception:
+            # Registry outages or missing registry configuration fail closed.
+            return False
+        if signing_key is None or signing_key.status not in {
+            signing_key_model.Status.ACTIVE,
+            signing_key_model.Status.VERIFY_ONLY,
+        }:
             return False
 
         checksum = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
