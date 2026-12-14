@@ -30,6 +30,9 @@ class OAuthClientLifecycleTests(TestCase):
         )
         cls.operator.is_staff = True
         cls.operator.save(update_fields=["is_staff"])
+        cls.operator.user_permissions.add(
+            Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_clients")
+        )
         cls.owner = user_model.objects.create_user(
             email="oauth-owner@example.test",
             password="test-password",
@@ -74,7 +77,7 @@ class OAuthClientLifecycleTests(TestCase):
         self.assertEqual(client.audit_events.get().action, "provisioned")
         self.assertFalse(any("secret" in field.name for field in self.OAuthClient._meta.fields))
 
-    def test_only_staff_can_provision_or_change_client_lifecycle(self):
+    def test_only_explicitly_authorized_operator_can_change_client_lifecycle(self):
         with self.assertRaises(PermissionDenied):
             self.provision(actor=self.non_operator)
         client = self.provision()
