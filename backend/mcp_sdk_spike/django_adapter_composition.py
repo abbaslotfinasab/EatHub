@@ -57,6 +57,41 @@ def build_django_mcp_capability_adapter(
     )
 
 
+def build_invitation_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    oauth_scope_policy: OAuthScopePolicy,
+    rate_limiter=None,
+):
+    """Compose the five account/business invitation tools without mounting HTTP.
+
+    The OAuthScopePolicy must explicitly map every invitation capability to
+    invitation:read or invitation:write. EatHub RBAC remains a separate gate.
+    """
+    from accounts.capabilities.invitations import (
+        DISCLOSURE_PURPOSE,
+        INVITATION_PUBLICATION_ALLOWLIST,
+        build_invitation_capability_registry,
+    )
+
+    return build_django_mcp_capability_adapter(
+        registry=build_invitation_capability_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose=DISCLOSURE_PURPOSE,
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=INVITATION_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+    )
+
+
 GUEST_MENU_PUBLICATION_ALLOWLIST = {
     "menu.search_items": ("menu.search_items", "1.0.0"),
 }
