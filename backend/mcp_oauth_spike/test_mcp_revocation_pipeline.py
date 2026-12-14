@@ -137,6 +137,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             "expected_client_id": self.application.client_id,
             "expected_audience": self.audience,
             "expected_scopes": frozenset({"eathub:mcp:read"}),
+            "expected_key_id": "mcp-revocation-integration-key",
         }
         self.assertTrue(runtime_dot_checker.is_active(**runtime_check_args))
 
@@ -184,6 +185,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
                     expires_at=validated.expires_at,
                     table_session_id=validated.table_session_id,
                     token_id=validated.token_id,
+                    key_id=validated.key_id,
                 )
 
         gated_validator = SpikeAuthenticatorContractAdapter()
