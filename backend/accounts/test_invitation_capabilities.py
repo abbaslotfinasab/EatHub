@@ -9,7 +9,7 @@ from accounts.capabilities.invitations import (
     VERSION,
     build_invitation_capability_registry,
 )
-from capabilities.types import ActorContext, ActorType, TenantContext, ExecutionContext, TenantMode, Effect
+from capabilities.types import ActorContext, ActorType, TenantContext, ExecutionContext, TenantMode, Effect, IdempotencyMode
 
 
 class FakeInvitationLifecycle:
@@ -105,8 +105,12 @@ class InvitationCapabilityTests(SimpleTestCase):
             self.assertEqual(definition.tenant_mode, TenantMode.REQUIRED)
             self.assertEqual(definition.effect, Effect.WRITE)
             self.assertEqual(definition.required_scopes, frozenset({"employees.create"}))
+            self.assertEqual(definition.idempotency, IdempotencyMode.REQUIRED)
 
-        created = self.definitions["invitations.create"].handler(
+        create_definition = self.definitions["invitations.create"]
+        self.assertIn("invite_role_id", create_definition.input_schema["properties"])
+        self.assertNotIn("role_id", create_definition.input_schema["properties"])
+        created = create_definition.handler(
             {"email": "staff@example.test", "invite_role_id": 4},
             _context(business_id="3", permissions=frozenset({"employees.create"})),
         )
