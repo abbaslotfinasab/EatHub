@@ -11,6 +11,7 @@ from unittest import skipUnless
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 
 
@@ -49,6 +50,9 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
         )
         cls.operator.is_staff = True
         cls.operator.save(update_fields=["is_staff"])
+        cls.operator.user_permissions.add(
+            Permission.objects.get(content_type__app_label="mcp_oauth_server", codename="manage_oauth_clients")
+        )
         cls.member = user_model.objects.create_user(
             email="registry-oauth-member@example.test",
             password="test-password",
