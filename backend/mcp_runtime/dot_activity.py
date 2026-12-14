@@ -12,6 +12,14 @@ from collections.abc import Callable
 from typing import Any
 
 
+def _get_oauth_client_model():
+    try:
+        from mcp_oauth_server.models import OAuthClient
+    except ImportError as exc:
+        raise RuntimeError("EatHub OAuth client registry is required for member-token validation.") from exc
+    return OAuthClient
+
+
 def _get_dot_signing_key_model():
     try:
         from mcp_oauth_server.models import OAuthSigningKey
@@ -36,11 +44,13 @@ class DotAccessTokenActivityChecker:
         *,
         access_token_model_provider: Callable[[], Any] = _get_dot_access_token_model,
         signing_key_model_provider: Callable[[], Any] = _get_dot_signing_key_model,
+        client_model_provider: Callable[[], Any] = _get_oauth_client_model,
     ) -> None:
-        if not callable(access_token_model_provider) or not callable(signing_key_model_provider):
+        if not callable(access_token_model_provider) or not callable(signing_key_model_provider) or not callable(client_model_provider):
             raise ValueError("DOT token and EatHub signing-key model providers are required.")
         self._access_token_model_provider = access_token_model_provider
         self._signing_key_model_provider = signing_key_model_provider
+        self._client_model_provider = client_model_provider
 
     def is_active(
         self,
@@ -70,12 +80,12 @@ class DotAccessTokenActivityChecker:
         # The persisted EatHub registry is the sole authority. Compatibility
         # settings must never authorize a client missing from the database.
         try:
-            from mcp_oauth_server.models import OAuthClient
-            registered = OAuthClient.objects.filter(client_id=expected_client_id).first()
+            client_model = self._client_model_provider()
+            registered = client_model.objects.filter(client_id=expected_client_id).first()
         except Exception:
             # Missing registry configuration and database outages fail closed.
             return False
-        if registered is None or registered.status != OAuthClient.Status.ACTIVE:
+        if registered is None or registered.status != client_model.Status.ACTIVE:
             return False
 
         # This database lookup is the emergency-revocation kill switch. It is
