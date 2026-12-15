@@ -2,6 +2,7 @@
 import unittest
 from types import SimpleNamespace
 
+from capabilities.types import ActorContext, ActorType, ExecutionContext, TenantContext
 from mcp_sdk_spike.trusted_context_factory import McpOAuthTrustedContextFactory
 
 
@@ -19,7 +20,22 @@ class FakeAuthenticator:
 
     def authenticate(self, **kwargs):
         self.calls.append(kwargs)
-        return SimpleNamespace(execution=SimpleNamespace(channel="mcp"))
+        return SimpleNamespace(
+            execution=ExecutionContext(
+                actor=ActorContext(
+                    actor_type=ActorType.RESTAURANT_MEMBER,
+                    actor_id="7",
+                    permissions=frozenset({"orders.update"}),
+                ),
+                tenant=TenantContext(business_id="17"),
+                channel="mcp",
+                disclosure_purpose="restaurant_service",
+                request_id=kwargs["request_id"],
+                correlation_id=kwargs["correlation_id"],
+            ),
+            client_id="client-1",
+            oauth_scopes=frozenset({"eathub:orders:write"}),
+        )
 
 
 class McpOAuthTrustedContextFactoryTests(unittest.TestCase):
@@ -55,6 +71,29 @@ class McpOAuthTrustedContextFactoryTests(unittest.TestCase):
         self.assertNotEqual(call["request_id"], "client-controlled-protocol-id")
         self.assertNotEqual(call["request_id"], "attacker-request-id")
         self.assertNotEqual(call["correlation_id"], "attacker-request-id")
+
+    def test_passes_http_idempotency_key_only_into_execution_context(self):
+        result = self.factory.resolve(self.context({
+            "Authorization": "Bearer signed-access-token",
+            "Idempotency-Key": "order-transition-001",
+        }))
+        self.assertEqual(
+            result.execution.idempotency_key,
+            "order-transition-001",
+        )
+        self.assertEqual(result.client_id, "client-1")
+        self.assertEqual(result.oauth_scopes, frozenset({"eathub:orders:write"}))
+        self.assertNotIn("idempotency_key", self.authenticator.calls[0])
+
+    def test_rejects_malformed_idempotency_key_before_authentication(self):
+        for key in ("", "contains space", "bad\nkey", "x" * 129, "é"):
+            with self.subTest(key=key):
+                with self.assertRaises(PermissionError):
+                    self.factory.resolve(self.context({
+                        "Authorization": "Bearer signed-access-token",
+                        "Idempotency-Key": key,
+                    }))
+        self.assertEqual(self.authenticator.calls, [])
 
     def test_rejects_missing_or_malformed_authorization(self):
         for authorization in (None, "", "Basic abc", "Bearer", "Bearer a b"):
