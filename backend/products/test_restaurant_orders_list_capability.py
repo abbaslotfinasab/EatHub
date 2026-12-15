@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from django.test import TestCase, SimpleTestCase
@@ -6,7 +6,6 @@ from django.test import TestCase, SimpleTestCase
 from accounts.models import Business
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.policy import CapabilityPolicy
-from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.types import (
     ActorContext,
@@ -24,9 +23,6 @@ from products.capabilities.orders_list import (
     INPUT_SCHEMA,
     build_restaurant_member_orders_capability_registry,
     build_restaurant_orders_list_capability,
-)
-from products.infrastructure.django.order_application_read_repository import (
-    DjangoOrderApplicationReadRepository,
 )
 from products.models import Order, OrderItem
 
@@ -110,6 +106,7 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
             "created_at": self.created.isoformat(),
             "updated_at": self.updated.isoformat(),
             "item_count": 1,
+            "items_truncated": False,
             "items": [{"name": "Margherita", "quantity": 2}],
         })
         self.assertNotIn("customer", result["results"][0])
@@ -117,6 +114,28 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
         self.assertNotIn("payment_status", result["results"][0])
         self.assertNotIn("notes", result["results"][0])
         self.assertNotIn("unit_price", result["results"][0]["items"][0])
+
+    def test_item_projection_is_bounded_and_reports_truncation(self):
+        many_items = tuple(
+            SimpleNamespace(menu_item_name=f"Dish {index}", quantity=1)
+            for index in range(12)
+        )
+        order = SimpleNamespace(
+            id=78,
+            order_type="takeaway",
+            status="pending",
+            created_at=self.created,
+            updated_at=self.updated,
+            items=many_items,
+        )
+        capability = build_restaurant_orders_list_capability(
+            reader=lambda **_kwargs: SimpleNamespace(count=1, results=(order,)),
+        )
+        result = capability.handler({"limit": 20, "offset": 0}, _context())
+        row = result["results"][0]
+        self.assertEqual(row["item_count"], 12)
+        self.assertEqual(len(row["items"]), 10)
+        self.assertTrue(row["items_truncated"])
 
     def test_registry_is_explicit_and_restaurant_member_only(self):
         registry = build_restaurant_member_orders_capability_registry(
@@ -170,7 +189,7 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
             {"limit": 10, "offset": 0, "search": "customer phone"},
             {"limit": 0, "offset": 0},
             {"limit": 10, "offset": 10001},
-            {"limit": 51, "offset": 0},
+            {"limit": 21, "offset": 0},
         ):
             with self.subTest(payload=payload):
                 with self.assertRaises(Exception):
@@ -220,11 +239,8 @@ class RestaurantOrdersListTenantIsolationTests(TestCase):
             total_price="9.00",
         )
 
-        capability = build_restaurant_orders_list_capability(
-            reader=lambda **kwargs: __import__(
-                "products.bootstrap", fromlist=["list_orders_read"]
-            ).list_orders_read(**kwargs),
-        )
+        from products.bootstrap import list_orders_read
+        capability = build_restaurant_orders_list_capability(reader=list_orders_read)
         result = capability.handler(
             {"limit": 20, "offset": 0},
             _context(business_id=str(business.pk)),
