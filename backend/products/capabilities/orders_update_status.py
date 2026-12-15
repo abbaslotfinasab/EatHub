@@ -121,7 +121,9 @@ def build_restaurant_member_order_status_update_capability(
         data_classification="internal",
         allowed_disclosure_purposes=frozenset({"restaurant_order_management"}),
         rate_limit_class="restaurant_order_mutation",
-        availability=Availability.IMPLEMENTED,
+        # Keep out of MCP publication until a trusted host-to-server confirmation
+        # evidence flow exists. The policy correctly fails closed meanwhile.
+        availability=Availability.PROPOSED,
     )
 
 
