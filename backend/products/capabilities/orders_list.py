@@ -1,4 +1,4 @@
-""""Restaurant-member order listing capability with a narrow privacy projection."""
+"""Restaurant-member order listing capability with a narrow privacy projection."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -19,7 +19,7 @@ INPUT_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "properties": {
-        "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 20},
         "offset": {"type": "integer", "minimum": 0, "maximum": 10000, "default": 0},
     },
 }
@@ -31,19 +31,19 @@ OUTPUT_SCHEMA = {
     "required": ["count", "results", "limit", "offset", "has_more", "next_offset"],
     "properties": {
         "count": {"type": "integer", "minimum": 0},
-        "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 20},
         "offset": {"type": "integer", "minimum": 0, "maximum": 10000},
         "has_more": {"type": "boolean"},
         "next_offset": {"type": ["integer", "null"], "minimum": 0},
         "results": {
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 20,
             "items": {
                 "type": "object",
                 "additionalProperties": False,
                 "required": [
                     "id", "order_type", "status", "created_at",
-                    "updated_at", "item_count", "items",
+                    "updated_at", "item_count", "items", "items_truncated",
                 ],
                 "properties": {
                     "id": {"type": "integer", "minimum": 1},
@@ -52,15 +52,16 @@ OUTPUT_SCHEMA = {
                     "created_at": {"type": "string", "format": "date-time"},
                     "updated_at": {"type": "string", "format": "date-time"},
                     "item_count": {"type": "integer", "minimum": 0},
+                    "items_truncated": {"type": "boolean"},
                     "items": {
                         "type": "array",
-                        "maxItems": 500,
+                        "maxItems": 10,
                         "items": {
                             "type": "object",
                             "additionalProperties": False,
                             "required": ["name", "quantity"],
                             "properties": {
-                                "name": {"type": "string"},
+                                "name": {"type": "string", "maxLength": 120},
                                 "quantity": {"type": "integer", "minimum": 0},
                             },
                         },
@@ -115,9 +116,11 @@ def build_restaurant_orders_list_capability(
             # Deliberately project only operational identifiers and item labels.
             # Customer identity/contact, notes, prices, payment and inventory
             # metadata on the underlying DTO are never serialized.
+            all_items = tuple(order.items)
+            visible_items = all_items[:10]
             items = [
                 {"name": item.menu_item_name, "quantity": item.quantity}
-                for item in order.items
+                for item in visible_items
             ]
             results.append({
                 "id": order.id,
@@ -125,7 +128,8 @@ def build_restaurant_orders_list_capability(
                 "status": order.status,
                 "created_at": _isoformat(order.created_at),
                 "updated_at": _isoformat(order.updated_at),
-                "item_count": len(items),
+                "item_count": len(all_items),
+                "items_truncated": len(all_items) > len(visible_items),
                 "items": items,
             })
 
@@ -145,7 +149,7 @@ def build_restaurant_orders_list_capability(
         summary="List restaurant orders",
         description=(
             "List recent orders for the restaurant selected by the authenticated "
-            "member. Returns operational order status and item quantities only."
+            "member. Returns operational order status and a bounded item summary only."
         ),
         input_schema=INPUT_SCHEMA,
         output_schema=OUTPUT_SCHEMA,
