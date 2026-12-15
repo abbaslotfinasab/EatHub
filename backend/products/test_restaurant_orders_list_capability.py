@@ -14,6 +14,9 @@ from capabilities.types import (
     ExecutionContext,
     TenantContext,
 )
+from mcp_sdk_spike.django_adapter_composition import (
+    build_restaurant_member_orders_mcp_capability_adapter,
+)
 from mcp_sdk_spike.token_validation_contract import (
     OAuthScopeDeniedError,
     OAuthScopePolicy,
@@ -38,6 +41,16 @@ class _AuditSink:
 
     def record(self, event):
         self.events.append(event)
+
+
+class _UnusedTokenValidator:
+    def validate_access_token(self, **_kwargs):
+        raise AssertionError("Listing tools must not authenticate a call.")
+
+
+class _UnusedPrincipalResolver:
+    def resolve(self, **_kwargs):
+        raise AssertionError("Listing tools must not resolve a principal.")
 
 
 def _context(*, permissions=frozenset({"orders.view"}), business_id="1"):
@@ -205,6 +218,26 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
         with self.assertRaises(OAuthScopeDeniedError):
             policy.authorize(capability_id="orders.list", granted_scopes=frozenset({"orders.view"}))
         policy.authorize(
+            capability_id="orders.list",
+            granted_scopes=frozenset({"eathub:orders:read"}),
+        )
+
+    def test_mcp_composition_publishes_only_orders_list_with_fixed_oauth_scope(self):
+        adapter = build_restaurant_member_orders_mcp_capability_adapter(
+            token_validator=_UnusedTokenValidator(),
+            principal_resolver=_UnusedPrincipalResolver(),
+            expected_issuer="https://identity.example.test",
+            expected_audience="https://api.eathub.example",
+            allowed_client_ids=frozenset({"eathub-mcp"}),
+            rate_limiter=_RateLimiter(),
+        )
+        self.assertEqual(set(adapter._published), {"orders.list"})
+        with self.assertRaises(OAuthScopeDeniedError):
+            adapter._oauth_scope_policy.authorize(
+                capability_id="orders.list",
+                granted_scopes=frozenset({"orders.view"}),
+            )
+        adapter._oauth_scope_policy.authorize(
             capability_id="orders.list",
             granted_scopes=frozenset({"eathub:orders:read"}),
         )
