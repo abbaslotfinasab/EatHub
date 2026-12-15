@@ -18,6 +18,7 @@ from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import (
     OAuthAccessTokenValidator,
     OAuthScopePolicy,
+    OAuthScopeRequirement,
 )
 
 
@@ -61,6 +62,10 @@ GUEST_MENU_PUBLICATION_ALLOWLIST = {
     "menu.search_items": ("menu.search_items", "1.0.0"),
 }
 
+RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST = {
+    "orders.list": ("orders.list", "1.0.0"),
+}
+
 
 def build_guest_menu_mcp_capability_adapter(
     *,
@@ -90,5 +95,39 @@ def build_guest_menu_mcp_capability_adapter(
         disclosure_purpose="customer_menu_browsing",
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=GUEST_MENU_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+    )
+
+
+def build_restaurant_member_orders_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    rate_limiter=None,
+):
+    """Compose only the restaurant-member orders.list tool with a fixed OAuth scope."""
+    from products.capabilities.orders_list import (
+        build_restaurant_member_orders_capability_registry,
+    )
+
+    scope_policy = OAuthScopePolicy((
+        OAuthScopeRequirement(
+            capability_id="orders.list",
+            required_scopes=frozenset({"eathub:orders:read"}),
+        ),
+    ))
+    return build_django_mcp_capability_adapter(
+        registry=build_restaurant_member_orders_capability_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose="restaurant_service",
+        oauth_scope_policy=scope_policy,
+        publication_allowlist=RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
         rate_limiter=rate_limiter,
     )
