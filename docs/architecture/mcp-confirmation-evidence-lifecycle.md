@@ -37,7 +37,9 @@ Introduce a canonical confirmation application service behind ports. The service
 
 ### 3.1 Prepare
 
-After authentication, tenant resolution, OAuth scope checks, canonical schema validation and RBAC checks:
+After authentication, tenant resolution, OAuth scope checks and canonical schema validation, run a dedicated pre-confirmation authorization phase. It must enforce actor type, tenant, disclosure purpose, RBAC, risk policy and idempotency requirements while deliberately deferring only the confirmation-evidence predicate. Reuse the canonical policy implementation (for example, an explicit `authorize_preparation` mode); do not duplicate or weaken authorization rules. The normal dispatcher authorization still runs again at execution time with evidence attached.
+
+Then:
 
 1. Resolve the canonical capability definition and normalize its input using the same schema/canonicalization rules used by the dispatcher.
 2. Compute `payload_digest(normalized_input)`.
@@ -49,6 +51,7 @@ After authentication, tenant resolution, OAuth scope checks, canonical schema va
    - business ID and table-session ID, including explicit nulls;
    - authenticated principal/session/client binding;
    - channel and verifier/attestation profile;
+   - digest of the required idempotency key (when the capability requires one), so the approval cannot be replayed under a different idempotency operation;
    - creation and expiry timestamps;
    - state and attempt counters.
 5. Return a bounded, non-sensitive confirmation presentation generated from server-owned capability metadata and a canonical, allowlisted summary. Do not expose private challenge material to the model as a substitute for proof.
@@ -75,11 +78,13 @@ A confirmation application service consumes a verified attestation in one databa
 3. Compare every immutable binding against the freshly resolved execution context and canonical payload digest.
 4. Verify attestation issuer/profile, subject, challenge ID, digest, session binding, issue time and expiry.
 5. Atomically transition the challenge from pending to consumed and persist a one-time evidence record / consumption identifier.
-6. Return an in-process trusted `OperationEvidence` object to the capability execution boundary.
+6. Construct the in-process trusted `OperationEvidence` object inside the same transaction scope as the subsequent canonical dispatcher invocation.
 
-The state transition and evidence persistence must commit atomically. Concurrent consume attempts must result in exactly one success. A replay, mismatch, expired challenge, unknown verifier or verifier outage fails closed and must never call the capability handler.
+The state transition, evidence persistence, canonical dispatcher execution, idempotency result and success audit must commit or roll back as one database transaction. The current dispatcher runs policy authorization before its internal write/idempotency transaction; therefore the implementation must add an outer application-service transaction boundary around challenge lock/consume plus the full synchronous dispatcher invocation. The dispatcher's existing atomic blocks may be nested savepoints, but the outer transaction owns the final commit. Keep this path limited to bounded database work; external effects must be emitted through a transactional outbox after commit.
 
-The caller then invokes the canonical dispatcher with the trusted evidence in `ExecutionContext.confirmation`. The dispatcher remains the final policy enforcement point; the MCP adapter does not bypass it.
+Concurrent consume attempts must result in exactly one success. A replay, mismatch, expired challenge, unknown verifier or verifier outage fails closed and must never call the capability handler. A crash or exception before the outer commit rolls back both challenge consumption and domain/idempotency/audit writes. A retry can then safely re-enter using the same idempotency key and pending challenge, subject to expiry.
+
+The application service invokes the canonical dispatcher with the in-process trusted evidence in `ExecutionContext.confirmation`. The dispatcher remains the final policy enforcement point; the MCP adapter does not bypass it.
 
 ## 4. Persistence model (proposed)
 
@@ -92,6 +97,7 @@ A new confirmation app/model may use the following conceptual records. Exact nam
 - capability ID/version and canonical payload digest.
 - actor type/ID, business ID, table-session ID.
 - authenticated principal/session/client binding.
+- digest of the required idempotency key when the capability declares `IdempotencyMode.REQUIRED`.
 - channel, verifier profile/issuer.
 - state: PENDING, CONSUMED, DECLINED, EXPIRED, REVOKED.
 - created_at, expires_at, consumed_at, declined_at, revoked_at.
@@ -113,6 +119,7 @@ Do not store raw confirmation tokens, signed host assertions, access tokens, pri
 
 - Canonical payload digest is computed server-side after schema validation and normalization, using the existing canonical JSON digest function or a versioned successor.
 - Digest algorithm and canonicalization version are recorded to avoid silent semantic drift.
+- For required-idempotency mutations, bind a digest of the transport idempotency key into the challenge. The raw key is not part of the tool arguments and must not be logged.
 - Unknown fields are rejected before challenge creation.
 - Capability version is mandatory; a new version cannot inherit an old challenge.
 - Actor, tenant, table session, channel and authenticated session are re-resolved at consume time; values echoed by the host or model are never authoritative.
@@ -124,7 +131,7 @@ Do not store raw confirmation tokens, signed host assertions, access tokens, pri
 - Use a short configurable TTL, initially proposed at 5 minutes, with a hard maximum policy cap. Persist UTC timestamps and compare using database time where practical.
 - Decline, expiry, revocation and successful consumption are terminal states. No transition back to pending.
 - A failed transport round-trip may retry presentation while the same challenge remains pending and unexpired; it must not mint a second evidence record.
-- A capability execution retry after evidence consumption uses the capability's existing idempotency contract. It must not re-consume the confirmation challenge.
+- A capability execution retry after a committed success uses the capability's existing idempotency contract and the same key; it must return the stored result without re-consuming evidence. The first consume and first execution must share the outer transaction described above, so a failed execution does not strand a consumed challenge.
 - The idempotency key remains transport metadata (HTTP `Idempotency-Key` where applicable), never a tool argument.
 - A consumed challenge cannot authorize a different idempotency key or a different payload. Define and test the relationship between evidence consumption and idempotent execution before implementation; avoid a crash window that consumes evidence but loses the operation's durable idempotency outcome. Preferred design is a single transaction that consumes evidence, executes bounded DB work, writes idempotency result and audit together. External side effects require an outbox and are outside this transaction.
 
@@ -163,7 +170,8 @@ This design does not require an external KMS or identity provider. Database stor
 - Invalid signature, wrong issuer/audience/subject, stale/future attestation, unsupported verifier and verifier outage.
 - Parallel consume race using PostgreSQL; exactly one consumer succeeds.
 - Replay across same and different challenges, users, tenants, tools and sessions.
-- Transaction rollback proves no evidence is consumed if operation/idempotency/audit transaction fails.
+- Transaction rollback proves no evidence is consumed if operation/idempotency/audit transaction fails; verify this with the outer transaction spanning challenge consumption and full dispatcher invocation.
+- Required idempotency-key mismatch is rejected; same-key retry after committed success returns stored result without re-consuming evidence.
 - Idempotent retry after successful execution returns the stored result without re-consuming evidence or re-executing the mutation.
 - Host response cancellation/timeout and legacy protocol behavior.
 - Dispatcher still rejects missing or mismatched `OperationEvidence`; no adapter bypass.
