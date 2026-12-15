@@ -137,7 +137,7 @@ class OAuthMcpContextAuthenticator:
                 disclosure_purpose=disclosure_purpose,
             )
         elif validated.principal_kind == TokenPrincipalKind.RESTAURANT_MEMBER:
-            if validated.table_session_id is not None or not business_selector:
+            if validated.table_session_id is not None:
                 raise PermissionError("The MCP principal is not authorized.")
             principal = VerifiedExternalPrincipal(
                 issuer=validated.issuer,
