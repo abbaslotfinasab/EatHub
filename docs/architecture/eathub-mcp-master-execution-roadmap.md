@@ -277,6 +277,17 @@ Every card must include:
 
 Move cards only when evidence supports the transition. A PR opened is not Done; green CI is not Production Enabled. Keep ARCH-08 as the umbrella capability-coverage tracker and link domain cards beneath it. Keep the historical Trello board intact.
 
+### Initial board audit (2026-12-15)
+
+The current infrastructure board contains 32 cards. A first-pass title/column scan found identifier collisions that must be resolved before treating card IDs as unique references:
+- ARCH-07.02 is used by both the approved Target Architecture card and a second in-progress Target Architecture card.
+- ARCH-07.03 is used by both Capability Contract & Schema Registry and Order & In-Person Payment Capability Design.
+- ARCH-07.09 is used by Remote MCP Server & Tool Adapter and Production MCP trusted TableSession context bridge.
+- ARCH-07.10 is used by External Identity Persistence & Lifecycle and ChatGPT Connector / MCP Compatibility.
+- ARCH-07.20 is used by Observability/SLO/Provider Failover and External Identity Domain Foundation.
+
+These are not all duplicate scopes; several are distinct work items with colliding identifiers. Assign unique stable IDs, update cross-links and PR references, and retain the original card history. Do not archive/delete cards merely to resolve numbering. The Public ChatGPT Plugin Directory submission card also needs a scope/terminology review against the current ChatGPT app + provider-neutral adapter strategy.
+
 ## 7. Immediate execution queue
 
 1. Review the current develop merge candidate for PR #419. Its content is documentation-only; the branch is 42 commits behind develop but the only changed path is the newly added capability-program document. Do not invent a rebase or dummy commit. Preserve the document and use this reconciled roadmap as the current execution reference.
