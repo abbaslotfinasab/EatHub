@@ -190,3 +190,62 @@ No production route mounting, migration application, feature activation, deploym
 ## 11. Open blocker
 
 The current generic MCP elicitation result does not provide a verified host attestation by itself. Before implementing a verifier, select and prove a host-specific trust contract. If no supported host exposes verifiable confirmation provenance, do not pretend that the protocol supplies it; keep high-risk MCP mutations unpublished and use a separately authenticated confirmation mechanism when one is designed.
+
+
+## 12. Host research: ChatGPT and protocol-level confirmation
+
+**Research date:** 2026-12-16. This section records the current public documentation boundary; it is not a claim that every ChatGPT surface has identical behavior.
+
+### 12.1 What ChatGPT documents
+
+OpenAI's current MCP-server guidance states that tool annotations influence ChatGPT/Codex confirmation and safety behavior, but do not replace authorization, validation or confirmation in the server. It describes MCP elicitation as a way to request structured information and warns against using it to bypass normal authentication.
+
+OpenAI's authentication guidance documents two separate identities:
+- mTLS authenticates ChatGPT as the MCP client at the transport layer.
+- OAuth 2.1 authenticates the end user and authorizes tool access.
+
+The documented OAuth authorization-code + PKCE flow proves account authentication and granted scopes. It does not attest that the user approved a particular operation payload.
+
+No public OpenAI MCP-server documentation reviewed for this design describes a signed, server-verifiable per-operation approval assertion, a callback carrying a cryptographically verifiable approval receipt, or a stable authenticated ChatGPT UI session identifier that can be bound to \`OperationEvidence\`.
+
+Therefore:
+- \`readOnlyHint\` / \`destructiveHint\` and any ChatGPT confirmation UI are UX/safety signals, not EatHub authorization evidence.
+- ChatGPT mTLS identity is client identity, not user approval.
+- OAuth subject/client/token claims authenticate the principal/client and grant; they do not prove consent to a specific mutation.
+- Do not infer a cryptographic approval attestation from a successful tool call, elicitation response or host confirmation prompt.
+
+### 12.2 MCP elicitation semantics
+
+The MCP 2026-07-28 specification defines form and URL elicitation. It says \`action: "accept"\` means the user explicitly approved/submitted the elicitation interaction. However, the protocol does not mandate a particular UI implementation; client approval controls are a SHOULD, not a cryptographic attestation requirement. The response is still a client-supplied protocol message. It does not carry a standard signed statement proving which authenticated human saw and approved the exact server-generated mutation summary.
+
+For URL mode specifically, \`accept\` means consent to open/navigate to the URL; it does not mean the out-of-band operation is complete. The server must determine completion from its own state or a secure callback. The MCP specification also prohibits pre-authenticated URLs and requires the server to verify the identity of the user who opens the URL.
+
+Consequently, a generic form-mode accept or URL-mode accept must not mint \`OperationEvidence\`.
+
+### 12.3 Viable provider-neutral fallback: EatHub-owned confirmation
+
+If the host cannot provide a verifiable approval attestation, use an EatHub-owned, separately authenticated confirmation interaction rather than pretending MCP itself proves approval:
+
+1. The canonical confirmation service creates a pending challenge bound to the exact capability/version, normalized payload digest, actor, business/table session and idempotency digest.
+2. MCP returns a normal HTTPS link to an EatHub confirmation endpoint, or uses URL-mode elicitation only when the connected host explicitly advertises and passes compatibility tests for URL mode. URL-mode acceptance is only consent to navigate.
+3. The link carries only an opaque challenge locator, never a bearer authorization secret. It must not be pre-authenticated.
+4. The user opens the EatHub origin in a browser. The endpoint requires a normal authenticated EatHub account session, verifies that its actor matches the challenge actor, and displays a server-generated allowlisted summary of the exact pending operation.
+5. A deliberate same-origin POST, protected by normal CSRF controls and reauthentication/step-up policy where required, records approval against the challenge. The server derives actor identity from its authenticated browser session, not form fields or query parameters.
+6. The MCP retry is authenticated again and re-resolves the actor/tenant. The canonical service verifies the persisted approval, bindings, expiry and one-time state before constructing \`OperationEvidence\` and invoking the dispatcher in the required outer transaction.
+
+The authenticated EatHub browser session and server-side approval record are the proof source; the MCP client response merely resumes the workflow. A copied link alone cannot authorize anything. If the user is not logged in, require sign-in; if the logged-in actor differs, deny.
+
+This can be implemented as a minimal server-rendered confirmation endpoint within the existing Django application, without introducing a separate customer/restaurant/admin frontend. Whether ChatGPT's current connector surface supports MCP URL-mode elicitation must be verified in a real compatibility test; until then, an ordinary user-openable HTTPS link is the portable fallback.
+
+### 12.4 Required host compatibility matrix
+
+Before enabling any adapter-specific shortcut, test and record per host/surface:
+- whether elicitation is advertised and supported;
+- form and URL mode support separately;
+- whether an approval prompt is actually shown for the exact operation summary;
+- whether accept/decline/cancel semantics match the MCP specification;
+- whether the response is bound to the same authenticated MCP principal and connection;
+- whether any documented verifiable approval attestation exists (do not infer one from UI behavior);
+- whether the ordinary EatHub confirmation link can be opened and resumed.
+
+Until a host has a documented and independently verified attestation contract, classify it as \`NO_HOST_ATTESTATION\` and use the EatHub-owned confirmation flow for high-risk mutations.
