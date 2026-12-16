@@ -1,0 +1,92 @@
+from datetime import timedelta
+
+from django.test import TestCase
+from django.utils import timezone
+
+from capabilities.models import ConfirmationChallenge
+from capabilities.confirmation import ConfirmationEvidenceService
+from capabilities.types import ActorContext, ActorType, CapabilityError, TenantContext
+
+
+class ConfirmationEvidenceServiceTests(TestCase):
+    def setUp(self):
+        self.service = ConfirmationEvidenceService()
+        self.actor = ActorContext(actor_type=ActorType.RESTAURANT_MEMBER, actor_id="user-17")
+        self.other_actor = ActorContext(actor_type=ActorType.RESTAURANT_MEMBER, actor_id="user-18")
+        self.tenant = TenantContext(business_id="business-9")
+        self.digest = "a" * 64
+        self.key = "idem-123"
+        self.summary = {"action": "Change order status", "order": "Order #42", "new_status": "ready"}
+
+    def _issue(self):
+        return self.service.issue(
+            capability_id="orders.update_status",
+            version="1.0.0",
+            input_digest=self.digest,
+            actor=self.actor,
+            tenant=self.tenant,
+            idempotency_key=self.key,
+            operation_summary=self.summary,
+        )
+
+    def test_locator_is_not_stored_in_database(self):
+        locator, challenge = self._issue()
+        self.assertNotEqual(locator, challenge.locator_digest)
+        self.assertEqual(len(challenge.locator_digest), 64)
+
+    def test_only_same_authenticated_actor_and_tenant_can_approve(self):
+        locator, _ = self._issue()
+        with self.assertRaises(CapabilityError) as error:
+            self.service.approve(locator=locator, authenticated_actor=self.other_actor, tenant=self.tenant)
+        self.assertEqual(error.exception.code, "CONFIRMATION_ACTOR_MISMATCH")
+        approved = self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        self.assertEqual(approved.status, ConfirmationChallenge.Status.APPROVED)
+        self.assertEqual(approved.approved_by_actor_id, self.actor.actor_id)
+
+    def test_approval_is_rejected_for_different_tenant(self):
+        locator, _ = self._issue()
+        with self.assertRaises(CapabilityError) as error:
+            self.service.approve(
+                locator=locator,
+                authenticated_actor=self.actor,
+                tenant=TenantContext(business_id="business-other"),
+            )
+        self.assertEqual(error.exception.code, "CONFIRMATION_ACTOR_MISMATCH")
+
+    def test_expired_challenge_cannot_be_approved(self):
+        locator, challenge = self._issue()
+        ConfirmationChallenge.objects.filter(pk=challenge.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+        with self.assertRaises(CapabilityError) as error:
+            self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        self.assertEqual(error.exception.code, "CONFIRMATION_EXPIRED")
+
+    def test_consumption_requires_outer_transaction_and_exact_binding(self):
+        locator, _ = self._issue()
+        self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        # TestCase provides an outer transaction, matching the required caller contract.
+        evidence = self.service.consume_for_execution(
+            locator=locator, actor=self.actor, tenant=self.tenant,
+            capability_id="orders.update_status", version="1.0.0",
+            input_digest=self.digest, idempotency_key=self.key,
+        )
+        self.assertEqual(evidence.verified_by_actor_id, self.actor.actor_id)
+        challenge = ConfirmationChallenge.objects.get(locator_digest__isnull=False)
+        self.assertEqual(challenge.status, ConfirmationChallenge.Status.CONSUMED)
+
+    def test_payload_or_idempotency_mismatch_fails_closed(self):
+        locator, _ = self._issue()
+        self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        with self.assertRaises(CapabilityError) as error:
+            self.service.consume_for_execution(
+                locator=locator, actor=self.actor, tenant=self.tenant,
+                capability_id="orders.update_status", version="1.0.0",
+                input_digest="b" * 64, idempotency_key=self.key,
+            )
+        self.assertEqual(error.exception.code, "CONFIRMATION_BINDING_MISMATCH")
+
+    def test_challenge_can_be_approved_only_once(self):
+        locator, _ = self._issue()
+        self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        with self.assertRaises(CapabilityError) as error:
+            self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        self.assertEqual(error.exception.code, "CONFIRMATION_CHALLENGE_UNAVAILABLE")
