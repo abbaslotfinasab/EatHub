@@ -10,6 +10,7 @@ from mcp import Client
 
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import JsonSchema202012Validator
+from products.capabilities.orders_update_status import OUTPUT_SCHEMA as ORDERS_UPDATE_OUTPUT_SCHEMA
 from capabilities.types import (
     ActorContext,
     ActorType,
@@ -292,7 +293,7 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 },
                 "additionalProperties": False,
             },
-            output_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            output_schema=ORDERS_UPDATE_OUTPUT_SCHEMA,
             handler=lambda *_: {},
             allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
             tenant_mode=TenantMode.REQUIRED,
