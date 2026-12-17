@@ -20,6 +20,7 @@ type ConfirmationDetails = {
     version: string;
     operation: Record<string, unknown>;
     expires_at?: string;
+    result?: ConfirmationExecutionResult | null;
 };
 
 type ConfirmationExecutionResult = {
@@ -84,7 +85,12 @@ export const ConfirmationPage = () => {
                 );
                 if (active) {
                     setDetails(data);
-                    if (data.status === "completed") setCompleted(true);
+                    if (data.status === "completed") {
+                        setCompleted(true);
+                        if (isExecutionResult(data.result)) {
+                            setExecutionResult(data.result);
+                        }
+                    }
                 }
             } catch (requestError) {
                 if (active) {
