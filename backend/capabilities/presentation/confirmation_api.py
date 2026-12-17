@@ -12,13 +12,14 @@ from rest_framework.views import APIView
 from accounts.tenant_context import BusinessAccessDenied, resolve_tenant_context
 from capabilities.confirmation import ConfirmationEvidenceService
 from capabilities.confirmation_execution import DjangoConfirmationExecutor
-from capabilities.models import ConfirmationChallenge
+from capabilities.models import ConfirmationChallenge, IdempotencyRecord
 from capabilities.types import (
     ActorContext,
     ActorType,
     CapabilityError,
     ExecutionContext,
     TenantContext,
+    payload_digest,
 )
 
 
@@ -72,6 +73,58 @@ def _build_confirmation_dispatcher():
     )
 
 
+_COMPLETED_ORDER_STATUSES = frozenset({
+    "pending", "confirmed", "preparing", "ready",
+    "completed", "cancelled", "failed",
+})
+
+
+def _completed_execution_result(*, challenge, actor, tenant):
+    """Read the already-committed result; never creates or replays execution."""
+    if (
+        challenge.capability_id != "orders.update_status"
+        or challenge.capability_version != "1.0.0"
+        or challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or not isinstance(challenge.execution_payload, dict)
+        or set(challenge.execution_payload) != {"order_id", "status"}
+        or type(challenge.execution_payload.get("order_id")) is not int
+        or challenge.execution_payload["order_id"] < 1
+        or challenge.execution_payload.get("status") not in _COMPLETED_ORDER_STATUSES
+        or not isinstance(challenge.idempotency_key, str)
+        or not challenge.idempotency_key
+    ):
+        return None
+
+    expected_key_digest = hashlib.sha256(
+        challenge.idempotency_key.encode("utf-8")
+    ).hexdigest()
+    if challenge.idempotency_digest != expected_key_digest:
+        return None
+    if challenge.input_digest != payload_digest(challenge.execution_payload):
+        return None
+
+    scope = (
+        f"{challenge.capability_id}@{challenge.capability_version}:"
+        f"{actor.actor_id}:{tenant.business_id}:no-session"
+    )
+    record = IdempotencyRecord.objects.filter(
+        scope=scope,
+        key=challenge.idempotency_key,
+    ).first()
+    if (
+        record is None
+        or record.completed_at is None
+        or record.fingerprint != challenge.input_digest
+        or not isinstance(record.result, dict)
+        or set(record.result) != {"id", "status"}
+        or type(record.result.get("id")) is not int
+        or record.result["id"] < 1
+        or record.result.get("status") not in _COMPLETED_ORDER_STATUSES
+    ):
+        return None
+    return {"id": record.result["id"], "status": record.result["status"]}
+
+
 class ConfirmationChallengeAPIView(APIView):
     """Authenticated EatHub confirmation surface; the locator is never authority."""
 
@@ -79,7 +132,7 @@ class ConfirmationChallengeAPIView(APIView):
 
     def get(self, request, locator: str):
         challenge = _load_challenge(locator)
-        _trusted_context(request=request, challenge=challenge)
+        actor, tenant = _trusted_context(request=request, challenge=challenge)
         if challenge.expires_at <= timezone.now() and challenge.status != ConfirmationChallenge.Status.CONSUMED:
             return Response(
                 {"code": "CONFIRMATION_EXPIRED", "detail": "This confirmation request has expired."},
@@ -91,6 +144,11 @@ class ConfirmationChallengeAPIView(APIView):
                 "capability": challenge.capability_id,
                 "version": challenge.capability_version,
                 "operation": challenge.operation_summary,
+                "result": _completed_execution_result(
+                    challenge=challenge,
+                    actor=actor,
+                    tenant=tenant,
+                ),
             })
         elif challenge.status in (ConfirmationChallenge.Status.PENDING, ConfirmationChallenge.Status.APPROVED):
             response = Response({
