@@ -12,11 +12,26 @@ import {
 } from "@mui/material";
 import { apiClient } from "../../data/http/http-client";
 
+type ConfirmationStatus = "pending" | "approved" | "completed";
+
 type ConfirmationDetails = {
+    status: ConfirmationStatus;
     capability: string;
     version: string;
     operation: Record<string, unknown>;
-    expires_at: string;
+    expires_at?: string;
+};
+
+type ConfirmationExecutionResult = {
+    id: number;
+    status: string;
+};
+
+type ConfirmationPostResponse = {
+    status: "completed";
+    capability: string;
+    version: string;
+    result: ConfirmationExecutionResult;
 };
 
 const getErrorMessage = (error: unknown, fallback: string) => {
@@ -25,6 +40,16 @@ const getErrorMessage = (error: unknown, fallback: string) => {
         return response?.data?.detail ?? fallback;
     }
     return fallback;
+};
+
+const isExecutionResult = (value: unknown): value is ConfirmationExecutionResult => {
+    if (typeof value !== "object" || value === null) return false;
+    const candidate = value as Record<string, unknown>;
+    return (
+        Number.isSafeInteger(candidate.id) &&
+        typeof candidate.status === "string" &&
+        candidate.status.length > 0
+    );
 };
 
 const formatValue = (value: unknown) => {
@@ -40,7 +65,8 @@ export const ConfirmationPage = () => {
     const [loading, setLoading] = useState(true);
     const [approving, setApproving] = useState(false);
     const [error, setError] = useState("");
-    const [approved, setApproved] = useState(false);
+    const [completed, setCompleted] = useState(false);
+    const [executionResult, setExecutionResult] = useState<ConfirmationExecutionResult | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -56,7 +82,10 @@ export const ConfirmationPage = () => {
                 const { data } = await apiClient.get<ConfirmationDetails>(
                     `/capability-confirmations/${encodeURIComponent(locator)}/`,
                 );
-                if (active) setDetails(data);
+                if (active) {
+                    setDetails(data);
+                    if (data.status === "completed") setCompleted(true);
+                }
             } catch (requestError) {
                 if (active) {
                     setError(getErrorMessage(
@@ -76,19 +105,23 @@ export const ConfirmationPage = () => {
     }, [locator]);
 
     const approve = async () => {
-        if (!locator || approving || approved) return;
+        if (!locator || approving || completed) return;
         setApproving(true);
         setError("");
         try {
-            await apiClient.post(
+            const { data } = await apiClient.post<ConfirmationPostResponse>(
                 `/capability-confirmations/${encodeURIComponent(locator)}/`,
                 {},
             );
-            setApproved(true);
+            if (data.status !== "completed" || !isExecutionResult(data.result)) {
+                throw new Error("The confirmation API returned an invalid execution result.");
+            }
+            setExecutionResult(data.result);
+            setCompleted(true);
         } catch (requestError) {
             setError(getErrorMessage(
                 requestError,
-                "ثبت تأیید انجام نشد. ممکن است درخواست منقضی یا قبلاً تعیین تکلیف شده باشد.",
+                "اجرای عملیات تأییدشده انجام نشد. می‌توانی دوباره تلاش کنی؛ درخواست تکراری باید نتیجه ثبت‌شده را برگرداند.",
             ));
         } finally {
             setApproving(false);
@@ -117,17 +150,39 @@ export const ConfirmationPage = () => {
 
                         {error && <Alert severity="error">{error}</Alert>}
 
-                        {approved && (
+                        {completed && (
                             <Alert severity="success">
-                                تأیید شما ثبت شد. برای ادامه اجرای عملیات، به همان گفت‌وگو یا کانال درخواست‌کننده برگردید.
+                                {executionResult
+                                    ? "عملیات با موفقیت اجرا شد."
+                                    : "این عملیات قبلاً اجرا شده است. برای جلوگیری از اجرای دوباره، تأیید مجدد غیرفعال شده است."}
                             </Alert>
                         )}
 
-                        {details && !approved && (
+                        {executionResult && (
+                            <Box sx={{ p: 2, bgcolor: "#F0FDF4", borderRadius: 2, border: "1px solid #BBF7D0" }}>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1 }}>
+                                    نتیجه اجرای عملیات
+                                </Typography>
+                                <Stack spacing={1}>
+                                    <Box>
+                                        <Typography variant="caption" color="text.secondary">شماره سفارش</Typography>
+                                        <Typography sx={{ fontWeight: 700 }}>{executionResult.id}</Typography>
+                                    </Box>
+                                    <Box>
+                                        <Typography variant="caption" color="text.secondary">وضعیت نهایی</Typography>
+                                        <Typography sx={{ fontWeight: 700 }}>{executionResult.status}</Typography>
+                                    </Box>
+                                </Stack>
+                            </Box>
+                        )}
+
+                        {details && (
                             <>
-                                <Alert severity="warning">
-                                    تأیید این درخواست به معنی اجازه اجرای همین عملیات مشخص است؛ جزئیات را با دقت بررسی کنید.
-                                </Alert>
+                                {!completed && (
+                                    <Alert severity="warning">
+                                        تأیید این درخواست به معنی اجازه اجرای همین عملیات مشخص است؛ جزئیات را با دقت بررسی کنید.
+                                    </Alert>
+                                )}
                                 <Box sx={{ p: 2, bgcolor: "#F8FAFC", borderRadius: 2, border: "1px solid #E5E7EB" }}>
                                     <Typography variant="caption" color="text.secondary">قابلیت</Typography>
                                     <Typography sx={{ fontWeight: 700, overflowWrap: "anywhere" }}>{details.capability} · {details.version}</Typography>
@@ -139,13 +194,17 @@ export const ConfirmationPage = () => {
                                             </Box>
                                         ))}
                                     </Stack>
-                                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>
-                                        انقضا: {new Date(details.expires_at).toLocaleString()}
-                                    </Typography>
+                                    {details.expires_at && (
+                                        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>
+                                            انقضا: {new Date(details.expires_at).toLocaleString()}
+                                        </Typography>
+                                    )}
                                 </Box>
-                                <Button variant="contained" size="large" onClick={approve} disabled={approving || loading}>
-                                    {approving ? <CircularProgress size={22} color="inherit" /> : "تأیید این عملیات"}
-                                </Button>
+                                {!completed && (
+                                    <Button variant="contained" size="large" onClick={approve} disabled={approving || loading}>
+                                        {approving ? <CircularProgress size={22} color="inherit" /> : "تأیید و اجرای عملیات"}
+                                    </Button>
+                                )}
                             </>
                         )}
                     </Stack>
