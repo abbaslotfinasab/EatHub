@@ -3,6 +3,7 @@ from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
@@ -16,6 +17,7 @@ LOCATOR = "a" * 43
 URL = f"/api/capability-confirmations/{LOCATOR}/"
 
 
+@override_settings(ROOT_URLCONF="capabilities.test_confirmation_urls")
 class ConfirmationChallengeAPIViewTests(APITestCase):
     def setUp(self):
         self.user = SimpleNamespace(pk=42, is_authenticated=True)

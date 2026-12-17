@@ -113,7 +113,10 @@ class RestaurantMemberOrdersUpdateStatusCapabilityTests(SimpleTestCase):
         self.assertNotIn("actor_id", INPUT_SCHEMA["properties"])
         self.assertNotIn("payment_status", INPUT_SCHEMA["properties"])
         self.assertFalse(OUTPUT_SCHEMA["additionalProperties"])
-        self.assertEqual(set(OUTPUT_SCHEMA["properties"]), {"id", "status"})
+        self.assertEqual(
+            set(OUTPUT_SCHEMA["properties"]),
+            {"id", "status", "capability", "version", "operation", "confirmation_url", "expires_at"},
+        )
 
     def test_definition_requires_confirmation_and_idempotency(self):
         capability = build_restaurant_member_order_status_update_capability()

@@ -46,6 +46,55 @@ class DjangoIdempotencyStore:
     LLM requests, POS calls, or other irreversible external side effects.
     """
 
+    def get_completed_result(
+        self,
+        *,
+        scope: str,
+        key: str,
+        fingerprint: str,
+    ) -> Mapping[str, Any] | None:
+        """Read a committed result without creating or mutating idempotency state.
+
+        Used only by the confirmation retry path after it has locked and
+        validated the consumed challenge. An absent or incomplete record is
+        never permission to execute the operation again.
+        """
+        if not scope or len(scope) > 512 or not key or len(key) > 255:
+            raise CapabilityError(
+                "IDEMPOTENCY_KEY_INVALID",
+                "The idempotency scope or key is invalid.",
+            )
+        if not isinstance(fingerprint, str) or len(fingerprint) != 64:
+            raise CapabilityError(
+                "IDEMPOTENCY_FINGERPRINT_INVALID",
+                "The idempotency fingerprint is invalid.",
+            )
+
+        record = IdempotencyRecord.objects.filter(
+            scope=scope,
+            key=key,
+        ).only("fingerprint", "result", "completed_at").first()
+        if record is None:
+            return None
+        if record.fingerprint != fingerprint:
+            raise CapabilityError(
+                "IDEMPOTENCY_CONFLICT",
+                "The idempotency key was reused with a different request.",
+            )
+        if record.completed_at is None:
+            raise CapabilityError(
+                "IDEMPOTENCY_STATE_INVALID",
+                "The previous operation has an incomplete idempotency record.",
+                retryable=True,
+            )
+        if not isinstance(record.result, dict):
+            raise CapabilityError(
+                "IDEMPOTENCY_RESULT_INVALID",
+                "The stored idempotency result is unavailable.",
+                retryable=True,
+            )
+        return record.result
+
     def execute_once(
         self,
         *,
