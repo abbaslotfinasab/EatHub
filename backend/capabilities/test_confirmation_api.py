@@ -40,7 +40,7 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
             "capabilities.presentation.confirmation_api.resolve_tenant_context",
             return_value=SimpleNamespace(business_id=7, permissions=("orders.update",)),
         )
-        self.tenant_resolver.start()
+        self.tenant_resolver_mock = self.tenant_resolver.start()
         self.addCleanup(self.tenant_resolver.stop)
 
     def test_get_returns_server_summary_without_cache(self):
@@ -50,7 +50,7 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
         self.assertEqual(response.data["operation"], self.challenge.operation_summary)
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
-        self.tenant_resolver.assert_called_once_with(
+        self.tenant_resolver_mock.assert_called_once_with(
             user=self.user,
             business_id="business-7",
         )
@@ -61,10 +61,10 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
         response = self.client.get(URL)
 
         self.assertEqual(response.status_code, 404)
-        self.tenant_resolver.assert_not_called()
+        self.tenant_resolver_mock.assert_not_called()
 
     def test_tenant_membership_is_rechecked_before_read(self):
-        self.tenant_resolver.side_effect = BusinessAccessDenied()
+        self.tenant_resolver_mock.side_effect = BusinessAccessDenied()
 
         response = self.client.get(URL)
 
