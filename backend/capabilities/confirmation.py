@@ -98,6 +98,7 @@ class ConfirmationEvidenceService:
         """Approve only when caller supplies identity from an authenticated EatHub session."""
         if not authenticated_actor.actor_id:
             raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "Sign in to confirm this operation.")
+        expired = False
         with transaction.atomic():
             try:
                 challenge = ConfirmationChallenge.objects.select_for_update().get(
@@ -135,21 +136,27 @@ class ConfirmationEvidenceService:
                 if challenge.expires_at <= now:
                     challenge.status = ConfirmationChallenge.Status.EXPIRED
                     challenge.save(update_fields=("status",))
-                    raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
-                return challenge
-
-            if challenge.status != ConfirmationChallenge.Status.PENDING:
+                    expired = True
+                else:
+                    return challenge
+            elif challenge.status != ConfirmationChallenge.Status.PENDING:
                 raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request is no longer available.")
-            if challenge.expires_at <= now:
+            elif challenge.expires_at <= now:
                 challenge.status = ConfirmationChallenge.Status.EXPIRED
                 challenge.save(update_fields=("status",))
-                raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
+                expired = True
 
-            challenge.status = ConfirmationChallenge.Status.APPROVED
-            challenge.approved_at = now
-            challenge.approved_by_actor_id = authenticated_actor.actor_id
-            challenge.save(update_fields=("status", "approved_at", "approved_by_actor_id"))
-            return challenge
+            if not expired:
+                challenge.status = ConfirmationChallenge.Status.APPROVED
+                challenge.approved_at = now
+                challenge.approved_by_actor_id = authenticated_actor.actor_id
+                challenge.save(update_fields=("status", "approved_at", "approved_by_actor_id"))
+
+        # Raise only after the atomic block commits, otherwise the EXPIRED
+        # transition would be rolled back together with the expected API error.
+        if expired:
+            raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
+        return challenge
 
     def revoke(
         self,
