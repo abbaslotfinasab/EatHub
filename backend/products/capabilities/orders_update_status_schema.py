@@ -21,52 +21,37 @@ INPUT_SCHEMA = {
 }
 OUTPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "oneOf": [
-        {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["status"],
+    "properties": {
+        "id": {"type": "integer", "minimum": 1},
+        "status": {
+            "type": "string",
+            "enum": [
+                "pending", "confirmed", "preparing", "ready",
+                "completed", "cancelled", "failed", "confirmation_required",
+            ],
+        },
+        "capability": {"const": "orders.update_status"},
+        "version": {"const": "1.0.0"},
+        "operation": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["id", "status"],
+            "required": ["title", "order_id", "target_status"],
             "properties": {
-                "id": {"type": "integer", "minimum": 1},
-                "status": {
+                "title": {"const": "Update order status"},
+                "order_id": {"type": "integer", "minimum": 1},
+                "target_status": {
                     "type": "string",
                     "enum": [
-                        "pending", "confirmed", "preparing", "ready",
+                        "confirmed", "preparing", "ready",
                         "completed", "cancelled", "failed",
                     ],
                 },
             },
         },
-        {
-            "type": "object",
-            "additionalProperties": False,
-            "required": [
-                "status", "capability", "version", "operation",
-                "confirmation_url", "expires_at",
-            ],
-            "properties": {
-                "status": {"const": "confirmation_required"},
-                "capability": {"const": "orders.update_status"},
-                "version": {"const": "1.0.0"},
-                "operation": {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["title", "order_id", "target_status"],
-                    "properties": {
-                        "title": {"const": "Update order status"},
-                        "order_id": {"type": "integer", "minimum": 1},
-                        "target_status": {
-                            "type": "string",
-                            "enum": [
-                                "confirmed", "preparing", "ready",
-                                "completed", "cancelled", "failed",
-                            ],
-                        },
-                    },
-                },
-                "confirmation_url": {"type": "string", "format": "uri", "minLength": 1},
-                "expires_at": {"type": "string", "format": "date-time"},
-            },
-        },
-    ],
+        "confirmation_url": {"type": "string", "format": "uri", "minLength": 1},
+        "expires_at": {"type": "string", "format": "date-time"},
+    },
 }
