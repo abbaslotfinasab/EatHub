@@ -84,9 +84,7 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
     @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.filter")
     def test_consumed_challenge_hides_missing_or_invalid_stored_result(self, records):
         self.challenge.status = ConfirmationChallenge.Status.CONSUMED
-        self.challenge.input_digest = __import__(
-            "capabilities.types", fromlist=["payload_digest"]
-        ).payload_digest(self.challenge.execution_payload)
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
         records.return_value.first.return_value = SimpleNamespace(
             completed_at=timezone.now(),
             fingerprint=self.challenge.input_digest,
