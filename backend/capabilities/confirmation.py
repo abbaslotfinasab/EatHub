@@ -107,19 +107,43 @@ class ConfirmationEvidenceService:
                 raise CapabilityError("CONFIRMATION_CHALLENGE_INVALID", "The confirmation challenge is invalid.") from exc
 
             now = timezone.now()
-            if challenge.expires_at <= now:
-                if challenge.status == ConfirmationChallenge.Status.PENDING:
-                    challenge.status = ConfirmationChallenge.Status.EXPIRED
-                    challenge.save(update_fields=("status",))
-                raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
-            if challenge.status != ConfirmationChallenge.Status.PENDING:
-                raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request is no longer available.")
             if (
                 challenge.actor_id != authenticated_actor.actor_id
                 or challenge.business_id != tenant.business_id
                 or challenge.table_session_id != tenant.table_session_id
             ):
                 raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "This confirmation belongs to another account or context.")
+
+            # A browser may lose the POST response after the approval transaction
+            # commits. Permit the same authenticated actor to observe that durable
+            # result again; this does not create new evidence or extend its TTL.
+            if challenge.status == ConfirmationChallenge.Status.CONSUMED:
+                if (
+                    challenge.approved_by_actor_id != authenticated_actor.actor_id
+                    or challenge.approved_at is None
+                    or challenge.consumed_at is None
+                ):
+                    raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request is no longer available.")
+                return challenge
+
+            if challenge.status == ConfirmationChallenge.Status.APPROVED:
+                if (
+                    challenge.approved_by_actor_id != authenticated_actor.actor_id
+                    or challenge.approved_at is None
+                ):
+                    raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "This confirmation belongs to another account or context.")
+                if challenge.expires_at <= now:
+                    challenge.status = ConfirmationChallenge.Status.EXPIRED
+                    challenge.save(update_fields=("status",))
+                    raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
+                return challenge
+
+            if challenge.status != ConfirmationChallenge.Status.PENDING:
+                raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request is no longer available.")
+            if challenge.expires_at <= now:
+                challenge.status = ConfirmationChallenge.Status.EXPIRED
+                challenge.save(update_fields=("status",))
+                raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
 
             challenge.status = ConfirmationChallenge.Status.APPROVED
             challenge.approved_at = now
