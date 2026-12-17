@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from mcp import Client
 
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
-from products.capabilities.orders_update_status import OUTPUT_SCHEMA as ORDERS_UPDATE_OUTPUT_SCHEMA
+from products.capabilities.orders_update_status_schema import OUTPUT_SCHEMA as ORDERS_UPDATE_OUTPUT_SCHEMA
 from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.types import (
     ActorContext,
