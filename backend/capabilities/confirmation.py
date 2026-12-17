@@ -18,6 +18,7 @@ from django.utils import timezone
 from capabilities.models import ConfirmationChallenge
 from capabilities.types import (
     ActorContext,
+    ActorType,
     CapabilityError,
     OperationEvidence,
     TenantContext,
@@ -54,7 +55,12 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
     order_id = payload.get("order_id")
     status = payload.get("status")
-    if type(order_id) is not int or order_id < 1 or status not in _ORDER_STATUSES:
+    if (
+        type(order_id) is not int
+        or order_id < 1
+        or not isinstance(status, str)
+        or status not in _ORDER_STATUSES
+    ):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
     return {"order_id": order_id, "status": status}
 
@@ -86,8 +92,15 @@ class ConfirmationEvidenceService:
         actor: ActorContext,
         tenant: TenantContext,
     ) -> tuple[str, ConfirmationChallenge]:
-        if not actor.actor_id or not capability_id or not version:
-            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified actor and operation are required.")
+        if (
+            actor.actor_type != ActorType.RESTAURANT_MEMBER
+            or not actor.actor_id
+            or not tenant.business_id
+            or tenant.table_session_id is not None
+            or not capability_id
+            or not version
+        ):
+            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified restaurant member and business are required.")
         canonical_payload = _canonical_execution_payload(
             capability_id=capability_id,
             version=version,
