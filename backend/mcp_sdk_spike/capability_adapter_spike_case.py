@@ -327,7 +327,7 @@ class McpCapabilityAdapterTests(unittest.TestCase):
             oauth_scope_policy=OAuthScopePolicy((
                 OAuthScopeRequirement(
                     capability_id="orders.update_status",
-                    required_scopes=frozenset({"orders:write"}),
+                    required_scopes=frozenset({"menu:read"}),
                 ),
             )),
             publication_allowlist={
