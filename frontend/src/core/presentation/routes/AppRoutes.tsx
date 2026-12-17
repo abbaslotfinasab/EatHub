@@ -57,6 +57,7 @@ export const AppRoutes = () => (
             </Route>
 
             <Route element={<AuthGuard/>}>
+                <Route path="/confirm/:locator" element={<ConfirmationPage/>}/>
                 <Route element={<DashboardLayout/>}>
                     <Route path="/business" element={<CreateBusinessPage/>}/>
                     <Route path="/settings" element={<ProfilePage/>}/>
