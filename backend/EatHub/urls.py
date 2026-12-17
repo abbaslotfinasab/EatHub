@@ -29,9 +29,11 @@ urlpatterns = [
     path('api/catalog/', include('catalog.urls', namespace='catalog')),
     path('api/inventory/', include('inventory.urls', namespace='inventory')),
     path('api/purchase/', include('purchase.presentation.api.urls', namespace='purchase')),
-
     path('api/core/', include('core.urls', namespace='core')),
-
+    path(
+        'api/capability-confirmations/',
+        include('capabilities.presentation.confirmation_urls'),
+    ),
 ]
 
 if settings.DEBUG:
