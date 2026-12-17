@@ -198,7 +198,7 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
         with self.assertRaises(CapabilityError) as raised:
             self.execute(input_data={"order_id": 42, "status": "cancelled"})
         self.assertEqual(raised.exception.code, "CONFIRMATION_BINDING_MISMATCH")
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.assertEqual(AuditEvent.objects.filter(outcome="denied").count(), 1)
 
     def test_committed_retry_rechecks_current_permissions(self):
@@ -219,7 +219,7 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
         with self.assertRaises(CapabilityError) as raised:
             self.execute(context=revoked_context)
         self.assertEqual(raised.exception.code, "PERMISSION_DENIED")
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.assertEqual(
             AuditEvent.objects.filter(
                 correlation_id=revoked_context.correlation_id,
@@ -341,6 +341,6 @@ class PostgreSQLConfirmationExecutionConcurrencyTests(
         self.assertFalse(second.is_alive())
         self.assertEqual(errors, [])
         self.assertEqual(results, [{"status": "ready"}, {"status": "ready"}])
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.assertEqual(IdempotencyRecord.objects.filter(scope="domain-order-write").count(), 1)
         self.assertEqual(AuditEvent.objects.filter(outcome="success").count(), 2)
