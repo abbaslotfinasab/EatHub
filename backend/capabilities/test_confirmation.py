@@ -90,3 +90,23 @@ class ConfirmationEvidenceServiceTests(TestCase):
         with self.assertRaises(CapabilityError) as error:
             self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
         self.assertEqual(error.exception.code, "CONFIRMATION_CHALLENGE_UNAVAILABLE")
+
+    def test_pending_or_approved_challenge_can_be_revoked_once(self):
+        locator, challenge = self._issue()
+        revoked = self.service.revoke(
+            locator=locator, authenticated_actor=self.actor, tenant=self.tenant
+        )
+        self.assertEqual(revoked.status, ConfirmationChallenge.Status.REVOKED)
+        with self.assertRaises(CapabilityError) as error:
+            self.service.revoke(
+                locator=locator, authenticated_actor=self.actor, tenant=self.tenant
+            )
+        self.assertEqual(error.exception.code, "CONFIRMATION_CHALLENGE_UNAVAILABLE")
+
+    def test_other_actor_cannot_revoke_challenge(self):
+        locator, _ = self._issue()
+        with self.assertRaises(CapabilityError) as error:
+            self.service.revoke(
+                locator=locator, authenticated_actor=self.other_actor, tenant=self.tenant
+            )
+        self.assertEqual(error.exception.code, "CONFIRMATION_ACTOR_MISMATCH")
