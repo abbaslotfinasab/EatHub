@@ -104,6 +104,44 @@ class DjangoCapabilityAdapterTests(TestCase):
         self.assertFalse(IdempotencyRecord.objects.filter(scope="scope", key="failed").exists())
 
 
+    def test_completed_result_lookup_does_not_create_or_execute(self):
+        self.assertIsNone(self.idempotency.get_completed_result(
+            scope="scope", key="missing", fingerprint="a" * 64,
+        ))
+        calls = []
+        self.idempotency.execute_once(
+            scope="scope", key="key", fingerprint="b" * 64,
+            operation=lambda: calls.append("called") or {"order_id": 42},
+        )
+        result = self.idempotency.get_completed_result(
+            scope="scope", key="key", fingerprint="b" * 64,
+        )
+        self.assertEqual(result, {"order_id": 42})
+        self.assertEqual(calls, ["called"])
+        self.assertEqual(IdempotencyRecord.objects.count(), 1)
+
+    def test_completed_result_lookup_rejects_key_fingerprint_conflict(self):
+        self.idempotency.execute_once(
+            scope="scope", key="key", fingerprint="c" * 64,
+            operation=lambda: {"ok": True},
+        )
+        with self.assertRaises(CapabilityError) as raised:
+            self.idempotency.get_completed_result(
+                scope="scope", key="key", fingerprint="d" * 64,
+            )
+        self.assertEqual(raised.exception.code, "IDEMPOTENCY_CONFLICT")
+
+    def test_completed_result_lookup_rejects_incomplete_record(self):
+        IdempotencyRecord.objects.create(
+            scope="scope", key="incomplete", fingerprint="e" * 64,
+        )
+        with self.assertRaises(CapabilityError) as raised:
+            self.idempotency.get_completed_result(
+                scope="scope", key="incomplete", fingerprint="e" * 64,
+            )
+        self.assertEqual(raised.exception.code, "IDEMPOTENCY_STATE_INVALID")
+
+
 class DjangoIdempotencyConcurrencyTests(TransactionTestCase):
     reset_sequences = True
 

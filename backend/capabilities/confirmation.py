@@ -161,6 +161,57 @@ class ConfirmationEvidenceService:
             challenge.save(update_fields=("status",))
             return challenge
 
+    def lock_challenge_for_execution(self, *, locator: str) -> ConfirmationChallenge:
+        """Lock a challenge for the full execution/replay decision transaction."""
+        if not transaction.get_connection().in_atomic_block:
+            raise RuntimeError("Confirmation execution requires an outer database transaction.")
+        try:
+            return ConfirmationChallenge.objects.select_for_update().get(
+                locator_digest=_locator_digest(locator)
+            )
+        except ConfirmationChallenge.DoesNotExist as exc:
+            raise CapabilityError(
+                "CONFIRMATION_CHALLENGE_INVALID",
+                "The confirmation challenge is invalid.",
+            ) from exc
+
+    def assert_consumed_binding(
+        self,
+        *,
+        challenge: ConfirmationChallenge,
+        actor: ActorContext,
+        tenant: TenantContext,
+        capability_id: str,
+        version: str,
+        input_digest: str,
+        idempotency_key: str,
+    ) -> None:
+        """Validate a consumed challenge before permitting an idempotent replay."""
+        if not transaction.get_connection().in_atomic_block:
+            raise RuntimeError("Consumed challenge replay validation requires an outer transaction.")
+        if challenge.status != ConfirmationChallenge.Status.CONSUMED:
+            raise CapabilityError(
+                "CONFIRMATION_REQUIRED",
+                "A consumed confirmation is required for replay.",
+            )
+        if (
+            not actor.actor_id
+            or challenge.actor_id != actor.actor_id
+            or challenge.approved_by_actor_id != actor.actor_id
+            or challenge.business_id != tenant.business_id
+            or challenge.table_session_id != tenant.table_session_id
+            or challenge.capability_id != capability_id
+            or challenge.capability_version != version
+            or challenge.input_digest != input_digest
+            or challenge.idempotency_digest != _digest(idempotency_key)
+            or challenge.approved_at is None
+            or challenge.consumed_at is None
+        ):
+            raise CapabilityError(
+                "CONFIRMATION_BINDING_MISMATCH",
+                "The consumed confirmation does not match this exact operation.",
+            )
+
     def consume_for_execution(
         self,
         *,
