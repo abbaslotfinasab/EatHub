@@ -33,6 +33,7 @@ def build_django_mcp_capability_adapter(
     oauth_scope_policy: OAuthScopePolicy,
     publication_allowlist: Mapping[str, tuple[str, str]],
     rate_limiter=None,
+    confirmation_coordinator=None,
 ) -> McpCapabilityAdapter:
     """Compose the Django-backed adapter; never silently omit guest dispatch guard."""
     context_factory = build_trusted_mcp_context_factory(
@@ -54,6 +55,7 @@ def build_django_mcp_capability_adapter(
         schema_validator=JsonSchema202012Validator(),
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=publication_allowlist,
+        confirmation_coordinator=confirmation_coordinator,
     )
 
 
