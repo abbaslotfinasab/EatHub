@@ -81,7 +81,7 @@ class DjangoConfirmationExecutor:
                         input_digest=digest,
                         idempotency_key=context.idempotency_key,
                     )
-                    replay = dispatcher.replay_completed(
+                    replay = dispatcher._replay_completed_for_consumed_challenge(
                         capability_id=capability_id,
                         version=version,
                         input_data=input_data,
