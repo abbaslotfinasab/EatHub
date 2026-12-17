@@ -39,6 +39,7 @@ import {AccountsPayablePage} from "../pages/purchase/AccountsPayablePage.tsx";
 import {SupplierPaymentsPage} from "../pages/purchase/SupplierPaymentsPage.tsx";
 import {ProfilePage} from "../pages/ProfilePage.tsx";
 import {ProductsPage} from "../pages/catalog/ProductsPage.tsx";
+import {ConfirmationPage} from "../pages/ConfirmationPage.tsx";
 
 export const AppRoutes = () => (
     <BrowserRouter>
@@ -56,6 +57,7 @@ export const AppRoutes = () => (
             </Route>
 
             <Route element={<AuthGuard/>}>
+                <Route path="/confirm/:locator" element={<ConfirmationPage/>}/>
                 <Route element={<DashboardLayout/>}>
                     <Route path="/business" element={<CreateBusinessPage/>}/>
                     <Route path="/settings" element={<ProfilePage/>}/>
