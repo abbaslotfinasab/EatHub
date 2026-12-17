@@ -115,7 +115,14 @@ class McpCapabilityAdapter:
             if tool_name != capability_id:
                 raise ValueError("MCP tool names must preserve the canonical capability ID.")
             definition = registry.resolve(capability_id, version)
-            if definition.availability != Availability.IMPLEMENTED:
+            if definition.availability == Availability.IMPLEMENTED:
+                pass
+            elif not (
+                definition.availability == Availability.CONFIRMATION_ONLY
+                and confirmation_coordinator is not None
+                and definition.effect == Effect.WRITE
+                and definition.confirmation != ConfirmationMode.NONE
+            ):
                 continue
             if tool_name in self._published:
                 raise ValueError("Duplicate MCP tool publication mapping.")
