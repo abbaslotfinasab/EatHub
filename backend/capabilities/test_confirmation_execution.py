@@ -203,6 +203,33 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
         self.assertEqual(self.handler_calls, [{"status": "ready"}])
         self.assertEqual(AuditEvent.objects.filter(outcome="denied").count(), 1)
 
+    def test_committed_retry_rechecks_current_permissions(self):
+        self.execute()
+        revoked_context = ExecutionContext(
+            actor=ActorContext(
+                ActorType.RESTAURANT_MEMBER,
+                actor_id=self.actor.actor_id,
+                permissions=frozenset(),
+            ),
+            tenant=self.tenant,
+            channel="mcp",
+            disclosure_purpose="restaurant_operations",
+            request_id="confirmed-request-revoked",
+            correlation_id="confirmed-correlation-revoked",
+            idempotency_key=self.context.idempotency_key,
+        )
+        with self.assertRaises(CapabilityError) as raised:
+            self.execute(context=revoked_context)
+        self.assertEqual(raised.exception.code, "PERMISSION_DENIED")
+        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(
+            AuditEvent.objects.filter(
+                correlation_id=revoked_context.correlation_id,
+                outcome="denied",
+            ).count(),
+            1,
+        )
+
     def test_failed_domain_operation_rolls_back_consumption_and_writes_durable_failure_audit(self):
         self.fail_handler = True
         with self.assertRaises(CapabilityError) as raised:
