@@ -2,12 +2,16 @@
 
 Only the Authorization bearer is used as a credential, and it is passed
 through the configured OAuth validator. X-Business-Id is merely a member
-tenant selector; live Membership resolution remains authoritative. No MCP
-_meta, transport session ID, protocol request ID or tool argument is authority.
+tenant selector; live Membership resolution remains authoritative. The
+Idempotency-Key header is an operation key only, never identity or authority.
+No MCP _meta, transport session ID, protocol request ID or tool argument is
+authority.
 """
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Protocol
 
 
@@ -60,10 +64,33 @@ class McpOAuthTrustedContextFactory:
         ):
             raise PermissionError("The MCP request is not authenticated.")
 
-        return self._authenticator.authenticate(
+        # Idempotency-Key is untrusted operation metadata, not authorization.
+        # It is accepted only from the HTTP transport and never from tool args.
+        idempotency_key = headers.get("idempotency-key")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str)
+            or not 1 <= len(idempotency_key) <= 128
+            or not idempotency_key.isascii()
+            or any(ord(char) < 33 or ord(char) > 126 for char in idempotency_key)
+        ):
+            raise PermissionError("The MCP request is not authenticated.")
+
+        resolved = self._authenticator.authenticate(
             bearer_token=parts[1],
             business_selector=business_selector,
             request_id=uuid.uuid4().hex,
             correlation_id=uuid.uuid4().hex,
             disclosure_purpose=self._disclosure_purpose,
+        )
+        if idempotency_key is None:
+            return resolved
+
+        execution = replace(
+            resolved.execution,
+            idempotency_key=idempotency_key,
+        )
+        return SimpleNamespace(
+            execution=execution,
+            client_id=resolved.client_id,
+            oauth_scopes=resolved.oauth_scopes,
         )
