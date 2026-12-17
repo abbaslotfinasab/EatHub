@@ -94,6 +94,7 @@ def build_configured_mcp_capability_adapter(
     publication_allowlist: Mapping[str, tuple[str, str]],
     dot_activity_checker: Any | None = None,
     session_lookup: ActiveTableSessionLookup | None = None,
+    confirmation_coordinator: Any | None = None,
 ) -> McpCapabilityAdapter:
     """Compose the trusted auth boundary with the canonical MCP Dispatcher adapter.
 
@@ -121,4 +122,5 @@ def build_configured_mcp_capability_adapter(
         schema_validator=schema_validator,
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=publication_allowlist,
+        confirmation_coordinator=confirmation_coordinator,
     )
