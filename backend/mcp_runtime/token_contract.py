@@ -40,6 +40,9 @@ class ValidatedAccessToken:
     expires_at: datetime
     table_session_id: str | None = field(default=None, repr=False)
     token_id: str | None = field(default=None, repr=False)
+    # Trusted JWT header kid, captured only after signature validation. Used by
+    # the online member-token gate to enforce emergency key revocation despite JWKS caches.
+    key_id: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         for name, value in (
@@ -80,6 +83,8 @@ class ValidatedAccessToken:
                 raise ValueError("Token timestamps must be timezone-aware.")
         if self.expires_at <= self.issued_at:
             raise ValueError("Token expiry must be later than token issuance.")
+        if self.key_id is not None and (not isinstance(self.key_id, str) or not self.key_id or len(self.key_id) > 256):
+            raise ValueError("Signing key ID must be a bounded non-empty string when supplied.")
         if self.token_id is not None and (
             not isinstance(self.token_id, str)
             or not self.token_id
@@ -94,7 +99,7 @@ class ValidatedAccessToken:
             f"client_id=<redacted>, principal_kind={self.principal_kind.value!r}, "
             f"scopes={self.scopes!r}, issued_at={self.issued_at!r}, "
             f"expires_at={self.expires_at!r}, "
-            "table_session_id=<redacted>, token_id=<redacted>)"
+            "table_session_id=<redacted>, token_id=<redacted>, key_id=<redacted>)"
         )
 
 

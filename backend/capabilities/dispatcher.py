@@ -40,6 +40,15 @@ def _enforce_payload_limits(payload: Mapping[str, Any]) -> None:
     check_depth(payload)
 
 
+def _idempotency_scope(definition, context: ExecutionContext) -> str:
+    return (
+        f"{definition.capability_id}@{definition.version}:"
+        f"{context.actor.actor_id or context.actor.actor_type.value}:"
+        f"{context.tenant.business_id or 'public'}:"
+        f"{context.tenant.table_session_id or 'no-session'}"
+    )
+
+
 class CapabilityDispatcher:
     """Single execution path shared by future REST, MCP, bot and CLI adapters."""
 
@@ -56,6 +65,143 @@ class CapabilityDispatcher:
         self._idempotency_store = idempotency_store
         self._atomic_unit_of_work = atomic_unit_of_work
         self._guest_invocation_guard = guest_invocation_guard
+
+    @property
+    def registry(self) -> CapabilityRegistry:
+        """The canonical registry used for every capability resolution."""
+        return self._registry
+
+    def resolve_definition(self, *, capability_id: str, version: str):
+        """Resolve an exact capability contract for trusted orchestration adapters."""
+        return self._registry.resolve(capability_id, version)
+
+    def record_failure(self, *, definition, context: ExecutionContext, error: Exception) -> None:
+        """Persist a failure after an enclosing transaction has rolled back."""
+        if self._audit_sink is None:
+            raise CapabilityError(
+                "AUDIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        denied_codes = {
+            "ACTOR_NOT_ALLOWED", "TENANT_CONTEXT_INVALID", "PERMISSION_DENIED",
+            "CONSENT_REQUIRED", "CONFIRMATION_REQUIRED", "CAPABILITY_DISABLED",
+            "DISCLOSURE_PURPOSE_NOT_ALLOWED", "RISK_POLICY_INVALID",
+            "CONFIRMATION_ACTOR_MISMATCH", "CONFIRMATION_BINDING_MISMATCH",
+            "CONFIRMATION_EXPIRED", "CONFIRMATION_CHALLENGE_INVALID",
+            "CONFIRMATION_CHALLENGE_UNAVAILABLE", "CONFIRMATION_CONTEXT_INVALID",
+        }
+        outcome = "denied" if isinstance(error, CapabilityError) and error.code in denied_codes else "failed"
+        self._audit_sink.record(audit_event(definition, context, outcome))
+
+    def prepare_confirmation_request(
+        self,
+        *,
+        capability_id: str,
+        version: str,
+        input_data: Mapping[str, Any],
+        context: ExecutionContext,
+    ) -> Mapping[str, Any]:
+        """Validate and authorize a pending confirmation without executing the write.
+
+        Only the confirmation predicate is deferred. Actor, tenant, permission,
+        consent, availability, schema and rate-limit checks still run before a
+        durable challenge can be issued.
+        """
+        definition = self._registry.resolve(capability_id, version)
+        if definition.effect != Effect.WRITE or definition.confirmation.value == "none":
+            raise CapabilityError(
+                "CONFIRMATION_NOT_APPLICABLE",
+                "This capability does not use explicit write confirmation.",
+            )
+        if not context.request_id or not context.correlation_id or not context.channel:
+            raise CapabilityError("INVOCATION_CONTEXT_INVALID", "Trusted invocation metadata is incomplete.")
+        if not isinstance(input_data, Mapping):
+            raise CapabilityError("VALIDATION_ERROR", "Capability input must be an object.")
+        _enforce_payload_limits(input_data)
+        normalized_input = dict(input_data)
+        self._validator.validate(normalized_input, definition.input_schema)
+        self._policy.authorize(
+            definition, context, normalized_input,
+            require_confirmation=False,
+            require_idempotency=False,
+        )
+        if self._rate_limiter is None:
+            raise CapabilityError(
+                "RATE_LIMIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        self._rate_limiter.check(rate_limit_class=definition.rate_limit_class, context=context)
+        return normalized_input
+
+    def _replay_completed_for_consumed_challenge(
+        self,
+        *,
+        capability_id: str,
+        version: str,
+        input_data: Mapping[str, Any],
+        context: ExecutionContext,
+    ) -> CapabilityResult | None:
+        """Return a previously committed result after rechecking current authorization.
+
+        This path deliberately skips only the confirmation-evidence predicate.
+        The caller must already have locked and validated a consumed challenge
+        bound to this exact actor, tenant, capability, payload and idempotency key.
+        """
+        definition = self._registry.resolve(capability_id, version)
+        if definition.confirmation.value == "none" or definition.effect != Effect.WRITE:
+            raise CapabilityError(
+                "CONFIRMATION_REPLAY_NOT_APPLICABLE",
+                "Committed confirmation replay is not applicable to this capability.",
+            )
+        if not context.request_id or not context.correlation_id or not context.channel:
+            raise CapabilityError("INVOCATION_CONTEXT_INVALID", "Trusted invocation metadata is incomplete.")
+        if not isinstance(input_data, Mapping):
+            raise CapabilityError("VALIDATION_ERROR", "Capability input must be an object.")
+        _enforce_payload_limits(input_data)
+        normalized_input = dict(input_data)
+        self._validator.validate(normalized_input, definition.input_schema)
+        self._policy.authorize(
+            definition, context, normalized_input, require_confirmation=False,
+        )
+        if self._rate_limiter is None:
+            raise CapabilityError(
+                "RATE_LIMIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        self._rate_limiter.check(rate_limit_class=definition.rate_limit_class, context=context)
+        if self._audit_sink is None:
+            raise CapabilityError(
+                "AUDIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        if self._idempotency_store is None or not hasattr(self._idempotency_store, "get_completed_result"):
+            raise CapabilityError(
+                "IDEMPOTENCY_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        key = context.idempotency_key or context.request_id
+        result = self._idempotency_store.get_completed_result(
+            scope=_idempotency_scope(definition, context),
+            key=key,
+            fingerprint=payload_digest(normalized_input),
+        )
+        if result is None:
+            return None
+        self._audit_sink.record(audit_event(definition, context, "success"))
+        return CapabilityResult(
+            data=result,
+            meta={
+                "capability": definition.capability_id,
+                "version": definition.version,
+                "request_id": context.request_id,
+                "correlation_id": context.correlation_id,
+            },
+        )
 
     def invoke(self, *, capability_id: str, version: str,
                input_data: Mapping[str, Any], context: ExecutionContext) -> CapabilityResult:
@@ -112,12 +258,7 @@ class CapabilityDispatcher:
                 if self._idempotency_store is None:
                     raise CapabilityError("IDEMPOTENCY_BACKEND_UNAVAILABLE", "Capability execution is temporarily unavailable.", retryable=True)
                 key = context.idempotency_key or context.request_id
-                scope = (
-                    f"{definition.capability_id}@{definition.version}:"
-                    f"{context.actor.actor_id or context.actor.actor_type.value}:"
-                    f"{context.tenant.business_id or 'public'}:"
-                    f"{context.tenant.table_session_id or 'no-session'}"
-                )
+                scope = _idempotency_scope(definition, context)
                 if self._atomic_unit_of_work is None:
                     raise CapabilityError(
                         "AUDIT_TRANSACTION_UNAVAILABLE",

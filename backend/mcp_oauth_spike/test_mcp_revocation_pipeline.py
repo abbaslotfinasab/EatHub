@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import importlib.util
+import os
 import secrets
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -12,8 +13,9 @@ from django.test import TestCase, override_settings
 
 
 @skipUnless(
-    importlib.util.find_spec("oauthlib") is not None,
-    "OAuth spike dependencies are installed only in the isolated OAuth CI job",
+    importlib.util.find_spec("oauthlib") is not None
+    and os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
+    "OAuth provider tests run only with isolated OAuth settings",
 )
 class DotMcpRevocationPipelineIntegrationTests(TestCase):
     issuer = "https://auth.eathub.example/o"
@@ -50,6 +52,42 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             skip_authorization=True,
         )
 
+        from mcp_oauth_server.models import OAuthClient
+        cls.oauth_client = OAuthClient.objects.create(
+            client_id=cls.application.client_id,
+            display_name="MCP revocation integration client",
+            owner=cls.user,
+            environment=OAuthClient.Environment.PRODUCTION,
+            status=OAuthClient.Status.ACTIVE,
+            redirect_uris=[cls.redirect_uri],
+            resource_audiences=[cls.audience],
+            allowed_scopes=["eathub:mcp:read"],
+            require_consent=True,
+            dot_application=cls.application,
+            created_by=cls.user,
+            updated_by=cls.user,
+        )
+
+        # The runtime online gate requires the exact signing key in EatHub's registry.
+        from django.utils import timezone
+        from mcp_oauth_server.models import OAuthSigningKey
+        from mcp_oauth_server.signing import load_active_signing_key
+
+        signing_key = load_active_signing_key(
+            private_key_pem=cls.private_pem,
+            key_id="mcp-revocation-integration-key",
+        )
+        OAuthSigningKey.objects.create(
+            key_id="mcp-revocation-integration-key",
+            algorithm="RS256",
+            public_jwk=signing_key.public_jwk,
+            secret_reference="secret-manager://tests/mcp-revocation/versions/1",
+            status=OAuthSigningKey.Status.ACTIVE,
+            created_by=cls.user,
+            activated_by=cls.user,
+            activated_at=timezone.now(),
+        )
+
     def setUp(self):
         self.client.force_login(self.user)
         self._signing_settings = override_settings(
@@ -58,6 +96,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY=self.private_pem,
             MCP_OAUTH_JWT_KEY_ID="mcp-revocation-integration-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_PRIVATE_KEY_RESOLVER=lambda secret_reference: self.private_pem,
             MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={self.application.client_id: ("eathub:mcp:read",)},
         )
@@ -135,6 +174,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             "expected_client_id": self.application.client_id,
             "expected_audience": self.audience,
             "expected_scopes": frozenset({"eathub:mcp:read"}),
+            "expected_key_id": "mcp-revocation-integration-key",
         }
         self.assertTrue(runtime_dot_checker.is_active(**runtime_check_args))
 
@@ -218,12 +258,15 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         self.assertEqual(authenticated.context.client_id, self.application.client_id)
         self.assertEqual(len(resolver.calls), 1)
 
-        # Disabling a client is an online kill switch for already-issued JWTs.
-        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
-            self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
-            with self.assertRaises(AccessTokenValidationError):
-                authenticator.authenticate(bearer_token=bearer, **request_context)
-            self.assertEqual(len(resolver.calls), 1)
+        # The persisted EatHub registry is the online kill switch for issued JWTs.
+        from mcp_oauth_server.models import OAuthClient
+        OAuthClient.objects.filter(pk=self.oauth_client.pk).update(
+            status=OAuthClient.Status.DISABLED
+        )
+        self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
+        with self.assertRaises(AccessTokenValidationError):
+            authenticator.authenticate(bearer_token=bearer, **request_context)
+        self.assertEqual(len(resolver.calls), 1)
 
         checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
         stored = AccessToken.objects.get(token_checksum=checksum)

@@ -32,6 +32,7 @@ def validated_token(issuer=ISSUER, principal_kind=TokenPrincipalKind.RESTAURANT_
         issued_at=now,
         expires_at=now.replace(year=now.year + 1),
         token_id="token-123",
+        key_id="managed-key-1",
     )
 
 
@@ -54,8 +55,8 @@ class FakeActivityChecker:
         self.error = error
         self.calls = []
 
-    def is_active(self, *, bearer_token, client_id, audience, scopes):
-        self.calls.append((bearer_token, client_id, audience, scopes))
+    def is_active(self, *, bearer_token, client_id, audience, scopes, key_id):
+        self.calls.append((bearer_token, client_id, audience, scopes, key_id))
         if self.error:
             raise self.error
         return self.active
@@ -119,6 +120,33 @@ class RuntimeMemberRevocationTests(TestCase):
 
         self.assertEqual(result.issuer, ISSUER)
         self.assertEqual(len(checker.calls), 1)
+
+
+    def test_member_token_without_verified_key_id_is_rejected_before_activity_lookup(self):
+        delegate = FakeValidator(result=validated_token())
+        delegate.result = ValidatedAccessToken(
+            issuer=ISSUER,
+            subject="member-123",
+            audience=AUDIENCE,
+            client_id="registered-client",
+            principal_kind=TokenPrincipalKind.RESTAURANT_MEMBER,
+            scopes=frozenset({"eathub:mcp:read"}),
+            issued_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc).replace(year=datetime.now(timezone.utc).year + 1),
+            token_id="token-no-kid",
+        )
+        checker = FakeActivityChecker(active=True)
+        validator = MemberRevocationAwareValidator(
+            delegate=delegate, member_issuer=ISSUER,
+            guest_issuers=frozenset({GUEST_ISSUER}), activity_checker=checker,
+        )
+        with self.assertRaises(AccessTokenValidationError):
+            validator.validate_access_token(
+                bearer_token="opaque-to-this-layer",
+                expected_issuer=ISSUER,
+                expected_audience=AUDIENCE,
+            )
+        self.assertEqual(checker.calls, [])
 
     def test_revoked_member_token_is_rejected(self):
         delegate = FakeValidator()
