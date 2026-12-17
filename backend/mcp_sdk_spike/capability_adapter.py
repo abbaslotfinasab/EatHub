@@ -212,10 +212,16 @@ class McpCapabilityAdapter:
                         "CONFIRMATION_REQUIRED",
                         "This operation requires confirmation in EatHub before it can execute.",
                     )
+                normalized_input = self._dispatcher.prepare_confirmation_request(
+                    capability_id=definition.capability_id,
+                    version=definition.version,
+                    input_data=arguments,
+                    context=execution_context,
+                )
                 pending = self._confirmation_coordinator.create_pending_confirmation(
                     capability_id=definition.capability_id,
                     version=definition.version,
-                    input_data=dict(arguments),
+                    input_data=dict(normalized_input),
                     context=execution_context,
                     effect=definition.effect,
                 )
