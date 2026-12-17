@@ -84,12 +84,44 @@ class ConfirmationEvidenceServiceTests(TestCase):
             )
         self.assertEqual(error.exception.code, "CONFIRMATION_BINDING_MISMATCH")
 
-    def test_challenge_can_be_approved_only_once(self):
+    def test_same_actor_can_retry_approval_idempotently(self):
+        locator, _ = self._issue()
+        first = self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        second = self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(first.status, ConfirmationChallenge.Status.APPROVED)
+        self.assertEqual(second.status, ConfirmationChallenge.Status.APPROVED)
+        self.assertEqual(first.approved_at, second.approved_at)
+
+    def test_different_actor_cannot_retry_an_existing_approval(self):
         locator, _ = self._issue()
         self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
         with self.assertRaises(CapabilityError) as error:
+            self.service.approve(locator=locator, authenticated_actor=self.other_actor, tenant=self.tenant)
+        self.assertEqual(error.exception.code, "CONFIRMATION_ACTOR_MISMATCH")
+
+    def test_consumed_approval_retry_is_idempotent_for_same_actor(self):
+        locator, challenge = self._issue()
+        approved = self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        ConfirmationChallenge.objects.filter(pk=challenge.pk).update(
+            status=ConfirmationChallenge.Status.CONSUMED,
+            consumed_at=timezone.now(),
+        )
+        retried = self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        self.assertEqual(retried.status, ConfirmationChallenge.Status.CONSUMED)
+        self.assertEqual(retried.approved_at, approved.approved_at)
+
+    def test_expired_approved_challenge_is_not_reactivated_by_retry(self):
+        locator, challenge = self._issue()
+        self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
+        ConfirmationChallenge.objects.filter(pk=challenge.pk).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        with self.assertRaises(CapabilityError) as error:
             self.service.approve(locator=locator, authenticated_actor=self.actor, tenant=self.tenant)
-        self.assertEqual(error.exception.code, "CONFIRMATION_CHALLENGE_UNAVAILABLE")
+        self.assertEqual(error.exception.code, "CONFIRMATION_EXPIRED")
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.status, ConfirmationChallenge.Status.EXPIRED)
 
     def test_pending_or_approved_challenge_can_be_revoked_once(self):
         locator, challenge = self._issue()
