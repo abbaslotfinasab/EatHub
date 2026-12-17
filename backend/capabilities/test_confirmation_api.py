@@ -7,7 +7,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from accounts.tenant_context import BusinessAccessDenied
 from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorType
+from capabilities.types import ActorType, CapabilityResult
 
 
 LOCATOR = "a" * 43
@@ -20,14 +20,17 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.challenge = SimpleNamespace(
+            pk=12,
             actor_id="42",
-            business_id="business-7",
+            business_id="7",
             table_session_id=None,
             expires_at=timezone.now() + timedelta(minutes=4),
             status=ConfirmationChallenge.Status.PENDING,
             capability_id="orders.update_status",
             capability_version="1.0.0",
-            operation_summary={"title": "Update order", "status": "ready"},
+            operation_summary={"title": "Update order status", "order_id": 91, "target_status": "ready"},
+            execution_payload={"order_id": 91, "status": "ready"},
+            idempotency_key="confirmation:12:server-generated",
             approved_at=timezone.now(),
         )
         self.challenge_model_get = patch(
@@ -48,55 +51,97 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["operation"], self.challenge.operation_summary)
+        self.assertEqual(response.data["status"], ConfirmationChallenge.Status.PENDING)
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
-        self.tenant_resolver_mock.assert_called_once_with(
-            user=self.user,
-            business_id="business-7",
-        )
+        self.tenant_resolver_mock.assert_called_once_with(user=self.user, business_id="7")
+
+    def test_consumed_challenge_get_returns_completed_state(self):
+        self.challenge.status = ConfirmationChallenge.Status.CONSUMED
+        response = self.client.get(URL)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "completed")
+        self.assertNotIn("execution_payload", response.data)
 
     def test_other_actor_cannot_read_challenge(self):
         self.user.pk = 99
-
         response = self.client.get(URL)
-
         self.assertEqual(response.status_code, 404)
         self.tenant_resolver_mock.assert_not_called()
 
     def test_tenant_membership_is_rechecked_before_read(self):
         self.tenant_resolver_mock.side_effect = BusinessAccessDenied()
-
         response = self.client.get(URL)
-
         self.assertEqual(response.status_code, 404)
 
+    @patch("capabilities.presentation.confirmation_api._build_confirmation_dispatcher")
+    @patch("capabilities.presentation.confirmation_api.DjangoConfirmationExecutor.execute")
     @patch("capabilities.presentation.confirmation_api.ConfirmationEvidenceService")
-    def test_post_approves_using_authenticated_actor_and_resolved_tenant(self, service_class):
-        service_class.return_value.approve.return_value = SimpleNamespace(
-            status=ConfirmationChallenge.Status.APPROVED,
-            approved_at=self.challenge.approved_at,
+    def test_post_approves_and_executes_with_stored_payload_and_server_key(
+        self, service_class, execute, dispatcher_builder,
+    ):
+        service_class.return_value.approve.return_value = self.challenge
+        execute.return_value = CapabilityResult(
+            data={"id": 91, "status": "ready"},
+            meta={"capability": "orders.update_status", "version": "1.0.0"},
         )
+        dispatcher_builder.return_value = object()
 
-        response = self.client.post(URL, {}, format="json")
+        response = self.client.post(URL, {"status": "cancelled"}, format="json")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["status"], ConfirmationChallenge.Status.APPROVED)
-        kwargs = service_class.return_value.approve.call_args.kwargs
-        self.assertEqual(kwargs["locator"], LOCATOR)
-        self.assertEqual(kwargs["authenticated_actor"].actor_id, "42")
-        self.assertEqual(kwargs["authenticated_actor"].actor_type, ActorType.RESTAURANT_MEMBER)
-        self.assertEqual(kwargs["tenant"].business_id, "7")
+        self.assertEqual(response.data["status"], "completed")
+        self.assertEqual(response.data["result"], {"id": 91, "status": "ready"})
+        approve_kwargs = service_class.return_value.approve.call_args.kwargs
+        self.assertEqual(approve_kwargs["locator"], LOCATOR)
+        self.assertEqual(approve_kwargs["authenticated_actor"].actor_id, "42")
+        self.assertEqual(approve_kwargs["authenticated_actor"].actor_type, ActorType.RESTAURANT_MEMBER)
+        self.assertEqual(approve_kwargs["tenant"].business_id, "7")
+        execute_kwargs = execute.call_args.kwargs
+        self.assertEqual(execute_kwargs["input_data"], self.challenge.execution_payload)
+        self.assertEqual(execute_kwargs["context"].idempotency_key, self.challenge.idempotency_key)
+        self.assertEqual(execute_kwargs["context"].actor.actor_id, "42")
+        self.assertEqual(execute_kwargs["context"].tenant.business_id, "7")
+        self.assertEqual(execute_kwargs["locator"], LOCATOR)
+        self.assertEqual(execute_kwargs["dispatcher"], dispatcher_builder.return_value)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response["Referrer-Policy"], "no-referrer")
+
+    @patch("capabilities.presentation.confirmation_api.DjangoConfirmationExecutor.execute")
+    @patch("capabilities.presentation.confirmation_api.ConfirmationEvidenceService")
+    def test_post_fails_closed_for_unsupported_or_unpersisted_execution(
+        self, service_class, execute,
+    ):
+        self.challenge.execution_payload = None
+        service_class.return_value.approve.return_value = self.challenge
+        response = self.client.post(URL, {}, format="json")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["code"], "CONFIRMATION_EXECUTION_UNSUPPORTED")
+        execute.assert_not_called()
+
+    @patch("capabilities.presentation.confirmation_api._build_confirmation_dispatcher")
+    @patch("capabilities.presentation.confirmation_api.DjangoConfirmationExecutor.execute")
+    @patch("capabilities.presentation.confirmation_api.ConfirmationEvidenceService")
+    def test_duplicate_post_returns_executor_replay_result(
+        self, service_class, execute, dispatcher_builder,
+    ):
+        self.challenge.status = ConfirmationChallenge.Status.CONSUMED
+        service_class.return_value.approve.return_value = self.challenge
+        execute.return_value = CapabilityResult(
+            data={"id": 91, "status": "ready"},
+            meta={"capability": "orders.update_status", "version": "1.0.0"},
+        )
+        response = self.client.post(URL, {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["result"], {"id": 91, "status": "ready"})
+        execute.assert_called_once()
 
     def test_table_session_challenges_fail_closed(self):
         self.challenge.table_session_id = "table-session-1"
-
         response = self.client.get(URL)
-
         self.assertEqual(response.status_code, 404)
 
     def test_anonymous_request_cannot_read_confirmation(self):
         self.client.force_authenticate(user=None)
-
         response = self.client.get(URL)
-
         self.assertEqual(response.status_code, 401)
