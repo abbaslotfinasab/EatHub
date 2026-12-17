@@ -1,6 +1,6 @@
 from threading import Event, Thread
 
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
 from django.test import TestCase, TransactionTestCase
 
 from capabilities.confirmation import ConfirmationEvidenceService
@@ -226,6 +226,29 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
             AuditEvent.objects.filter(
                 correlation_id=revoked_context.correlation_id,
                 outcome="denied",
+            ).count(),
+            1,
+        )
+
+    def test_consumed_challenge_without_committed_result_fails_closed(self):
+        with transaction.atomic():
+            self.evidence.consume_for_execution(
+                locator=self.locator,
+                actor=self.actor,
+                tenant=self.tenant,
+                capability_id="orders.update_status",
+                version="1.0.0",
+                input_digest=payload_digest(self.input_data),
+                idempotency_key=self.context.idempotency_key,
+            )
+        with self.assertRaises(CapabilityError) as raised:
+            self.execute()
+        self.assertEqual(raised.exception.code, "CONFIRMATION_REPLAY_UNAVAILABLE")
+        self.assertEqual(self.handler_calls, [])
+        self.assertEqual(
+            AuditEvent.objects.filter(
+                correlation_id=self.context.correlation_id,
+                outcome="failed",
             ).count(),
             1,
         )
