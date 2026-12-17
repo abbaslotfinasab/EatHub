@@ -6,8 +6,9 @@ from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
 from accounts.tenant_context import BusinessAccessDenied
+from capabilities.dispatcher import CapabilityResult
 from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorType, CapabilityResult
+from capabilities.types import ActorType
 
 
 LOCATOR = "a" * 43
