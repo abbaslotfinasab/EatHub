@@ -16,6 +16,8 @@ from capabilities.types import (
     Availability,
     Effect,
     ExecutionContext,
+    ConfirmationMode,
+    IdempotencyMode,
     Risk,
     TenantContext,
     TenantMode,
@@ -35,7 +37,12 @@ class _Result:
 class _Dispatcher:
     def __init__(self):
         self.calls = []
+        self.prepare_calls = []
         self.thread_ids = []
+
+    def prepare_confirmation_request(self, **kwargs):
+        self.prepare_calls.append(kwargs)
+        return dict(kwargs["input_data"])
 
     def invoke(self, **kwargs):
         self.thread_ids.append(threading.get_ident())
@@ -251,6 +258,132 @@ class McpCapabilityAdapterTests(unittest.TestCase):
             adapter, _dispatcher = self._build(
                 availability=Availability.PROPOSED
             )
+            async with Client(adapter.build_server(), mode="auto") as client:
+                listed = await client.list_tools()
+                self.assertEqual(listed.tools, [])
+
+        asyncio.run(run())
+
+    def test_confirmation_only_write_is_published_only_with_coordinator_and_returns_pending(self):
+        class Coordinator:
+            def __init__(self):
+                self.calls = []
+
+            def create_pending_confirmation(self, **kwargs):
+                self.calls.append(kwargs)
+                return {
+                    "status": "confirmation_required",
+                    "confirmation_url": "https://eathub.example/confirm/opaque-locator",
+                    "operation": {"title": "Update order status", "order_id": 91, "target_status": "ready"},
+                }
+
+        registry = CapabilityRegistry()
+        registry.register(CapabilityDefinition(
+            capability_id="orders.update_status",
+            version="1.0.0",
+            summary="Update an order status",
+            description="Request a confirmed order status transition.",
+            input_schema={
+                "type": "object",
+                "required": ["order_id", "status"],
+                "properties": {
+                    "order_id": {"type": "integer", "minimum": 1},
+                    "status": {"type": "string", "enum": ["ready", "cancelled"]},
+                },
+                "additionalProperties": False,
+            },
+            output_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=lambda *_: {},
+            allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+            tenant_mode=TenantMode.REQUIRED,
+            effect=Effect.WRITE,
+            risk=Risk.HIGH,
+            required_scopes=frozenset({"orders.update"}),
+            confirmation=ConfirmationMode.EXPLICIT_USER,
+            idempotency=IdempotencyMode.REQUIRED,
+            allowed_disclosure_purposes=frozenset({"restaurant_order_management"}),
+            availability=Availability.CONFIRMATION_ONLY,
+        ))
+        dispatcher = _Dispatcher()
+        context_factory = _ContextFactory()
+        context_factory.context = ExecutionContext(
+            actor=ActorContext(
+                actor_type=ActorType.RESTAURANT_MEMBER,
+                actor_id="user-7",
+                permissions=frozenset({"orders.update"}),
+            ),
+            tenant=TenantContext(business_id="business-3"),
+            channel="mcp",
+            disclosure_purpose="restaurant_order_management",
+            request_id="request-confirmation",
+            correlation_id="correlation-confirmation",
+        )
+        coordinator = Coordinator()
+        adapter = McpCapabilityAdapter(
+            registry=registry,
+            dispatcher=dispatcher,
+            context_factory=context_factory,
+            schema_validator=JsonSchema202012Validator(),
+            oauth_scope_policy=OAuthScopePolicy((
+                OAuthScopeRequirement(
+                    capability_id="orders.update_status",
+                    required_scopes=frozenset({"orders:write"}),
+                ),
+            )),
+            publication_allowlist={
+                "orders.update_status": ("orders.update_status", "1.0.0")
+            },
+            confirmation_coordinator=coordinator,
+        )
+
+        async def run():
+            async with Client(adapter.build_server(), mode="auto") as client:
+                listed = await client.list_tools()
+                self.assertEqual([tool.name for tool in listed.tools], ["orders.update_status"])
+                result = await client.call_tool(
+                    "orders.update_status",
+                    {"order_id": 91, "status": "ready"},
+                )
+                self.assertFalse(result.is_error)
+                self.assertEqual(result.structured_content["status"], "confirmation_required")
+                self.assertEqual(len(dispatcher.prepare_calls), 1)
+                self.assertEqual(dispatcher.calls, [])
+                self.assertEqual(len(coordinator.calls), 1)
+                self.assertEqual(coordinator.calls[0]["input_data"], {"order_id": 91, "status": "ready"})
+
+        asyncio.run(run())
+
+    def test_confirmation_only_write_is_not_published_without_coordinator(self):
+        registry = CapabilityRegistry()
+        registry.register(CapabilityDefinition(
+            capability_id="orders.update_status",
+            version="1.0.0",
+            summary="Update an order status",
+            description="Request a confirmed order status transition.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            output_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            handler=lambda *_: {},
+            allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+            tenant_mode=TenantMode.REQUIRED,
+            effect=Effect.WRITE,
+            risk=Risk.HIGH,
+            confirmation=ConfirmationMode.EXPLICIT_USER,
+            idempotency=IdempotencyMode.REQUIRED,
+            allowed_disclosure_purposes=frozenset({"restaurant_order_management"}),
+            availability=Availability.CONFIRMATION_ONLY,
+        ))
+        adapter = McpCapabilityAdapter(
+            registry=registry,
+            dispatcher=_Dispatcher(),
+            context_factory=_ContextFactory(),
+            schema_validator=JsonSchema202012Validator(),
+            oauth_scope_policy=OAuthScopePolicy(()),
+            publication_allowlist={
+                "orders.update_status": ("orders.update_status", "1.0.0")
+            },
+        )
+
+        async def run():
             async with Client(adapter.build_server(), mode="auto") as client:
                 listed = await client.list_tools()
                 self.assertEqual(listed.tools, [])
