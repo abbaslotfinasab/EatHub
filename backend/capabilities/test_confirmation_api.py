@@ -1,4 +1,5 @@
 from datetime import timedelta
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -32,6 +33,8 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
             operation_summary={"title": "Update order status", "order_id": 91, "target_status": "ready"},
             execution_payload={"order_id": 91, "status": "ready"},
             idempotency_key="confirmation:12:server-generated",
+            idempotency_digest=sha256(b"confirmation:12:server-generated").hexdigest(),
+            input_digest="b" * 64,
             approved_at=timezone.now(),
         )
         self.challenge_model_get = patch(
@@ -57,12 +60,46 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
         self.tenant_resolver_mock.assert_called_once_with(user=self.user, business_id="7")
 
-    def test_consumed_challenge_get_returns_completed_state(self):
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.filter")
+    def test_consumed_challenge_get_returns_only_committed_allowlisted_result(self, records):
         self.challenge.status = ConfirmationChallenge.Status.CONSUMED
+        self.challenge.input_digest = __import__(
+            "capabilities.types", fromlist=["payload_digest"]
+        ).payload_digest(self.challenge.execution_payload)
+        records.return_value.first.return_value = SimpleNamespace(
+            completed_at=timezone.now(),
+            fingerprint=self.challenge.input_digest,
+            result={"id": 91, "status": "ready"},
+        )
+
         response = self.client.get(URL)
+
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "completed")
+        self.assertEqual(response.data["result"], {"id": 91, "status": "ready"})
         self.assertNotIn("execution_payload", response.data)
+        records.assert_called_once_with(
+            scope="orders.update_status@1.0.0:42:7:no-session",
+            key=self.challenge.idempotency_key,
+        )
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.filter")
+    def test_consumed_challenge_hides_missing_or_invalid_stored_result(self, records):
+        self.challenge.status = ConfirmationChallenge.Status.CONSUMED
+        self.challenge.input_digest = __import__(
+            "capabilities.types", fromlist=["payload_digest"]
+        ).payload_digest(self.challenge.execution_payload)
+        records.return_value.first.return_value = SimpleNamespace(
+            completed_at=timezone.now(),
+            fingerprint=self.challenge.input_digest,
+            result={"id": 91, "customer_phone": "must-not-leak"},
+        )
+
+        response = self.client.get(URL)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "completed")
+        self.assertIsNone(response.data["result"])
 
     def test_other_actor_cannot_read_challenge(self):
         self.user.pk = 99
