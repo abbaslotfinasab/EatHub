@@ -127,6 +127,40 @@ class ConfirmationEvidenceService:
             challenge.save(update_fields=("status", "approved_at", "approved_by_actor_id"))
             return challenge
 
+    def revoke(
+        self,
+        *,
+        locator: str,
+        authenticated_actor: ActorContext,
+        tenant: TenantContext,
+    ) -> ConfirmationChallenge:
+        """Allow the same authenticated actor to invalidate an unconsumed challenge."""
+        if not authenticated_actor.actor_id:
+            raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "Sign in to revoke this operation.")
+        with transaction.atomic():
+            try:
+                challenge = ConfirmationChallenge.objects.select_for_update().get(
+                    locator_digest=_locator_digest(locator)
+                )
+            except ConfirmationChallenge.DoesNotExist as exc:
+                raise CapabilityError("CONFIRMATION_CHALLENGE_INVALID", "The confirmation challenge is invalid.") from exc
+
+            if (
+                challenge.actor_id != authenticated_actor.actor_id
+                or challenge.business_id != tenant.business_id
+                or challenge.table_session_id != tenant.table_session_id
+            ):
+                raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "This confirmation belongs to another account or context.")
+            if challenge.status not in (
+                ConfirmationChallenge.Status.PENDING,
+                ConfirmationChallenge.Status.APPROVED,
+            ):
+                raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request can no longer be revoked.")
+
+            challenge.status = ConfirmationChallenge.Status.REVOKED
+            challenge.save(update_fields=("status",))
+            return challenge
+
     def consume_for_execution(
         self,
         *,
