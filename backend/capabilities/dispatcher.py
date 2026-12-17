@@ -66,6 +66,28 @@ class CapabilityDispatcher:
         self._atomic_unit_of_work = atomic_unit_of_work
         self._guest_invocation_guard = guest_invocation_guard
 
+    def resolve_definition(self, *, capability_id: str, version: str):
+        """Resolve an exact capability contract for trusted orchestration adapters."""
+        return self._registry.resolve(capability_id, version)
+
+    def record_failure(self, *, definition, context: ExecutionContext, error: Exception) -> None:
+        """Persist a failure after an enclosing transaction has rolled back."""
+        if self._audit_sink is None:
+            raise CapabilityError(
+                "AUDIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        denied_codes = {
+            "ACTOR_NOT_ALLOWED", "TENANT_CONTEXT_INVALID", "PERMISSION_DENIED",
+            "CONSENT_REQUIRED", "CONFIRMATION_REQUIRED", "CAPABILITY_DISABLED",
+            "DISCLOSURE_PURPOSE_NOT_ALLOWED", "RISK_POLICY_INVALID",
+            "CONFIRMATION_ACTOR_MISMATCH", "CONFIRMATION_BINDING_MISMATCH",
+            "CONFIRMATION_EXPIRED", "CONFIRMATION_CHALLENGE_INVALID",
+        }
+        outcome = "denied" if isinstance(error, CapabilityError) and error.code in denied_codes else "failed"
+        self._audit_sink.record(audit_event(definition, context, outcome))
+
     def replay_completed(
         self,
         *,
