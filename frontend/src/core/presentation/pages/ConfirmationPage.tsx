@@ -3,7 +3,6 @@ import { useParams } from "react-router-dom";
 import {
     Alert,
     Box,
-    Button,
     Card,
     CardContent,
     CircularProgress,
@@ -147,12 +146,6 @@ export const ConfirmationPage = () => {
                                     {approving ? <CircularProgress size={22} color="inherit" /> : "تأیید این عملیات"}
                                 </Button>
                             </>
-                        )}
-
-                        {approved && (
-                            <Button variant="outlined" onClick={() => window.close()}>
-                                بستن صفحه
-                            </Button>
                         )}
                     </Stack>
                 </CardContent>
