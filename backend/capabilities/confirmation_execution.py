@@ -71,6 +71,16 @@ class DjangoConfirmationExecutor:
                 challenge = self._evidence_service.lock_challenge_for_execution(
                     locator=locator,
                 )
+                if (
+                    not isinstance(challenge.execution_payload, Mapping)
+                    or dict(challenge.execution_payload) != dict(input_data)
+                    or not challenge.idempotency_key
+                    or challenge.idempotency_key != context.idempotency_key
+                ):
+                    raise CapabilityError(
+                        "CONFIRMATION_BINDING_MISMATCH",
+                        "The stored confirmation payload does not match this execution.",
+                    )
                 if challenge.status == ConfirmationChallenge.Status.CONSUMED:
                     self._evidence_service.assert_consumed_binding(
                         challenge=challenge,

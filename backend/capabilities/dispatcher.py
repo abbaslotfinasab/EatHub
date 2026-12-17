@@ -89,6 +89,47 @@ class CapabilityDispatcher:
         outcome = "denied" if isinstance(error, CapabilityError) and error.code in denied_codes else "failed"
         self._audit_sink.record(audit_event(definition, context, outcome))
 
+    def prepare_confirmation_request(
+        self,
+        *,
+        capability_id: str,
+        version: str,
+        input_data: Mapping[str, Any],
+        context: ExecutionContext,
+    ) -> Mapping[str, Any]:
+        """Validate and authorize a pending confirmation without executing the write.
+
+        Only the confirmation predicate is deferred. Actor, tenant, permission,
+        consent, availability, schema and rate-limit checks still run before a
+        durable challenge can be issued.
+        """
+        definition = self._registry.resolve(capability_id, version)
+        if definition.effect != Effect.WRITE or definition.confirmation.value == "none":
+            raise CapabilityError(
+                "CONFIRMATION_NOT_APPLICABLE",
+                "This capability does not use explicit write confirmation.",
+            )
+        if not context.request_id or not context.correlation_id or not context.channel:
+            raise CapabilityError("INVOCATION_CONTEXT_INVALID", "Trusted invocation metadata is incomplete.")
+        if not isinstance(input_data, Mapping):
+            raise CapabilityError("VALIDATION_ERROR", "Capability input must be an object.")
+        _enforce_payload_limits(input_data)
+        normalized_input = dict(input_data)
+        self._validator.validate(normalized_input, definition.input_schema)
+        self._policy.authorize(
+            definition, context, normalized_input,
+            require_confirmation=False,
+            require_idempotency=False,
+        )
+        if self._rate_limiter is None:
+            raise CapabilityError(
+                "RATE_LIMIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        self._rate_limiter.check(rate_limit_class=definition.rate_limit_class, context=context)
+        return normalized_input
+
     def _replay_completed_for_consumed_challenge(
         self,
         *,

@@ -99,8 +99,16 @@ class ConfirmationChallenge(models.Model):
     business_id = models.CharField(max_length=64, null=True, blank=True)
     table_session_id = models.CharField(max_length=255, null=True, blank=True)
     idempotency_digest = models.CharField(max_length=64)
+    # This is an internal deduplication key, not an authorization credential.
+    idempotency_key = models.CharField(max_length=128, blank=True, default="")
+    # Only explicitly supported capability schemas may populate this field.
+    execution_payload = models.JSONField(null=True, blank=True)
     operation_summary = models.JSONField()
-    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
     expires_at = models.DateTimeField()
     approved_at = models.DateTimeField(null=True, blank=True)
     approved_by_actor_id = models.CharField(max_length=255, null=True, blank=True)
@@ -110,6 +118,12 @@ class ConfirmationChallenge(models.Model):
     class Meta:
         db_table = "capability_confirmation_challenge"
         indexes = [
-            models.Index(fields=("status", "expires_at"), name="cap_confirm_status_exp_ix"),
-            models.Index(fields=("actor_id", "status"), name="cap_confirm_actor_st_ix"),
+            models.Index(
+                fields=("status", "expires_at"),
+                name="cap_confirm_status_exp_ix",
+            ),
+            models.Index(
+                fields=("actor_id", "status"),
+                name="cap_confirm_actor_st_ix",
+            ),
         ]

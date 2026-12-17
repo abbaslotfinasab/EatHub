@@ -67,8 +67,11 @@ class ConfirmationExecutionFixture:
             description="Applies one authorized restaurant order status transition.",
             input_schema={
                 "type": "object",
-                "required": ["status"],
-                "properties": {"status": {"type": "string", "enum": ["ready", "cancelled"]}},
+                "required": ["order_id", "status"],
+                "properties": {
+                    "order_id": {"type": "integer", "minimum": 1},
+                    "status": {"type": "string", "enum": ["ready", "cancelled"]},
+                },
                 "additionalProperties": False,
             },
             output_schema={
@@ -103,7 +106,15 @@ class ConfirmationExecutionFixture:
             permissions=frozenset({"orders.update"}),
         )
         self.tenant = TenantContext(business_id="business-9")
-        self.input_data = {"status": "ready"}
+        self.input_data = {"order_id": 42, "status": "ready"}
+        self.locator, self.challenge = self.evidence.issue(
+            capability_id="orders.update_status",
+            version="1.0.0",
+            input_digest=payload_digest(self.input_data),
+            execution_payload=self.input_data,
+            actor=self.actor,
+            tenant=self.tenant,
+        )
         self.context = ExecutionContext(
             actor=self.actor,
             tenant=self.tenant,
@@ -111,20 +122,7 @@ class ConfirmationExecutionFixture:
             disclosure_purpose="restaurant_operations",
             request_id="confirmed-request-1",
             correlation_id="confirmed-correlation-1",
-            idempotency_key="confirmed-idempotency-1",
-        )
-        self.locator, self.challenge = self.evidence.issue(
-            capability_id="orders.update_status",
-            version="1.0.0",
-            input_digest=payload_digest(self.input_data),
-            actor=self.actor,
-            tenant=self.tenant,
-            idempotency_key=self.context.idempotency_key,
-            operation_summary={
-                "action": "Update order status",
-                "order": "Order #42",
-                "new_status": "ready",
-            },
+            idempotency_key=self.challenge.idempotency_key,
         )
         self.evidence.approve(
             locator=self.locator,
@@ -150,7 +148,7 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
     def test_consumption_domain_write_idempotency_and_success_audit_commit_together(self):
         result = self.execute()
         self.assertEqual(result.data, {"status": "ready"})
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.challenge.refresh_from_db()
         self.assertEqual(self.challenge.status, ConfirmationChallenge.Status.CONSUMED)
         self.assertEqual(
@@ -187,7 +185,7 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
         second = self.execute(context=retry_context)
         self.assertEqual(first.data, second.data)
         self.assertEqual(second.meta["request_id"], "confirmed-request-retry")
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.challenge.refresh_from_db()
         self.assertEqual(self.challenge.status, ConfirmationChallenge.Status.CONSUMED)
         self.assertEqual(
@@ -198,9 +196,9 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
     def test_consumed_challenge_cannot_replay_a_different_payload(self):
         self.execute()
         with self.assertRaises(CapabilityError) as raised:
-            self.execute(input_data={"status": "cancelled"})
+            self.execute(input_data={"order_id": 42, "status": "cancelled"})
         self.assertEqual(raised.exception.code, "CONFIRMATION_BINDING_MISMATCH")
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.assertEqual(AuditEvent.objects.filter(outcome="denied").count(), 1)
 
     def test_committed_retry_rechecks_current_permissions(self):
@@ -221,7 +219,7 @@ class DjangoConfirmationExecutionTests(ConfirmationExecutionFixture, TestCase):
         with self.assertRaises(CapabilityError) as raised:
             self.execute(context=revoked_context)
         self.assertEqual(raised.exception.code, "PERMISSION_DENIED")
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.assertEqual(
             AuditEvent.objects.filter(
                 correlation_id=revoked_context.correlation_id,
@@ -343,6 +341,6 @@ class PostgreSQLConfirmationExecutionConcurrencyTests(
         self.assertFalse(second.is_alive())
         self.assertEqual(errors, [])
         self.assertEqual(results, [{"status": "ready"}, {"status": "ready"}])
-        self.assertEqual(self.handler_calls, [{"status": "ready"}])
+        self.assertEqual(self.handler_calls, [{"order_id": 42, "status": "ready"}])
         self.assertEqual(IdempotencyRecord.objects.filter(scope="domain-order-write").count(), 1)
         self.assertEqual(AuditEvent.objects.filter(outcome="success").count(), 2)

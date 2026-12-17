@@ -33,6 +33,7 @@ from mcp_sdk_spike.token_validation_contract import (
 from capabilities.types import (
     Availability,
     CapabilityError,
+    ConfirmationMode,
     Effect,
     ExecutionContext,
 )
@@ -100,19 +101,28 @@ class McpCapabilityAdapter:
         schema_validator: SchemaValidator,
         oauth_scope_policy: OAuthScopePolicy,
         publication_allowlist: Mapping[str, tuple[str, str]],
+        confirmation_coordinator=None,
     ) -> None:
         self._registry = registry
         self._dispatcher = dispatcher
         self._context_factory = context_factory
         self._schema_validator = schema_validator
         self._oauth_scope_policy = oauth_scope_policy
+        self._confirmation_coordinator = confirmation_coordinator
         self._published: dict[str, CapabilityDefinition] = {}
 
         for tool_name, (capability_id, version) in publication_allowlist.items():
             if tool_name != capability_id:
                 raise ValueError("MCP tool names must preserve the canonical capability ID.")
             definition = registry.resolve(capability_id, version)
-            if definition.availability != Availability.IMPLEMENTED:
+            if definition.availability == Availability.IMPLEMENTED:
+                pass
+            elif not (
+                definition.availability == Availability.CONFIRMATION_ONLY
+                and confirmation_coordinator is not None
+                and definition.effect == Effect.WRITE
+                and definition.confirmation != ConfirmationMode.NONE
+            ):
                 continue
             if tool_name in self._published:
                 raise ValueError("Duplicate MCP tool publication mapping.")
@@ -198,6 +208,40 @@ class McpCapabilityAdapter:
             # The low-level SDK does not validate inputSchema. Validate against
             # the canonical schema here, then let Dispatcher revalidate it.
             self._schema_validator.validate(arguments, definition.input_schema)
+
+            if (
+                definition.effect == Effect.WRITE
+                and definition.confirmation != ConfirmationMode.NONE
+                and execution_context.confirmation is None
+            ):
+                if self._confirmation_coordinator is None:
+                    raise CapabilityError(
+                        "CONFIRMATION_REQUIRED",
+                        "This operation requires confirmation in EatHub before it can execute.",
+                    )
+                normalized_input = self._dispatcher.prepare_confirmation_request(
+                    capability_id=definition.capability_id,
+                    version=definition.version,
+                    input_data=arguments,
+                    context=execution_context,
+                )
+                pending = self._confirmation_coordinator.create_pending_confirmation(
+                    capability_id=definition.capability_id,
+                    version=definition.version,
+                    input_data=dict(normalized_input),
+                    context=execution_context,
+                    effect=definition.effect,
+                )
+                return CallToolResult(
+                    content=[
+                        TextContent(
+                            type="text",
+                            text="Review and approve this operation in EatHub to continue.",
+                        )
+                    ],
+                    structured_content=pending,
+                    is_error=False,
+                )
 
             result = self._dispatcher.invoke(
                 capability_id=definition.capability_id,

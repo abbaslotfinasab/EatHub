@@ -49,6 +49,7 @@ class IdempotencyMode(StrEnum):
 
 class Availability(StrEnum):
     PROPOSED = "proposed"
+    CONFIRMATION_ONLY = "confirmation_only"
     IMPLEMENTED = "implemented"
     DEPRECATED = "deprecated"
     DISABLED = "disabled"
