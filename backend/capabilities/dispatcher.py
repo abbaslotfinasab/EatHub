@@ -84,11 +84,12 @@ class CapabilityDispatcher:
             "DISCLOSURE_PURPOSE_NOT_ALLOWED", "RISK_POLICY_INVALID",
             "CONFIRMATION_ACTOR_MISMATCH", "CONFIRMATION_BINDING_MISMATCH",
             "CONFIRMATION_EXPIRED", "CONFIRMATION_CHALLENGE_INVALID",
+            "CONFIRMATION_CHALLENGE_UNAVAILABLE", "CONFIRMATION_CONTEXT_INVALID",
         }
         outcome = "denied" if isinstance(error, CapabilityError) and error.code in denied_codes else "failed"
         self._audit_sink.record(audit_event(definition, context, outcome))
 
-    def replay_completed(
+    def _replay_completed_for_consumed_challenge(
         self,
         *,
         capability_id: str,
