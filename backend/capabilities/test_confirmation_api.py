@@ -9,7 +9,7 @@ from rest_framework.test import APIClient, APITestCase
 from accounts.tenant_context import BusinessAccessDenied
 from capabilities.dispatcher import CapabilityResult
 from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorType
+from capabilities.types import ActorType, payload_digest
 
 
 LOCATOR = "a" * 43
@@ -63,9 +63,7 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
     @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.filter")
     def test_consumed_challenge_get_returns_only_committed_allowlisted_result(self, records):
         self.challenge.status = ConfirmationChallenge.Status.CONSUMED
-        self.challenge.input_digest = __import__(
-            "capabilities.types", fromlist=["payload_digest"]
-        ).payload_digest(self.challenge.execution_payload)
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
         records.return_value.first.return_value = SimpleNamespace(
             completed_at=timezone.now(),
             fingerprint=self.challenge.input_digest,
