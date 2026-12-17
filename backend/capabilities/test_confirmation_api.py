@@ -93,3 +93,10 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
         response = self.client.get(URL)
 
         self.assertEqual(response.status_code, 404)
+
+    def test_anonymous_request_cannot_read_confirmation(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.get(URL)
+
+        self.assertEqual(response.status_code, 401)
