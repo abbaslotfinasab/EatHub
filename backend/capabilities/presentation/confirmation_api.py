@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
 
 from django.http import Http404
 from django.utils import timezone
@@ -10,8 +11,15 @@ from rest_framework.views import APIView
 
 from accounts.tenant_context import BusinessAccessDenied, resolve_tenant_context
 from capabilities.confirmation import ConfirmationEvidenceService
+from capabilities.confirmation_execution import DjangoConfirmationExecutor
 from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorContext, ActorType, CapabilityError, TenantContext
+from capabilities.types import (
+    ActorContext,
+    ActorType,
+    CapabilityError,
+    ExecutionContext,
+    TenantContext,
+)
 
 
 def _load_challenge(locator: str) -> ConfirmationChallenge:
@@ -48,6 +56,22 @@ def _trusted_context(*, request, challenge):
     )
 
 
+def _build_confirmation_dispatcher():
+    """Compose the canonical dispatcher for the first explicitly supported write.
+
+    The order-status capability is a separate dependency branch/PR and must be
+    present in the integration stack before this path is enabled.
+    """
+    from capabilities.django_composition import build_django_capability_dispatcher
+    from products.capabilities.orders_update_status import (
+        build_restaurant_member_order_status_update_registry,
+    )
+
+    return build_django_capability_dispatcher(
+        registry=build_restaurant_member_order_status_update_registry(),
+    )
+
+
 class ConfirmationChallengeAPIView(APIView):
     """Authenticated EatHub confirmation surface; the locator is never authority."""
 
@@ -56,22 +80,31 @@ class ConfirmationChallengeAPIView(APIView):
     def get(self, request, locator: str):
         challenge = _load_challenge(locator)
         _trusted_context(request=request, challenge=challenge)
-        if challenge.expires_at <= timezone.now():
+        if challenge.expires_at <= timezone.now() and challenge.status != ConfirmationChallenge.Status.CONSUMED:
             return Response(
                 {"code": "CONFIRMATION_EXPIRED", "detail": "This confirmation request has expired."},
                 status=410,
             )
-        if challenge.status != ConfirmationChallenge.Status.PENDING:
+        if challenge.status == ConfirmationChallenge.Status.CONSUMED:
+            response = Response({
+                "status": "completed",
+                "capability": challenge.capability_id,
+                "version": challenge.capability_version,
+                "operation": challenge.operation_summary,
+            })
+        elif challenge.status in (ConfirmationChallenge.Status.PENDING, ConfirmationChallenge.Status.APPROVED):
+            response = Response({
+                "status": challenge.status,
+                "capability": challenge.capability_id,
+                "version": challenge.capability_version,
+                "operation": challenge.operation_summary,
+                "expires_at": challenge.expires_at,
+            })
+        else:
             return Response(
                 {"code": "CONFIRMATION_UNAVAILABLE", "detail": "This confirmation request is no longer available."},
                 status=409,
             )
-        response = Response({
-            "capability": challenge.capability_id,
-            "version": challenge.capability_version,
-            "operation": challenge.operation_summary,
-            "expires_at": challenge.expires_at,
-        })
         response["Cache-Control"] = "no-store"
         response["Referrer-Policy"] = "no-referrer"
         return response
@@ -85,12 +118,46 @@ class ConfirmationChallengeAPIView(APIView):
                 authenticated_actor=actor,
                 tenant=tenant,
             )
+            if (
+                approved.capability_id != "orders.update_status"
+                or approved.capability_version != "1.0.0"
+                or not isinstance(approved.execution_payload, dict)
+                or not approved.idempotency_key
+            ):
+                raise CapabilityError(
+                    "CONFIRMATION_EXECUTION_UNSUPPORTED",
+                    "This confirmation cannot be executed through this endpoint.",
+                )
+
+            context = ExecutionContext(
+                actor=actor,
+                tenant=tenant,
+                channel="mcp_confirmation",
+                disclosure_purpose="restaurant_order_management",
+                request_id=uuid.uuid4().hex,
+                correlation_id=uuid.uuid4().hex,
+                idempotency_key=approved.idempotency_key,
+            )
+            result = DjangoConfirmationExecutor().execute(
+                dispatcher=_build_confirmation_dispatcher(),
+                locator=locator,
+                capability_id=approved.capability_id,
+                version=approved.capability_version,
+                input_data=approved.execution_payload,
+                context=context,
+            )
         except CapabilityError as exc:
-            status_code = 410 if exc.code == "CONFIRMATION_EXPIRED" else 409
-            return Response({"code": exc.code, "detail": exc.message}, status=status_code)
+            status_code = 410 if exc.code == "CONFIRMATION_EXPIRED" else 403 if exc.code == "PERMISSION_DENIED" else 409
+            response = Response({"code": exc.code, "detail": exc.message}, status=status_code)
+            response["Cache-Control"] = "no-store"
+            response["Referrer-Policy"] = "no-referrer"
+            return response
+
         response = Response({
-            "status": approved.status,
-            "approved_at": approved.approved_at,
+            "status": "completed",
+            "capability": approved.capability_id,
+            "version": approved.capability_version,
+            "result": dict(result.data),
         })
         response["Cache-Control"] = "no-store"
         response["Referrer-Policy"] = "no-referrer"
