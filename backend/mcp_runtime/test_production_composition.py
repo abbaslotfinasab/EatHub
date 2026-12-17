@@ -44,7 +44,7 @@ class ProductionCompositionTests(unittest.TestCase):
         with patch.object(composition, "build_configured_mcp_capability_adapter", build_adapter), patch.object(composition, "build_mcp_sdk_asgi_app", build_sdk_app):
             result = composition.build_production_mcp_sdk_asgi_app(runtime_config=_config(), validators_by_issuer={"https://auth.example.test": validator}, guest_issuers=frozenset(), principal_resolver=principal_resolver, registry=registry, dispatcher=dispatcher, schema_validator=schema_validator, oauth_scope_policy=scope_policy, publication_allowlist=allowlist, server_factory=server_factory)
         self.assertIs(result, sdk_app)
-        build_adapter.assert_called_once_with(runtime_config=_config(), validators_by_issuer={"https://auth.example.test": validator}, guest_issuers=frozenset(), principal_resolver=principal_resolver, registry=registry, dispatcher=dispatcher, schema_validator=schema_validator, oauth_scope_policy=scope_policy, publication_allowlist=allowlist, dot_activity_checker=None, session_lookup=None)
+        build_adapter.assert_called_once_with(runtime_config=_config(), validators_by_issuer={"https://auth.example.test": validator}, guest_issuers=frozenset(), principal_resolver=principal_resolver, registry=registry, dispatcher=dispatcher, schema_validator=schema_validator, oauth_scope_policy=scope_policy, publication_allowlist=allowlist, dot_activity_checker=None, session_lookup=None, confirmation_coordinator=None)
         build_sdk_app.assert_called_once_with(capability_adapter=adapter, path="/mcp/v1", server_factory=server_factory)
 
 class GuestMenuProductionCompositionTests(unittest.TestCase):
