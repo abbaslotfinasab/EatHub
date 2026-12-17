@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from django.db import transaction
 
 from capabilities.confirmation import ConfirmationEvidenceService
+from capabilities.models import ConfirmationChallenge
 from capabilities.dispatcher import CapabilityDispatcher, CapabilityResult
 from capabilities.types import (
     CapabilityError,
@@ -70,7 +71,7 @@ class DjangoConfirmationExecutor:
                 challenge = self._evidence_service.lock_challenge_for_execution(
                     locator=locator,
                 )
-                if challenge.status == self._evidence_service_status_consumed():
+                if challenge.status == ConfirmationChallenge.Status.CONSUMED:
                     self._evidence_service.assert_consumed_binding(
                         challenge=challenge,
                         actor=context.actor,
@@ -127,8 +128,3 @@ class DjangoConfirmationExecutor:
                 ) from audit_error
             raise
 
-    def _evidence_service_status_consumed(self):
-        # Keep model state constants behind the evidence service boundary.
-        from capabilities.models import ConfirmationChallenge
-
-        return ConfirmationChallenge.Status.CONSUMED
