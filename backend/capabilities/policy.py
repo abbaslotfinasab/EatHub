@@ -16,6 +16,12 @@ class CapabilityPolicy:
         if definition.availability not in (
             Availability.IMPLEMENTED,
             Availability.CONFIRMATION_ONLY,
+        ) or (
+            definition.availability == Availability.CONFIRMATION_ONLY
+            and (
+                definition.effect.value != "write"
+                or definition.confirmation == ConfirmationMode.NONE
+            )
         ):
             raise CapabilityError("CAPABILITY_DISABLED", "The capability is not enabled.")
 
