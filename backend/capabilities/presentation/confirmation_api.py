@@ -3,12 +3,12 @@ from __future__ import annotations
 import hashlib
 
 from django.http import Http404
+from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.application.tenant_context import BusinessAccessDeniedError
-from accounts.tenant_context import resolve_tenant_context
+from accounts.tenant_context import BusinessAccessDenied, resolve_tenant_context
 from capabilities.confirmation import ConfirmationEvidenceService
 from capabilities.models import ConfirmationChallenge
 from capabilities.types import ActorContext, ActorType, CapabilityError, TenantContext
@@ -36,7 +36,7 @@ def _trusted_context(*, request, challenge):
             user=request.user,
             business_id=challenge.business_id,
         )
-    except BusinessAccessDeniedError as exc:
+    except BusinessAccessDenied as exc:
         raise Http404 from exc
     return (
         ActorContext(
@@ -56,7 +56,7 @@ class ConfirmationChallengeAPIView(APIView):
     def get(self, request, locator: str):
         challenge = _load_challenge(locator)
         _trusted_context(request=request, challenge=challenge)
-        if challenge.expires_at <= __import__("django.utils.timezone", fromlist=["now"]).now():
+        if challenge.expires_at <= timezone.now():
             return Response(
                 {"code": "CONFIRMATION_EXPIRED", "detail": "This confirmation request has expired."},
                 status=410,
