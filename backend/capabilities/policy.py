@@ -13,7 +13,10 @@ class CapabilityPolicy:
     def authorize(self, definition: CapabilityDefinition, context: ExecutionContext,
                   input_data: dict, *, require_confirmation: bool = True,
                   require_idempotency: bool = True) -> None:
-        if definition.availability != Availability.IMPLEMENTED:
+        if definition.availability not in (
+            Availability.IMPLEMENTED,
+            Availability.CONFIRMATION_ONLY,
+        ):
             raise CapabilityError("CAPABILITY_DISABLED", "The capability is not enabled.")
 
         if context.actor.actor_type not in definition.allowed_actor_types:
