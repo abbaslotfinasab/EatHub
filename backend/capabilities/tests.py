@@ -64,6 +64,15 @@ class FakeIdempotencyStore:
         self.results[identity] = (fingerprint, result)
         return result
 
+    def get_completed_result(self, *, scope, key, fingerprint):
+        identity = (scope, key)
+        if identity not in self.results:
+            return None
+        previous_fingerprint, result = self.results[identity]
+        if previous_fingerprint != fingerprint:
+            raise CapabilityError("IDEMPOTENCY_CONFLICT", "The idempotency key was reused.")
+        return result
+
 
 class CapabilityRuntimeTests(SimpleTestCase):
     def setUp(self):
