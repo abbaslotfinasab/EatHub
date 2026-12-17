@@ -371,6 +371,74 @@ class CapabilityRuntimeTests(SimpleTestCase):
             correlation_id="correlation-critical",
         )))
 
+    def test_confirmation_preparation_checks_policy_without_executing_or_idempotency_key(self):
+        self.register(
+            allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+            tenant_mode=TenantMode.REQUIRED,
+            effect=Effect.WRITE,
+            risk=Risk.HIGH,
+            confirmation=ConfirmationMode.EXPLICIT_USER,
+            idempotency=IdempotencyMode.REQUIRED,
+            required_scopes=frozenset({"orders.update"}),
+        )
+        member_context = ExecutionContext(
+            actor=ActorContext(
+                ActorType.RESTAURANT_MEMBER,
+                actor_id="staff-1",
+                permissions=frozenset({"orders.update"}),
+            ),
+            tenant=TenantContext(business_id="business-1"),
+            channel="mcp",
+            disclosure_purpose="customer_restaurant_discovery",
+            request_id="request-confirmation",
+            correlation_id="correlation-confirmation",
+        )
+        prepared = self.dispatcher.prepare_confirmation_request(
+            capability_id="restaurant.get_profile",
+            version="1.0.0",
+            input_data=self.input_data,
+            context=member_context,
+        )
+        self.assertEqual(prepared, self.input_data)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(
+            self.rate_limiter.calls[-1],
+            ("default", "correlation-confirmation"),
+        )
+
+    def test_confirmation_preparation_still_enforces_current_rbac(self):
+        self.register(
+            allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+            tenant_mode=TenantMode.REQUIRED,
+            effect=Effect.WRITE,
+            risk=Risk.HIGH,
+            confirmation=ConfirmationMode.EXPLICIT_USER,
+            idempotency=IdempotencyMode.REQUIRED,
+            required_scopes=frozenset({"orders.update"}),
+        )
+        member_context = ExecutionContext(
+            actor=ActorContext(
+                ActorType.RESTAURANT_MEMBER,
+                actor_id="staff-1",
+                permissions=frozenset(),
+            ),
+            tenant=TenantContext(business_id="business-1"),
+            channel="mcp",
+            disclosure_purpose="customer_restaurant_discovery",
+            request_id="request-confirmation-denied",
+            correlation_id="correlation-confirmation-denied",
+        )
+        self.assert_code(
+            "PERMISSION_DENIED",
+            lambda: self.dispatcher.prepare_confirmation_request(
+                capability_id="restaurant.get_profile",
+                version="1.0.0",
+                input_data=self.input_data,
+                context=member_context,
+            ),
+        )
+        self.assertEqual(self.calls, [])
+
     def test_result_contains_only_canonical_metadata_and_correlation(self):
         self.register()
         result = self.invoke()
