@@ -100,6 +100,7 @@ def build_production_mcp_sdk_asgi_app(
     dot_activity_checker: Any | None = None,
     session_lookup: Any | None = None,
     server_factory: Callable[[Any], Any] | None = None,
+    confirmation_coordinator: Any | None = None,
 ) -> Any:
     """Build the authenticated SDK ASGI app from explicit production inputs.
 
@@ -134,6 +135,7 @@ def build_production_mcp_sdk_asgi_app(
         publication_allowlist=publication_allowlist,
         dot_activity_checker=dot_activity_checker,
         session_lookup=session_lookup,
+        confirmation_coordinator=confirmation_coordinator,
     )
     return build_mcp_sdk_asgi_app(
         capability_adapter=adapter,
