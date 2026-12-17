@@ -116,3 +116,66 @@ class GuestMenuProductionCompositionTests(unittest.TestCase):
                 schema_validator=Mock(validate=Mock()),
                 oauth_scope_policy=OAuthScopePolicy(()),
             )
+
+
+class RestaurantOrderStatusProductionCompositionTests(unittest.TestCase):
+    def _restaurant_config(self):
+        return McpRuntimeConfig(
+            enabled=True,
+            path="/mcp/v1",
+            issuer="https://auth.example.test",
+            audience="https://api.example.test/mcp",
+            allowed_client_ids=frozenset({"client-1"}),
+            disclosure_purpose="restaurant_order_management",
+            rate_limit_redis_url="rediss://redis.example.test:6379/0",
+        )
+
+    def test_order_status_factory_requires_explicit_confirmation_coordinator(self):
+        with self.assertRaisesRegex(ValueError, "confirmation coordinator"):
+            composition.build_restaurant_member_orders_update_status_production_mcp_sdk_asgi_app(
+                runtime_config=self._restaurant_config(),
+                validators_by_issuer={"https://auth.example.test": object()},
+                guest_issuers=frozenset(),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy(()),
+                confirmation_coordinator=None,
+            )
+
+    @override_settings(
+        CAPABILITY_RATE_LIMIT_REDIS_URL="rediss://redis.example.test:6379/0",
+        CAPABILITY_RATE_LIMIT_POLICIES={"restaurant_order_mutation": {"capacity": 10, "refill_per_second": 0.5}},
+    )
+    def test_order_status_factory_wires_canonical_registry_dispatcher_and_coordinator(self):
+        registry = Mock(spec=CapabilityRegistry)
+        dispatcher = Mock(spec=CapabilityDispatcher)
+        dispatcher.registry = registry
+        coordinator = object()
+        principal_resolver = Mock(spec=McpPrincipalContextResolver)
+        schema_validator = Mock(validate=Mock())
+        scope_policy = OAuthScopePolicy(())
+        sentinel_app = object()
+        with (
+            patch("products.capabilities.orders_update_status.build_restaurant_member_order_status_update_registry", return_value=registry) as build_registry,
+            patch("capabilities.django_composition.build_django_capability_dispatcher", return_value=dispatcher) as build_dispatcher,
+            patch.object(composition, "build_production_mcp_sdk_asgi_app", return_value=sentinel_app) as build_root,
+        ):
+            result = composition.build_restaurant_member_orders_update_status_production_mcp_sdk_asgi_app(
+                runtime_config=self._restaurant_config(),
+                validators_by_issuer={"https://auth.example.test": object()},
+                guest_issuers=frozenset(),
+                principal_resolver=principal_resolver,
+                schema_validator=schema_validator,
+                oauth_scope_policy=scope_policy,
+                confirmation_coordinator=coordinator,
+            )
+        self.assertIs(result, sentinel_app)
+        build_registry.assert_called_once_with()
+        build_dispatcher.assert_called_once_with(registry=registry, validator=schema_validator)
+        kwargs = build_root.call_args.kwargs
+        self.assertIs(kwargs["registry"], registry)
+        self.assertIs(kwargs["dispatcher"], dispatcher)
+        self.assertIs(kwargs["confirmation_coordinator"], coordinator)
+        self.assertEqual(kwargs["publication_allowlist"], {
+            "orders.update_status": ("orders.update_status", "1.0.0")
+        })
