@@ -117,7 +117,9 @@ class CapabilityDispatcher:
         normalized_input = dict(input_data)
         self._validator.validate(normalized_input, definition.input_schema)
         self._policy.authorize(
-            definition, context, normalized_input, require_confirmation=False,
+            definition, context, normalized_input,
+            require_confirmation=False,
+            require_idempotency=False,
         )
         if self._rate_limiter is None:
             raise CapabilityError(
