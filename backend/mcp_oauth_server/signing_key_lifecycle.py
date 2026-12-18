@@ -91,7 +91,7 @@ def stage_signing_key(*, actor, key_id: str, public_jwk: dict, private_key_pem: 
         encrypted_private_key, encryption_key_version = encrypt_private_key(
             private_key_pem=private_key_pem, key_id=key_id, algorithm="RS256",
         )
-    except (SigningKeyEncryptionError, Exception) as exc:
+    except Exception as exc:
         raise OAuthSigningKeyLifecycleError("The signing key could not be encrypted with the runtime root key.") from exc
     key = OAuthSigningKey(
         key_id=key_id,
