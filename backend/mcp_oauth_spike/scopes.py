@@ -44,7 +44,9 @@ class EatHubClientScopes(BaseScopes):
                 client_id=client_id
             ).first()
         except (ImportError, RuntimeError):
-            registered = None
+            # A registry lookup failure is not equivalent to an unregistered
+            # legacy fixture. Never fall back to settings during an outage.
+            return []
         if registered is not None:
             if registered.status != OAuthClient.Status.ACTIVE:
                 return []

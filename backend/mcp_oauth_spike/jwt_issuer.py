@@ -181,6 +181,8 @@ class EatHubMemberJWTValidator(OAuth2Validator):
     """Keep DOT's transaction, checksum storage, refresh rotation and revocation."""
 
     def validate_refresh_token(self, refresh_token, client, request, *args, **kwargs):
+            # Let DOT verify token ownership first so a disabled client cannot
+        # invalidate another client's refresh credential.
         valid = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
         )
@@ -190,11 +192,18 @@ class EatHubMemberJWTValidator(OAuth2Validator):
                 OAuthClientLifecycleError,
                 validate_dot_application_projection,
             )
+            # Serialize refresh validation with client disablement. DOT invokes
+            # this validator inside its token-endpoint transaction; holding this
+            # row lock through token rotation/signing means either refresh commits
+            # first (then disablement deletes the newly issued credentials), or
+            # disablement commits first (then refresh observes DISABLED and fails).
             registered = OAuthClient.objects.select_for_update().select_related(
                 "dot_application"
             ).filter(client_id=client.client_id).first()
         except (ImportError, RuntimeError):
-            registered = None
+            # The registry is mandatory for refresh authorization. A lookup
+            # failure must not activate the settings-only compatibility path.
+            return False
         if registered is not None:
             try:
                 validate_dot_application_projection(registered, application=client)
@@ -210,6 +219,9 @@ class EatHubMemberJWTValidator(OAuth2Validator):
             )
         if not valid or enabled:
             return valid
+        # Drift or disablement is a revocation event, not merely a temporary
+        # issuance pause. Revoke the complete refresh family so a later repair
+        # of the projection cannot resurrect credentials issued under stale policy.
         refresh_instance = getattr(request, "refresh_token_instance", None)
         if refresh_instance is not None and refresh_instance.token_family:
             refresh_instance.revoke_family(refresh_instance.token_family)
@@ -220,6 +232,8 @@ class EatHubMemberJWTValidator(OAuth2Validator):
     def _save_bearer_token(self, token, request, *args, **kwargs):
         if getattr(request, "grant_type", None) not in {"authorization_code", "refresh_token"}:
             raise FatalClientError("Only member authorization-code and refresh grants are supported.")
+        # DOT resolves and validates RFC 8707 resource indicators here. Never
+        # derive the audience from an untrusted token-request field afterward.
         self._check_and_set_request_resource(request)
         token["access_token"] = issue_member_access_token(token, request)
         return super()._save_bearer_token(token, request, *args, **kwargs)
