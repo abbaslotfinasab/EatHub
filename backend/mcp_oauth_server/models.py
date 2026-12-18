@@ -178,7 +178,9 @@ class OAuthSigningKey(models.Model):
         super().clean()
         if self.algorithm != "RS256":
             raise ValidationError({"algorithm": "Only RS256 signing keys are supported."})
-        if not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key.startswith("v1:"):
+        if self.status not in {self.Status.REVOKED, self.Status.RETIRED} and (
+            not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key.startswith("v1:")
+        ):
             raise ValidationError({"encrypted_private_key": "An authenticated encrypted private key is required."})
         if self.encryption_key_version != 1:
             raise ValidationError({"encryption_key_version": "Unsupported encryption-key version."})
