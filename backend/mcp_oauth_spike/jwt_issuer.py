@@ -123,6 +123,8 @@ def issue_member_access_token(token, request, *, now=None):
         raise FatalClientError("Managed OAuth signing-key resolution failed.") from exc
 
     if signing_key is None:
+        if getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY", False) is not True:
+            raise FatalClientError("Registry-backed OAuth signing keys are required.")
         private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
         key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
         algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")
