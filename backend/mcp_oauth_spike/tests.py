@@ -370,6 +370,8 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="integration-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            # This protocol integration fixture intentionally exercises the legacy static test signer.
+            MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=True,
         )
         cls._signing_settings.enable()
         cls._scope_settings = override_settings(
