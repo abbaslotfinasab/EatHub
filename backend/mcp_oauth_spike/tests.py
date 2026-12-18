@@ -221,6 +221,15 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
+    def test_static_signing_key_fallback_is_disabled_by_default(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=False):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
     def test_unregistered_client_cannot_use_legacy_settings_by_default(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
         from django.test import override_settings
