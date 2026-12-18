@@ -122,7 +122,7 @@ class OAuthClientAuditEvent(models.Model):
 
 
 class OAuthSigningKey(models.Model):
-    """Public signing-key metadata; private material lives only in a secret manager."""
+    """Signing-key metadata with authenticated private-key ciphertext at rest."""
 
     class Status(models.TextChoices):
         STAGED = "staged", "Staged"
