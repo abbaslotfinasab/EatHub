@@ -20,8 +20,6 @@ from mcp_oauth_server.signing import (
 )
 
 
-# This issuer is intentionally member-only. Guest TableSession tokens use
-# their separate constrained issuer; no write capability is currently approved.
 MEMBER_ALLOWED_SCOPES = frozenset({"eathub:mcp:read"})
 
 
@@ -64,15 +62,30 @@ def issue_member_access_token(token, request, *, now=None):
     if client is None or not isinstance(getattr(client, "client_id", None), str) or not client.client_id:
         raise FatalClientError("An authenticated OAuth client is required.")
 
+    registered_client = None
     try:
         from mcp_oauth_server.models import OAuthClient
-        registered_client = OAuthClient.objects.filter(client_id=client.client_id).first()
-    except (ImportError, RuntimeError):
-        registered_client = None
-    if registered_client is not None:
-        if registered_client.status != OAuthClient.Status.ACTIVE:
-            raise FatalClientError("The OAuth client is not active in the EatHub registry.")
-    else:
+        from mcp_oauth_server.client_lifecycle import (
+            OAuthClientLifecycleError,
+            validate_dot_application_projection,
+        )
+        registered_client = OAuthClient.objects.select_related("dot_application").filter(
+            client_id=client.client_id
+        ).first()
+        if registered_client is not None:
+            if registered_client.status != OAuthClient.Status.ACTIVE:
+                raise FatalClientError("The OAuth client is not active in the EatHub registry.")
+            try:
+                validate_dot_application_projection(registered_client, application=client)
+            except (OAuthClientLifecycleError, AttributeError, TypeError, ValueError) as exc:
+                raise FatalClientError("The OAuth Toolkit client projection does not match EatHub policy.") from exc
+    except ImportError as exc:
+        raise FatalClientError("The EatHub OAuth client registry is unavailable.") from exc
+
+    if registered_client is None:
+        # Compatibility path is opt-in for isolated legacy protocol fixtures.
+        if getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS", False) is not True:
+            raise FatalClientError("The OAuth client is not registered in EatHub.")
         enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
         if not isinstance(enabled_clients, dict) or enabled_clients.get(client.client_id) is not True:
             raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
@@ -105,8 +118,6 @@ def issue_member_access_token(token, request, *, now=None):
         raise FatalClientError("Managed OAuth signing-key resolution failed.") from exc
 
     if signing_key is None:
-        # Compatibility path for isolated legacy fixtures only. Once any
-        # managed key record exists, this fallback is disabled fail-closed.
         private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
         key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
         algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")
@@ -124,9 +135,6 @@ def issue_member_access_token(token, request, *, now=None):
     ):
         raise FatalClientError("The approved OAuth scope set is not permitted for a member.")
 
-    # Re-check the current client policy at signing time, including refresh.
-    # A scope removed from a client must not survive merely because an older
-    # refresh token still carries it.
     from mcp_oauth_spike.scopes import EatHubClientScopes
     currently_allowed_scopes = frozenset(
         EatHubClientScopes().get_available_scopes(application=client, request=request)
@@ -182,31 +190,44 @@ class EatHubMemberJWTValidator(OAuth2Validator):
         )
         try:
             from mcp_oauth_server.models import OAuthClient
+            from mcp_oauth_server.client_lifecycle import (
+                OAuthClientLifecycleError,
+                validate_dot_application_projection,
+            )
             # Serialize refresh validation with client disablement. DOT invokes
             # this validator inside its token-endpoint transaction; holding this
             # row lock through token rotation/signing means either refresh commits
             # first (then disablement deletes the newly issued credentials), or
             # disablement commits first (then refresh observes DISABLED and fails).
-            registered = OAuthClient.objects.select_for_update().filter(
-                client_id=client.client_id
-            ).first()
+            registered = OAuthClient.objects.select_for_update().select_related(
+                "dot_application"
+            ).filter(client_id=client.client_id).first()
         except (ImportError, RuntimeError):
-            registered = None
+            # The registry is mandatory for refresh authorization. A lookup
+            # failure must not activate the settings-only compatibility path.
+            return False
         if registered is not None:
-            enabled = registered.status == OAuthClient.Status.ACTIVE
+            try:
+                validate_dot_application_projection(registered, application=client)
+                enabled = registered.status == OAuthClient.Status.ACTIVE
+            except (OAuthClientLifecycleError, AttributeError, TypeError, ValueError):
+                enabled = False
         else:
+            legacy_fallback = (
+                getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS", False) is True
+            )
             enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
             enabled = (
-                isinstance(enabled_clients, dict)
+                legacy_fallback
+                and isinstance(enabled_clients, dict)
                 and isinstance(getattr(client, "client_id", None), str)
                 and enabled_clients.get(client.client_id) is True
             )
         if not valid or enabled:
             return valid
-
-        # Disabling a client is a revocation event, not merely a temporary
-        # issuance pause. Revoke its complete refresh family and bound access
-        # tokens so re-enabling it cannot resurrect old credentials.
+        # Drift or disablement is a revocation event, not merely a temporary
+        # issuance pause. Revoke the complete refresh family so a later repair
+        # of the projection cannot resurrect credentials issued under stale policy.
         refresh_instance = getattr(request, "refresh_token_instance", None)
         if refresh_instance is not None and refresh_instance.token_family:
             refresh_instance.revoke_family(refresh_instance.token_family)

@@ -6,7 +6,6 @@ from django.test import TestCase
 from unittest import skipUnless
 
 
-
 @skipUnless("oauth2_provider" in settings.INSTALLED_APPS, "Requires isolated OAuth provider settings.")
 class OAuthClientLifecycleTests(TestCase):
     @classmethod
@@ -174,3 +173,24 @@ class OAuthClientLifecycleTests(TestCase):
             self.disable_client(actor=self.operator, client_id=client.client_id, reason="Security review")
         manager.filter.assert_called_once_with(application=client.dot_application)
         manager.filter.return_value.delete.assert_called_once_with()
+
+    def test_activation_rejects_drifted_dot_redirect_policy(self):
+        client = self.provision()
+        client.dot_application.redirect_uris = "https://attacker.example/callback"
+        client.dot_application.save(update_fields=["redirect_uris"])
+        with self.assertRaises(ValidationError):
+            self.activate_client(actor=self.operator, client_id=client.client_id)
+
+    def test_scope_policy_fails_closed_when_dot_projection_drifts(self):
+        from mcp_oauth_spike.scopes import EatHubClientScopes
+
+        client = self.provision()
+        self.activate_client(actor=self.operator, client_id=client.client_id)
+        client.dot_application.redirect_uris = (
+            "https://client.example.test/callback\nhttps://attacker.example/callback"
+        )
+        client.dot_application.save(update_fields=["redirect_uris"])
+        self.assertEqual(
+            EatHubClientScopes().get_available_scopes(application=client.dot_application),
+            [],
+        )

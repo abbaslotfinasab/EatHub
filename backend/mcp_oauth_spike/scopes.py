@@ -34,18 +34,32 @@ class EatHubClientScopes(BaseScopes):
         if not isinstance(client_id, str) or not client_id:
             return []
 
-        # A persisted EatHub client is authoritative. The settings-based path
-        # remains solely for older isolated protocol fixtures with no registry row.
         try:
             from mcp_oauth_server.models import OAuthClient
-            registered = OAuthClient.objects.filter(client_id=client_id).first()
+            from mcp_oauth_server.client_lifecycle import (
+                OAuthClientLifecycleError,
+                validate_dot_application_projection,
+            )
+            registered = OAuthClient.objects.select_related("dot_application").filter(
+                client_id=client_id
+            ).first()
         except (ImportError, RuntimeError):
-            registered = None
+            # A registry lookup failure is not equivalent to an unregistered
+            # legacy fixture. Never fall back to settings during an outage.
+            return []
         if registered is not None:
             if registered.status != OAuthClient.Status.ACTIVE:
                 return []
+            try:
+                validate_dot_application_projection(registered, application=application)
+            except (OAuthClientLifecycleError, AttributeError, TypeError, ValueError):
+                return []
             configured = registered.allowed_scopes
         else:
+            # Legacy settings are never an implicit fallback; isolated tests
+            # must opt in explicitly and production defaults to disabled.
+            if getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS", False) is not True:
+                return []
             enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
             if not isinstance(enabled_clients, Mapping) or enabled_clients.get(client_id) is not True:
                 return []

@@ -60,6 +60,33 @@ def _validate_policy(*, redirect_uris, resource_audiences, allowed_scopes):
         raise OAuthClientLifecycleError({"allowed_scopes": "Every scope must be explicitly defined by the issuer."})
 
 
+def validate_dot_application_projection(client, *, application=None):
+    """Fail closed when DOT's protocol record drifts from EatHub's client registry.
+
+    DOT is a protocol projection, never an independent policy source. Validate
+    the exact object being used at the current protocol boundary so a stale or
+    mutated in-memory Application cannot authorize an unregistered redirect.
+    """
+    from oauth2_provider.models import Application
+
+    application = application if application is not None else client.dot_application
+    expected_redirects = "\n".join(client.redirect_uris)
+    if (
+        application.pk != client.dot_application_id
+        or application.client_id != client.client_id
+        or application.user_id != client.owner_id
+        or application.client_type != Application.CLIENT_PUBLIC
+        or application.authorization_grant_type != Application.GRANT_AUTHORIZATION_CODE
+        or application.redirect_uris != expected_redirects
+        or application.skip_authorization is not False
+        or client.require_consent is not True
+    ):
+        raise OAuthClientLifecycleError(
+            "The OAuth Toolkit Application projection does not match the authoritative EatHub client registry."
+        )
+    return application
+
+
 @transaction.atomic
 def provision_public_client(
     *,
@@ -111,6 +138,7 @@ def provision_public_client(
         created_by=actor,
         updated_by=actor,
     )
+    validate_dot_application_projection(client, application=application)
     OAuthClientAuditEvent.objects.create(
         client=client,
         actor=actor,
@@ -134,12 +162,7 @@ def activate_client(*, actor, client_id):
         resource_audiences=client.resource_audiences,
         allowed_scopes=client.allowed_scopes,
     )
-    from oauth2_provider.models import Application
-
-    if client.dot_application.client_type != Application.CLIENT_PUBLIC:
-        raise OAuthClientLifecycleError("Only public OAuth clients are supported.")
-    if client.dot_application.authorization_grant_type != Application.GRANT_AUTHORIZATION_CODE:
-        raise OAuthClientLifecycleError("Only authorization-code grants are supported.")
+    validate_dot_application_projection(client)
     client.status = OAuthClient.Status.ACTIVE
     client.updated_by = actor
     client.version += 1

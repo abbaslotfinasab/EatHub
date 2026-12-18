@@ -78,6 +78,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=True,
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 "public-client-123": ("eathub:mcp:read",),
@@ -219,6 +220,15 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
+    def test_unregistered_client_cannot_use_legacy_settings_by_default(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=False):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
     def test_member_issuer_rejects_guest_write_unknown_empty_and_multiple_scopes(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
@@ -353,6 +363,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
         cls._signing_settings.enable()
         cls._scope_settings = override_settings(
+            MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=True,
             MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 cls.application.client_id: ("eathub:mcp:read",),
