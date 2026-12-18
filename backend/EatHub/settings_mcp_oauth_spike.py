@@ -46,6 +46,9 @@ MCP_OAUTH_SIGNING_ENCRYPTION_KEY = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_
 # Legacy settings-only client authorization is disabled unless an isolated test opts in.
 MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS = False
 
+# Static signing keys are disabled by default; only isolated legacy fixtures may opt in.
+MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY = False
+
 # Empty by default: no OAuth client may request scopes until explicitly
 # provisioned by trusted server-side configuration.
 MCP_OAUTH_CLIENT_SCOPE_POLICY = {}
