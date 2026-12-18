@@ -51,9 +51,19 @@ class McpRuntimeConfigTests(SimpleTestCase):
         self.assertEqual(config.audience, "https://mcp.example.test/")
         self.assertEqual(config.allowed_client_ids, frozenset({"chatgpt-client", "staging-client"}))
 
-    def test_non_menu_disclosure_purpose_is_rejected(self):
+    def test_restaurant_order_management_purpose_is_supported(self):
+        config = load_mcp_runtime_config(
+            self._enabled_env(
+                EATHUB_MCP_DISCLOSURE_PURPOSE="restaurant_order_management"
+            )
+        )
+        self.assertEqual(config.disclosure_purpose, "restaurant_order_management")
+
+    def test_unknown_disclosure_purpose_is_rejected(self):
         with self.assertRaises(ImproperlyConfigured):
-            load_mcp_runtime_config(self._enabled_env(EATHUB_MCP_DISCLOSURE_PURPOSE="order_submission"))
+            load_mcp_runtime_config(
+                self._enabled_env(EATHUB_MCP_DISCLOSURE_PURPOSE="order_submission")
+            )
 
     def test_invalid_url_authority_and_redis_port_are_rejected(self):
         with self.assertRaises(ImproperlyConfigured):

@@ -108,9 +108,14 @@ def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
             "EATHUB_MCP_ALLOWED_CLIENT_IDS must contain at least one registered client ID."
         )
     purpose = env.get("EATHUB_MCP_DISCLOSURE_PURPOSE", "").strip()
-    if purpose != "customer_menu_browsing":
+    supported_purposes = {
+        "customer_menu_browsing",
+        "restaurant_order_management",
+    }
+    if purpose not in supported_purposes:
         raise ImproperlyConfigured(
-            "The initial MCP publication is restricted to customer_menu_browsing."
+            "EATHUB_MCP_DISCLOSURE_PURPOSE must be one of the explicitly supported "
+            "publication purposes."
         )
     redis_url = _redis_url(env.get("CAPABILITY_RATE_LIMIT_REDIS_URL", "").strip())
     return McpRuntimeConfig(True, path, issuer, audience, clients, purpose, redis_url)

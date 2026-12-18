@@ -11,11 +11,11 @@ from table_context.infrastructure.guest_invocation_guard_runtime import (
 )
 
 
-def build_django_capability_dispatcher(*, registry, rate_limiter=None):
+def build_django_capability_dispatcher(*, registry, rate_limiter=None, validator=None):
     """Build the canonical dispatcher with durable adapters and guest guard."""
     return CapabilityDispatcher(
         registry=registry,
-        validator=JsonSchema202012Validator(),
+        validator=validator or JsonSchema202012Validator(),
         policy=CapabilityPolicy(),
         audit_sink=DjangoAuditSink(),
         rate_limiter=rate_limiter or build_redis_rate_limiter(),

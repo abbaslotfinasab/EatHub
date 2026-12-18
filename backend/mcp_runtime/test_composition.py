@@ -32,6 +32,7 @@ class FakeValidator:
             issued_at=now,
             expires_at=now.replace(year=now.year + 1),
             token_id="token-123",
+            key_id="test-signing-key",
         )
 
 
@@ -49,6 +50,7 @@ class FakeGuestValidator(FakeValidator):
             issued_at=now,
             expires_at=now.replace(year=now.year + 1),
             token_id="guest-token-123",
+            key_id="guest-test-signing-key",
         )
 
 
@@ -58,10 +60,10 @@ class FakeDotChecker:
         self.calls = []
 
     def is_active(
-        self, *, bearer_token, expected_client_id, expected_audience, expected_scopes
+        self, *, bearer_token, expected_client_id, expected_audience, expected_scopes, expected_key_id
     ):
         self.calls.append(
-            (bearer_token, expected_client_id, expected_audience, expected_scopes)
+            (bearer_token, expected_client_id, expected_audience, expected_scopes, expected_key_id)
         )
         return self.active
 
@@ -95,7 +97,7 @@ class McpRuntimeCompositionTests(TestCase):
         self.assertEqual(result.issuer, MEMBER_ISSUER)
         self.assertEqual(
             self.checker.calls,
-            [(bearer, "registered-client", AUDIENCE, frozenset({"eathub:mcp:read"}))],
+            [(bearer, "registered-client", AUDIENCE, frozenset({"eathub:mcp:read"}), "test-signing-key")],
         )
 
     def test_guest_issuer_is_composed_without_member_dot_lookup(self):

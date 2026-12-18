@@ -64,16 +64,54 @@ def issue_member_access_token(token, request, *, now=None):
     if client is None or not isinstance(getattr(client, "client_id", None), str) or not client.client_id:
         raise FatalClientError("An authenticated OAuth client is required.")
 
-    enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
-    if not isinstance(enabled_clients, dict) or enabled_clients.get(client.client_id) is not True:
-        raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
+    try:
+        from mcp_oauth_server.models import OAuthClient
+        registered_client = OAuthClient.objects.filter(client_id=client.client_id).first()
+    except (ImportError, RuntimeError):
+        registered_client = None
+    if registered_client is not None:
+        if registered_client.status != OAuthClient.Status.ACTIVE:
+            raise FatalClientError("The OAuth client is not active in the EatHub registry.")
+    else:
+        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        if not isinstance(enabled_clients, dict) or enabled_clients.get(client.client_id) is not True:
+            raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
 
     issuer = _https_uri(getattr(settings, "MCP_OAUTH_JWT_ISSUER", ""), "issuer")
-    private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
-    key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
-    algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")
-    if not private_key or not key_id or algorithm != "RS256":
-        raise FatalClientError("RFC 9068 signing configuration is unavailable.")
+    signing_key = None
+    try:
+        from django.db import connection
+        from mcp_oauth_server.models import OAuthSigningKey
+        if OAuthSigningKey.objects.exists():
+            if not connection.in_atomic_block:
+                raise FatalClientError("Registry-backed signing requires an atomic token transaction.")
+            active_key = OAuthSigningKey.objects.select_for_update().filter(
+                status=OAuthSigningKey.Status.ACTIVE
+            ).first()
+            resolver = getattr(settings, "MCP_OAUTH_PRIVATE_KEY_RESOLVER", None)
+            if active_key is None or not callable(resolver):
+                raise FatalClientError("The managed OAuth signing-key ring is unavailable.")
+            private_material = resolver(active_key.secret_reference)
+            signing_key = load_active_signing_key(
+                private_key_pem=private_material,
+                key_id=active_key.key_id,
+                algorithm=active_key.algorithm,
+            )
+            if signing_key.public_jwk != active_key.public_jwk:
+                raise FatalClientError("The active signing key does not match its registered public key.")
+    except FatalClientError:
+        raise
+    except Exception as exc:
+        raise FatalClientError("Managed OAuth signing-key resolution failed.") from exc
+
+    if signing_key is None:
+        # Compatibility path for isolated legacy fixtures only. Once any
+        # managed key record exists, this fallback is disabled fail-closed.
+        private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
+        key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
+        algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")
+        if not private_key or not key_id or algorithm != "RS256":
+            raise FatalClientError("RFC 9068 signing configuration is unavailable.")
 
     expires_in = token.get("expires_in")
     if isinstance(expires_in, bool) or not isinstance(expires_in, int) or not 1 <= expires_in <= 900:
@@ -95,6 +133,8 @@ def issue_member_access_token(token, request, *, now=None):
     )
     if scope not in currently_allowed_scopes:
         raise FatalClientError("The OAuth client is not currently provisioned for this scope.")
+    if registered_client is not None and scope not in registered_client.allowed_scopes:
+        raise FatalClientError("The requested scope is not in the current EatHub client policy.")
 
     audience = _single_resource_audience(getattr(request, "resource", None))
     configured_audience = _https_uri(
@@ -103,6 +143,8 @@ def issue_member_access_token(token, request, *, now=None):
     )
     if audience != configured_audience:
         raise FatalClientError("The requested resource is not an approved EatHub audience.")
+    if registered_client is not None and audience not in registered_client.resource_audiences:
+        raise FatalClientError("The requested resource is not registered for this OAuth client.")
     issued_at = int((now or datetime.now(timezone.utc)).timestamp())
     claims = {
         "iss": issuer,
@@ -117,9 +159,10 @@ def issue_member_access_token(token, request, *, now=None):
         "token_use": "access",
     }
     try:
-        signing_key = load_active_signing_key(
-            private_key_pem=private_key, key_id=key_id, algorithm=algorithm,
-        )
+        if signing_key is None:
+            signing_key = load_active_signing_key(
+                private_key_pem=private_key, key_id=key_id, algorithm=algorithm,
+            )
         return sign_access_token(
             claims, signing_key, issuer=issuer, resource_audience=audience,
             max_lifetime_seconds=900, now=issued_at,
@@ -137,12 +180,27 @@ class EatHubMemberJWTValidator(OAuth2Validator):
         valid = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
         )
-        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
-        enabled = (
-            isinstance(enabled_clients, dict)
-            and isinstance(getattr(client, "client_id", None), str)
-            and enabled_clients.get(client.client_id) is True
-        )
+        try:
+            from mcp_oauth_server.models import OAuthClient
+            # Serialize refresh validation with client disablement. DOT invokes
+            # this validator inside its token-endpoint transaction; holding this
+            # row lock through token rotation/signing means either refresh commits
+            # first (then disablement deletes the newly issued credentials), or
+            # disablement commits first (then refresh observes DISABLED and fails).
+            registered = OAuthClient.objects.select_for_update().filter(
+                client_id=client.client_id
+            ).first()
+        except (ImportError, RuntimeError):
+            registered = None
+        if registered is not None:
+            enabled = registered.status == OAuthClient.Status.ACTIVE
+        else:
+            enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+            enabled = (
+                isinstance(enabled_clients, dict)
+                and isinstance(getattr(client, "client_id", None), str)
+                and enabled_clients.get(client.client_id) is True
+            )
         if not valid or enabled:
             return valid
 

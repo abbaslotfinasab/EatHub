@@ -6,7 +6,7 @@ register OAuth routes in the deployed application.
 
 from .settings import *  # noqa: F403
 
-INSTALLED_APPS = [*INSTALLED_APPS, "oauth2_provider"]  # noqa: F405
+INSTALLED_APPS = [*INSTALLED_APPS, "oauth2_provider", "mcp_oauth_server"]  # noqa: F405
 ROOT_URLCONF = "EatHub.urls_mcp_oauth_spike"
 ALLOWED_HOSTS = [*ALLOWED_HOSTS, "testserver"]  # noqa: F405
 

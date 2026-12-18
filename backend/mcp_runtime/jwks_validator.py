@@ -241,6 +241,7 @@ class JwksAccessTokenValidator:
                 expires_at=datetime.fromtimestamp(expires_at_epoch, tz=timezone.utc),
                 table_session_id=session_id,
                 token_id=token_id,
+                key_id=key_id,
             )
         except AccessTokenValidationError:
             raise
