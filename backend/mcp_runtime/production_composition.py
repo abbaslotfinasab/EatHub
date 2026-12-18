@@ -45,8 +45,14 @@ def build_guest_menu_production_mcp_sdk_asgi_app(
     audit/idempotency adapters, Redis limiter, atomic unit of work, and
     TableSession invocation guard. It never mounts routes or enables traffic.
     """
-    if not isinstance(runtime_config, McpRuntimeConfig) or runtime_config.enabled is not True:
-        raise ValueError("An explicitly enabled MCP runtime configuration is required.")
+    if (
+        not isinstance(runtime_config, McpRuntimeConfig)
+        or runtime_config.enabled is not True
+        or runtime_config.disclosure_purpose != "customer_menu_browsing"
+    ):
+        raise ValueError(
+            "An enabled runtime config with customer_menu_browsing purpose is required."
+        )
 
     from django.conf import settings
 

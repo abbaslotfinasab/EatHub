@@ -91,6 +91,25 @@ class GuestMenuProductionCompositionTests(unittest.TestCase):
         CAPABILITY_RATE_LIMIT_REDIS_URL="redis://different.example.test:6379/0",
         CAPABILITY_RATE_LIMIT_POLICIES={"guest_menu_search": {"capacity": 20, "refill_per_second": 1}},
     )
+    def test_guest_menu_factory_rejects_non_menu_disclosure_purpose(self):
+        with self.assertRaisesRegex(ValueError, "customer_menu_browsing"):
+            composition.build_guest_menu_production_mcp_sdk_asgi_app(
+                runtime_config=McpRuntimeConfig(
+                    enabled=True,
+                    path="/mcp/v1",
+                    issuer="https://auth.example.test",
+                    audience="https://api.example.test/mcp",
+                    allowed_client_ids=frozenset({"client-1"}),
+                    disclosure_purpose="restaurant_order_management",
+                    rate_limit_redis_url="rediss://redis.example.test:6379/0",
+                ),
+                validators_by_issuer={"https://auth.example.test": object()},
+                guest_issuers=frozenset(),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy(()),
+            )
+
     def test_guest_menu_factory_rejects_redis_url_mismatch(self):
         with self.assertRaisesRegex(ValueError, "exactly match"):
             composition.build_guest_menu_production_mcp_sdk_asgi_app(
