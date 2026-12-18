@@ -204,7 +204,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         from mcp_oauth_server.signing_key_encryption import SigningKeyEncryptionError, decrypt_private_key
         row, pem = self.stage("encrypted-integrity-key")
         self.assertEqual(decrypt_private_key(encrypted_private_key=row.encrypted_private_key, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version), pem)
-        damaged = row.encrypted_private_key[:-1] + ("A" if row.encrypted_private_key[-1] != "A" else "B")
+        damaged = row.encrypted_private_key[:3] + ("A" if row.encrypted_private_key[3] != "A" else "B")
         with self.assertRaises(SigningKeyEncryptionError):
             decrypt_private_key(encrypted_private_key=damaged, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version)
         with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"y" * 32).decode("ascii")):
