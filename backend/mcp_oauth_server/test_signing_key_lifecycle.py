@@ -1,5 +1,6 @@
 """PostgreSQL-backed lifecycle tests for EatHub-owned OAuth signing keys."""
 from datetime import timedelta
+import base64
 from unittest import skipUnless
 
 from cryptography.hazmat.primitives import serialization
@@ -8,12 +9,17 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 
 @skipUnless("oauth2_provider" in settings.INSTALLED_APPS, "Requires isolated OAuth provider settings.")
 class OAuthSigningKeyLifecycleTests(TestCase):
+    def setUp(self):
+        self._root_key_override = override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"x" * 32).decode("ascii"))
+        self._root_key_override.enable()
+        self.addCleanup(self._root_key_override.disable)
+
     @classmethod
     def setUpTestData(cls):
         user_model = get_user_model()
@@ -66,21 +72,23 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             actor=self.operator,
             key_id=key_id,
             public_jwk=key.public_jwk,
-            secret_reference=f"secret-manager://eathub/oauth/{key_id}/versions/1",
+            private_key_pem=pem,
         )
         return row, pem
 
-    def test_stage_persists_public_metadata_and_secret_reference_only(self):
+    def test_stage_persists_public_metadata_and_encrypted_private_key_only(self):
         from mcp_oauth_server.models import OAuthSigningKey, OAuthSigningKeyAuditEvent
 
-        row, _ = self.stage("stage-key-1")
+        row, pem = self.stage("stage-key-1")
         self.assertEqual(row.status, OAuthSigningKey.Status.STAGED)
         self.assertEqual(row.public_jwk["kid"], row.key_id)
         self.assertEqual(set(row.public_jwk), {"kty", "use", "alg", "kid", "n", "e"})
-        self.assertIn("secret-manager://", row.secret_reference)
+        self.assertTrue(row.encrypted_private_key.startswith("v1:"))
+        self.assertNotIn(pem.decode("utf-8"), row.encrypted_private_key)
+        self.assertEqual(row.encryption_key_version, 1)
         self.assertEqual(OAuthSigningKeyAuditEvent.objects.get(key=row).action, "staged")
-        self.assertNotIn("private_key", {field.name for field in OAuthSigningKey._meta.fields})
-        self.assertNotIn("pem", {field.name.lower() for field in OAuthSigningKey._meta.fields})
+        self.assertNotIn("secret_reference", {field.name for field in OAuthSigningKey._meta.fields})
+        self.assertNotIn("private_key_pem", {field.name for field in OAuthSigningKey._meta.fields})
 
     def test_only_explicitly_authorized_operator_can_stage_or_activate_keys(self):
         from mcp_oauth_server.signing_key_lifecycle import (
@@ -91,32 +99,31 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         with self.assertRaises(PermissionDenied):
             stage_signing_key(
                 actor=self.outsider, key_id=key.key_id, public_jwk=key.public_jwk,
-                secret_reference="secret-manager://eathub/oauth/forbidden/1",
+                private_key_pem=pem,
             )
         row, _ = self.stage("staff-only-key")
         with self.assertRaises(PermissionDenied):
             activate_signing_key(
                 actor=self.staff_without_permission, key_id=row.key_id,
-                private_key_resolver=lambda _: pem,
             )
         with self.assertRaises(PermissionDenied):
             activate_signing_key(
                 actor=self.outsider, key_id=row.key_id,
-                private_key_resolver=lambda _: pem,
-            )
+                )
 
-    def test_activation_checks_secret_manager_key_matches_staged_public_key(self):
+    def test_activation_rejects_tampered_persisted_ciphertext(self):
         from mcp_oauth_server.signing_key_lifecycle import (
             OAuthSigningKeyLifecycleError, activate_signing_key,
         )
 
-        row, _ = self.stage("mismatch-key")
-        _, wrong_pem = self.make_key("different-key")
+        row, _ = self.stage("tampered-key")
+        encoded = row.encrypted_private_key[3:]
+        encoded = ("A" if encoded[0] != "A" else "B") + encoded[1:]
+        row.encrypted_private_key = "v1:" + encoded
+        # Simulate storage corruption, bypassing the model's immutability guard.
+        type(row).objects.filter(pk=row.pk).update(encrypted_private_key=row.encrypted_private_key)
         with self.assertRaises(OAuthSigningKeyLifecycleError):
-            activate_signing_key(
-                actor=self.operator, key_id=row.key_id,
-                private_key_resolver=lambda _: wrong_pem,
-            )
+            activate_signing_key(actor=self.operator, key_id=row.key_id)
         row.refresh_from_db()
         self.assertEqual(row.status, row.Status.STAGED)
 
@@ -129,12 +136,12 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         now = timezone.now()
         activate_signing_key(
             actor=self.operator, key_id=first.key_id,
-            private_key_resolver=lambda _: first_pem, now=now,
+            now=now,
         )
         second, second_pem = self.stage("rotation-key-2")
         activate_signing_key(
             actor=self.operator, key_id=second.key_id,
-            private_key_resolver=lambda _: second_pem, now=now + timedelta(seconds=1),
+            now=now + timedelta(seconds=1),
         )
         first.refresh_from_db()
         second.refresh_from_db()
@@ -157,12 +164,12 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         start = timezone.now()
         activate_signing_key(
             actor=self.operator, key_id=first.key_id,
-            private_key_resolver=lambda _: first_pem, now=start,
+            now=start,
         )
         second, second_pem = self.stage("retire-key-2")
         activate_signing_key(
             actor=self.operator, key_id=second.key_id,
-            private_key_resolver=lambda _: second_pem, now=start + timedelta(seconds=1),
+            now=start + timedelta(seconds=1),
         )
         with self.assertRaises(OAuthSigningKeyLifecycleError):
             retire_verify_only_signing_key(
@@ -182,7 +189,6 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         row, pem = self.stage("compromised-key")
         activate_signing_key(
             actor=self.operator, key_id=row.key_id,
-            private_key_resolver=lambda _: pem,
         )
         revoked = emergency_revoke_signing_key(
             actor=self.operator, key_id=row.key_id, reason="Suspected private-key compromise",
@@ -192,6 +198,32 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         self.assertEqual(get_published_public_jwks(), {"keys": []})
         self.assertEqual(revoked.audit_events.get(action="emergency_revoked").details["reason"],
                          "Suspected private-key compromise")
+
+    def test_ciphertext_authentication_rejects_tampering_and_wrong_root_key(self):
+        from django.test import override_settings
+        from mcp_oauth_server.signing_key_encryption import SigningKeyEncryptionError, decrypt_private_key
+        row, pem = self.stage("encrypted-integrity-key")
+        self.assertEqual(decrypt_private_key(encrypted_private_key=row.encrypted_private_key, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version), pem)
+        damaged = row.encrypted_private_key[:3] + ("A" if row.encrypted_private_key[3] != "A" else "B")
+        with self.assertRaises(SigningKeyEncryptionError):
+            decrypt_private_key(encrypted_private_key=damaged, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version)
+        with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"y" * 32).decode("ascii")):
+            with self.assertRaises(SigningKeyEncryptionError):
+                decrypt_private_key(encrypted_private_key=row.encrypted_private_key, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version)
+
+    def test_ciphertext_envelope_rejects_noncanonical_base64url(self):
+        from mcp_oauth_server.signing_key_encryption import SigningKeyEncryptionError, decrypt_private_key
+
+        row, _ = self.stage("noncanonical-envelope-key")
+        encoded = row.encrypted_private_key[3:]
+        malformed = row.encrypted_private_key[:3] + "!" + encoded
+        with self.assertRaises(SigningKeyEncryptionError):
+            decrypt_private_key(
+                encrypted_private_key=malformed,
+                key_id=row.key_id,
+                algorithm=row.algorithm,
+                version=row.encryption_key_version,
+            )
 
     def test_public_jwk_rejects_private_material_and_weak_rsa_keys(self):
         from mcp_oauth_server.signing_key_lifecycle import (
@@ -252,12 +284,11 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             actor=self.operator,
             key_id=key.key_id,
             public_jwk=key.public_jwk,
-            secret_reference="secret-manager://eathub/oauth/managed-issuer-key/versions/1",
+            private_key_pem=pem,
         )
         activate_signing_key(
             actor=self.operator,
             key_id=key.key_id,
-            private_key_resolver=lambda reference: pem,
         )
         request = SimpleNamespace(
             user=owner, client=client.dot_application, resource="https://mcp.eathub.example",
@@ -265,7 +296,6 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         with override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
-            MCP_OAUTH_PRIVATE_KEY_RESOLVER=lambda reference: pem,
             MCP_OAUTH_JWT_PRIVATE_KEY="",
             MCP_OAUTH_JWT_KEY_ID="",
             MCP_OAUTH_JWT_ALGORITHM="RS256",

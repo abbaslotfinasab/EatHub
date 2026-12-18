@@ -101,10 +101,15 @@ def issue_member_access_token(token, request, *, now=None):
             active_key = OAuthSigningKey.objects.select_for_update().filter(
                 status=OAuthSigningKey.Status.ACTIVE
             ).first()
-            resolver = getattr(settings, "MCP_OAUTH_PRIVATE_KEY_RESOLVER", None)
-            if active_key is None or not callable(resolver):
+            if active_key is None:
                 raise FatalClientError("The managed OAuth signing-key ring is unavailable.")
-            private_material = resolver(active_key.secret_reference)
+            from mcp_oauth_server.signing_key_encryption import decrypt_private_key
+            private_material = decrypt_private_key(
+                encrypted_private_key=active_key.encrypted_private_key,
+                key_id=active_key.key_id,
+                algorithm=active_key.algorithm,
+                version=active_key.encryption_key_version,
+            )
             signing_key = load_active_signing_key(
                 private_key_pem=private_material,
                 key_id=active_key.key_id,
@@ -118,6 +123,8 @@ def issue_member_access_token(token, request, *, now=None):
         raise FatalClientError("Managed OAuth signing-key resolution failed.") from exc
 
     if signing_key is None:
+        if getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY", False) is not True:
+            raise FatalClientError("Registry-backed OAuth signing keys are required.")
         private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
         key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
         algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")

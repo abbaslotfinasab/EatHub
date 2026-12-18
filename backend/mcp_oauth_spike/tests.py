@@ -79,6 +79,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
             MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=True,
+            MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=True,
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 "public-client-123": ("eathub:mcp:read",),
@@ -217,6 +218,15 @@ class RFC9068MemberTokenConstructionTests(TestCase):
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
         with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.request.client.client_id: False}):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
+    def test_static_signing_key_fallback_is_disabled_by_default(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        with override_settings(MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=False):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
@@ -360,6 +370,8 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="integration-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            # This protocol integration fixture intentionally exercises the legacy static test signer.
+            MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=True,
         )
         cls._signing_settings.enable()
         cls._scope_settings = override_settings(

@@ -84,6 +84,8 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="registry-integration-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            # This protocol integration fixture uses a static test signer; managed-key behavior is tested separately.
+            MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=True,
             # A stale/negative compatibility setting must not override a
             # registered EatHub client; the persisted registry is authoritative.
             MCP_OAUTH_CLIENT_ENABLED={cls.oauth_client.client_id: False},

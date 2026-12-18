@@ -74,16 +74,24 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         from django.utils import timezone
         from mcp_oauth_server.models import OAuthSigningKey
         from mcp_oauth_server.signing import load_active_signing_key
+        from mcp_oauth_server.signing_key_encryption import encrypt_private_key
 
         signing_key = load_active_signing_key(
             private_key_pem=cls.private_pem,
             key_id="mcp-revocation-integration-key",
         )
+        with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"r" * 32).decode("ascii")):
+            encrypted_private_key, encryption_key_version = encrypt_private_key(
+                private_key_pem=cls.private_pem,
+                key_id="mcp-revocation-integration-key",
+                algorithm="RS256",
+            )
         OAuthSigningKey.objects.create(
             key_id="mcp-revocation-integration-key",
             algorithm="RS256",
             public_jwk=signing_key.public_jwk,
-            secret_reference="secret-manager://tests/mcp-revocation/versions/1",
+            encrypted_private_key=encrypted_private_key,
+            encryption_key_version=encryption_key_version,
             status=OAuthSigningKey.Status.ACTIVE,
             created_by=cls.user,
             activated_by=cls.user,
@@ -98,7 +106,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY=self.private_pem,
             MCP_OAUTH_JWT_KEY_ID="mcp-revocation-integration-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
-            MCP_OAUTH_PRIVATE_KEY_RESOLVER=lambda secret_reference: self.private_pem,
+            MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"r" * 32).decode("ascii"),
             MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={self.application.client_id: ("eathub:mcp:read",)},
         )

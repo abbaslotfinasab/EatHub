@@ -1,139 +1,62 @@
 # EatHub-owned OAuth client and signing-key lifecycle
 
-Status: implementation contract for the isolated first-party OAuth issuer. This document does not register routes, change production settings, provision clients, or activate credentials.
+Status: isolated implementation contract. This document does not register production routes, provision production credentials, apply production migrations, or activate production services.
 
 ## 1. Ownership boundary
 
-EatHub owns client registration, approval, redirect policy, allowed OAuth scopes, enable/disable state, consent policy, signing-key lifecycle, audit history, and the decision to revoke credentials.
+EatHub owns client registration, approval, redirect policy, allowed OAuth scopes, enable/disable state, consent policy, signing-key lifecycle, audit history, and credential revocation.
 
 Django OAuth Toolkit (DOT) remains the protocol engine for Authorization Code + PKCE, authorization-code persistence/one-time use, token endpoint protocol validation, refresh rotation/reuse detection, and token revocation records. A DOT Application is a protocol projection of an EatHub-owned client, not the source of truth.
 
 Do not expose DOT's generic Application CRUD/admin as the public management interface. No self-service dynamic client registration endpoint is in scope.
 
-## 2. Client registry record
+## 2. Client registry and protocol policy
 
-The first-party registry should persist one row per OAuth client with:
+- Public clients use Authorization Code + PKCE S256 only; no implicit, password, client-credentials, or plain PKCE grants for the member flow.
+- Redirect URI matching is exact. Resource audience and requested scopes must be exact members of the current server-owned allow-lists.
+- DOT Application fields are derived from the registry and checked at protocol boundaries. Missing, stale, duplicated, mismatched, or inactive registry records fail closed.
+- Consent is required. OAuth scopes are not EatHub RBAC; every MCP call still resolves current business membership and permissions.
+- Client disablement and token refresh/invocation are serialized against the current registry state. Audit events are committed with lifecycle mutations.
 
-- immutable internal UUID primary key and immutable, opaque public `client_id`;
-- display name, owner/business reference, environment (development/staging/production), and lifecycle status;
-- client type (public or confidential); public clients have no secret; confidential client secrets are generated once, shown once, and stored only as a strong one-way hash;
-- exact redirect URI set (no wildcard, no prefix matching, HTTPS-only outside explicitly isolated local tests);
-- exact allow-listed resource audience set;
-- explicit OAuth scope allow-list; no default scopes and no wildcard scopes;
-- consent policy (always require user consent unless an explicit reviewed first-party preapproval policy is attached);
-- timestamps, created/updated actor, disable reason, and optimistic version;
-- one-to-one link to the DOT Application protocol record.
+## 3. Signing-key storage and cryptography
 
-Do not store raw client secrets, access tokens, refresh tokens, authorization codes, or signing private keys in this registry. Never permit a client to choose its own scope, audience, redirect policy, token lifetime, or principal kind.
+The signing-key ring stores public metadata and **authenticated ciphertext**, never plaintext private PEM or an external secret-manager reference.
 
-## 3. Lifecycle state machine
+- Algorithm: RS256 only; RSA keys must be at least 2048 bits.
+- Encryption: AES-256-GCM with a fresh 96-bit random nonce for every encryption.
+- Envelope: `v1:` followed by unpadded base64url of nonce + authenticated ciphertext/tag.
+- Associated data binds the encryption format version, algorithm, and immutable `kid`; moving ciphertext between rows or changing key identity causes authentication failure.
+- Root key: `MCP_OAUTH_SIGNING_ENCRYPTION_KEY`, base64 encoding of exactly 32 random bytes. Inject it only into the runtime through a protected environment secret or mounted secret file. It must never be stored in PostgreSQL, source control, logs, audit details, or application responses.
+- Database fields: `encrypted_private_key` and `encryption_key_version`, alongside public JWK and lifecycle metadata.
+- JWT issuance decrypts the active row inside the token transaction, validates the recovered private/public pair, then signs. The legacy settings-only private-key fallback is disabled by default (`MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY = False`) and may be enabled only by isolated compatibility fixtures; production composition must use a managed registry key. Missing/invalid root key, unsupported envelope version, tampering, or metadata mismatch fails closed.
 
-Allowed states:
+A database dump alone is insufficient to recover signing material. Conversely, loss of the runtime root key makes stored ciphertext unrecoverable; root-key backup and restore are operational requirements, not optional conveniences.
 
-- `pending`: created by an authorized EatHub operator; cannot authorize or exchange tokens.
-- `active`: may initiate only the configured grant, redirect, resource, and scope combinations.
-- `disabled`: immediately blocked at authorization, refresh, and resource-server online activity checks; disable operation revokes every active access token and refresh-token family bound to the client.
-- `retired`: terminal state; credentials remain as audit/revocation tombstones, client ID is never reused, and reactivation is forbidden.
+## 4. Legacy migration behavior
 
-Transitions are explicit and audited:
+The previous isolated spike stored external secret-manager version references. Those references cannot be converted into ciphertext without retrieving the private keys from the external system, and migration must not guess or silently resolve them.
 
-- pending -> active: requires operator authorization and complete policy validation.
-- active -> disabled: immediate deny first, then revoke credentials in the same database transaction where possible; any external cache/online activity layer must fail closed if revocation propagation fails.
-- disabled -> active: do not resurrect old credentials. Require a deliberate re-approval and credential rotation/new client identity, or keep the client permanently disabled. Prefer new client ID for a materially changed trust relationship.
-- disabled -> retired: terminal; preserve audit metadata and revocation evidence.
+Migration `0004_encrypted_signing_key_material` (dependent on `0003_oauth_lifecycle_permissions`) therefore preserves old rows as revoked audit tombstones, removes their external references, and leaves them unusable. After configuring the runtime root key, an authorized operator must stage fresh keys by supplying the private PEM and matching public JWK. No old key is automatically activated.
 
-All token issuance and refresh paths must re-read the current registry state and current policy. Authorization-time policy is not sufficient because clients can be disabled or scopes narrowed between authorization and token exchange.
+## 5. Lifecycle and rotation
 
-## 4. DOT projection and consistency
+- Staging validates the exact public RSA JWK and proves that the supplied private PEM corresponds to it before encrypting and persisting.
+- Activation decrypts and authenticates the staged ciphertext, validates the pair again, then atomically switches the active key. The previous active key remains verify-only for the configured overlap.
+- Retirement is blocked until the overlap expires. Emergency revocation immediately removes the key from the registry JWKS and creates an audit event.
+- Ciphertext, key ID, algorithm, public JWK, and encryption version are immutable through ordinary model saves. A future root-key rotation must use a dedicated audited re-encryption operation; changing the environment variable alone is unsafe and will make existing ciphertext unreadable.
+- For root-key rotation, retain the old root key securely, decrypt and re-encrypt every non-revoked row under the new key in a controlled transaction, verify all rows, and only then switch runtime configuration. Rollback and backup restoration must be tested before production use.
 
-A transactionally managed service should create/update the DOT Application from the registry record. DOT Application fields are derived, never independently edited:
+## 6. Required verification before production adoption
 
-- client_id is generated by the server and immutable;
-- client_type and authorization_grant_type are constrained by EatHub policy;
-- redirect_uris are the exact normalized registry set;
-- skip_authorization is false by default; any preapproval is a separate explicit reviewed policy;
-- DOT Application is disabled or made unusable whenever the registry is not active.
+- AES-GCM round-trip, ciphertext tamper rejection, wrong-root-key rejection, and AAD/key-identity mismatch rejection.
+- Missing, malformed, and non-32-byte runtime root keys fail closed.
+- Plaintext PEM never appears in model fields, database rows, logs, or audit details.
+- Staging rejects mismatched private/public key pairs; activation rejects corrupt ciphertext.
+- JWT issuance decrypts the active registry key and signs with the matching `kid`; no external resolver is involved.
+- PostgreSQL concurrency tests cover rotation versus token issuance and disablement versus refresh/invocation.
+- Backup/restore, root-key recovery, root-key rotation, and emergency-revocation propagation are exercised operationally.
+- Exact-head CI must pass, including PostgreSQL 16 lifecycle and migration-drift checks.
 
-At every protocol boundary, resolve the registry row by DOT Application.client_id and compare the current projection. Missing, stale, duplicated, mismatched, or inactive registry records fail closed. Never trust the client ID alone as proof that the registry policy is current.
+## 7. Deployment boundary
 
-Avoid a dual-write gap: registry mutation, DOT projection mutation, and durable audit event should share a database transaction. If an external event/cache is later added, use an outbox and make consumers idempotent.
-
-## 5. Authorization and consent rules
-
-- Public clients must use Authorization Code + PKCE S256. No implicit, password, client-credentials, or plain PKCE grants for the member flow.
-- Redirect URI matching is exact against the registered set.
-- Resource indicator must match exactly one registered audience.
-- Requested scopes must be a subset of the current registered allow-list; default scopes remain empty.
-- Consent denial must issue no authorization code, Grant, access token, or refresh token.
-- Consent approval must be bound to the authenticated active member, exact client, redirect URI, resource, and granted scope set.
-- OAuth scopes are not EatHub RBAC. Every MCP call still resolves current business membership and permissions.
-- Guest/TableSession clients and grants are separate; never map a guest to a durable Django User to satisfy DOT's member refresh model.
-
-## 6. Signing-key lifecycle
-
-The initial issuer config accepted one active RS256 key. The implementation now adds an isolated persisted key ring with staged, active, verify-only, retired, and revoked states. The private key remains outside the database and is resolved through an injected secret-manager adapter.
-
-Production-ready key management should use a deployment secret manager/KMS reference, not database-stored plaintext private PEM and never source control. Persist only public-key metadata and secret-manager version references:
-
-- `kid` (immutable, unique, bounded identifier);
-- algorithm (initially RS256 only);
-- public JWK (or enough public material to reproduce it);
-- secret-manager key/version reference for private signing operation;
-- state: staged, active, verify_only, retired;
-- activation, retirement, and audit timestamps/actors.
-
-Rotation sequence:
-
-1. Stage the new key and validate that its public JWK is publishable.
-2. Publish the new public JWK before issuing any token with its `kid`.
-3. Switch the single active signer to the new key using an atomic configuration/version change.
-4. Keep the previous public key in JWKS as verify-only for at least maximum access-token lifetime plus accepted clock skew and cache propagation margin.
-5. Stop publishing/accepting the old key only after all tokens signed by it must have expired and caches have converged.
-6. Emergency compromise: disable the compromised `kid` immediately at the validator/revocation boundary, rotate, and accept that outstanding tokens signed by it are invalidated.
-
-Never publish private JWK parameters. Reject duplicate `kid`, weak/non-RSA keys, algorithm confusion, and unknown key state. JWKS cache lifetime must be shorter than the operational overlap margin. Key changes and emergency revocation require durable audit events.
-
-## 7. Required tests before production adoption
-
-- Registry CRUD authorization: unauthorized operators cannot create, activate, edit, disable, or retire clients.
-- Client ID immutability and no ID reuse after retirement.
-- Public client has no secret; confidential secret is one-time returned and never stored raw or logged.
-- Exact redirect URI, resource, scope, grant, and PKCE policy is enforced at authorization and token exchange.
-- DOT projection drift, missing registry record, inactive client, stale policy, and transaction rollback all fail closed.
-- Disable immediately denies authorization, refresh, and online MCP activity; all existing access tokens and refresh families are revoked; re-enable never revives old credentials.
-- Audit event and projection mutation are atomic and contain no bearer credentials or client secrets.
-- Key staging, publish-before-use, active signer switch, overlap verification, retirement, duplicate-kid rejection, and emergency compromise handling.
-- End-to-end PostgreSQL concurrency tests cover simultaneous disable vs authorization/refresh/invocation and key rotation vs token issuance.
-
-## 8. Current implementation status and remaining gates
-
-The isolated OAuth settings now install the first-party `mcp_oauth_server` app. The initial client-registry implementation includes:
-
-- persisted public-client records with immutable generated client IDs, owner/business association, environment, exact redirect and resource lists, explicit scope allow-list, status, version, actor metadata, and a DOT Application projection;
-- append-only-by-admin audit records for provisioning and lifecycle transitions;
-- a transactional provisioning service that creates the DOT Application and EatHub registry row together, defaults to pending, and permits only public Authorization Code clients with explicit HTTPS redirect/resource/scope policy;
-- service-controlled activation, disablement, and retirement; disablement updates the registry and deletes the client's DOT access-token rows in the same database transaction (refresh credentials are removed through DOT's token relation);
-- a restricted Django admin audit surface with lifecycle actions; direct add/edit/delete is disabled so mutations cannot bypass the service;
-- registry-first scope availability, token-issuance, refresh, and online activity checks. The old settings dictionaries remain only as compatibility fallback for existing isolated protocol fixtures without a registry row.
-
-The migration is isolated to `EatHub.settings_mcp_oauth_spike`; production settings and URL routing remain unchanged. Backend CI now includes an isolated migration-drift check and a PostgreSQL 16 test step for the registry.
-
-The signing-key lifecycle implementation now includes:
-
-- persisted public-only key metadata and immutable secret-manager version references, with a database constraint allowing at most one active key;
-- staged-key validation of exact public RSA JWK shape, canonical base64url integers, RSA strength, key ID, and secret-reference presence;
-- activation that resolves private material only through an injected trusted resolver, proves the private/public key pair matches, atomically switches the active key, and retains the previous key as verify-only for a 30-minute overlap;
-- overlap-gated retirement, emergency revocation, and durable audit events; revoked/retired keys are excluded from the registry JWKS;
-- member token issuance that locks and uses the managed active key when any managed key record exists, and fails closed rather than falling back to legacy environment key material;
-- a registry-backed JWKS view factory, without mounting it into production routes.
-
-Still outstanding before production adoption:
-
-- exact-head CI must pass, including the new PostgreSQL 16 lifecycle and registry tests;
-- verify rotation-versus-token-issuance concurrency and emergency revocation propagation to every resource-server validator/cache;
-- replace the injected resolver contract with the selected deployment secret-manager/KMS adapter and operational access policy;
-- harden operator permissions beyond generic staff where the final role model is defined;
-- verify DOT projection drift and rollback behavior, plus authorization/invocation races against disablement;
-- finish guest issuer/handoff lifecycle and production ASGI/OAuth composition review.
-
-Keep the PR Draft and unmerged. Do not mount routes, load production credentials, enable production flags, or deploy as part of this work.
+This implementation remains isolated to the OAuth compatibility spike. It does not mount production OAuth or MCP routes, change production settings, apply production migrations, configure production secrets, enable feature flags, or deploy. Keep the work Draft until source review, exact-head CI, operational recovery tests, and separate production authorization are complete.

@@ -51,6 +51,8 @@ class RefreshDisablePostgreSQLRaceTests(TransactionTestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="registry-race-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            # Concurrency fixture isolates client-disable behavior from managed-key lifecycle.
+            MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=True,
             MCP_OAUTH_CLIENT_ENABLED={},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={},
         )

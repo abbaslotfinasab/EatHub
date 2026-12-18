@@ -122,7 +122,7 @@ class OAuthClientAuditEvent(models.Model):
 
 
 class OAuthSigningKey(models.Model):
-    """Public signing-key metadata; private material lives only in a secret manager."""
+    """Signing-key metadata with authenticated private-key ciphertext at rest."""
 
     class Status(models.TextChoices):
         STAGED = "staged", "Staged"
@@ -134,7 +134,8 @@ class OAuthSigningKey(models.Model):
     key_id = models.CharField(max_length=128, unique=True, editable=False)
     algorithm = models.CharField(max_length=8, default="RS256", editable=False)
     public_jwk = models.JSONField()
-    secret_reference = models.CharField(max_length=512, editable=False)
+    encrypted_private_key = models.TextField(editable=False)
+    encryption_key_version = models.PositiveSmallIntegerField(default=1, editable=False)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.STAGED)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -177,8 +178,12 @@ class OAuthSigningKey(models.Model):
         super().clean()
         if self.algorithm != "RS256":
             raise ValidationError({"algorithm": "Only RS256 signing keys are supported."})
-        if not isinstance(self.secret_reference, str) or not self.secret_reference.strip():
-            raise ValidationError({"secret_reference": "A secret-manager version reference is required."})
+        if self.status not in {self.Status.REVOKED, self.Status.RETIRED} and (
+            not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key.startswith("v1:")
+        ):
+            raise ValidationError({"encrypted_private_key": "An authenticated encrypted private key is required."})
+        if self.encryption_key_version != 1:
+            raise ValidationError({"encryption_key_version": "Unsupported encryption-key version."})
         if not isinstance(self.public_jwk, dict):
             raise ValidationError({"public_jwk": "A public RSA JWK object is required."})
         required = {"kty", "use", "alg", "kid", "n", "e"}
@@ -200,21 +205,14 @@ class OAuthSigningKey(models.Model):
 
     def save(self, *args, **kwargs):
         if self.pk:
-            previous = type(self).objects.filter(pk=self.pk).values("key_id").first()
-            if previous and previous["key_id"] != self.key_id:
-                raise ValidationError({"key_id": "Signing key IDs are immutable."})
-        super().save(*args, **kwargs)
-
-    def save(self, *args, **kwargs):
-        if self.pk:
             previous = type(self).objects.filter(pk=self.pk).values(
-                "key_id", "algorithm", "public_jwk", "secret_reference"
+                "key_id", "algorithm", "public_jwk", "encrypted_private_key", "encryption_key_version"
             ).first()
             if previous and any(
                 previous[field] != getattr(self, field)
-                for field in ("key_id", "algorithm", "public_jwk", "secret_reference")
+                for field in ("key_id", "algorithm", "public_jwk", "encrypted_private_key", "encryption_key_version")
             ):
-                raise ValidationError("Signing key identity, public material, and secret reference are immutable.")
+                raise ValidationError("Signing key identity, public material, and encrypted private material are immutable.")
         super().save(*args, **kwargs)
 
     def __str__(self):
