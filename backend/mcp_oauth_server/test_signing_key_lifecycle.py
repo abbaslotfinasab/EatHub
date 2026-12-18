@@ -211,6 +211,20 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             with self.assertRaises(SigningKeyEncryptionError):
                 decrypt_private_key(encrypted_private_key=row.encrypted_private_key, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version)
 
+    def test_ciphertext_envelope_rejects_noncanonical_base64url(self):
+        from mcp_oauth_server.signing_key_encryption import SigningKeyEncryptionError, decrypt_private_key
+
+        row, _ = self.stage("noncanonical-envelope-key")
+        encoded = row.encrypted_private_key[3:]
+        malformed = row.encrypted_private_key[:3] + "!" + encoded
+        with self.assertRaises(SigningKeyEncryptionError):
+            decrypt_private_key(
+                encrypted_private_key=malformed,
+                key_id=row.key_id,
+                algorithm=row.algorithm,
+                version=row.encryption_key_version,
+            )
+
     def test_public_jwk_rejects_private_material_and_weak_rsa_keys(self):
         from mcp_oauth_server.signing_key_lifecycle import (
             OAuthSigningKeyLifecycleError, validate_public_jwk,
