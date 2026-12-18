@@ -79,7 +79,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
     def test_stage_persists_public_metadata_and_encrypted_private_key_only(self):
         from mcp_oauth_server.models import OAuthSigningKey, OAuthSigningKeyAuditEvent
 
-        row, _ = self.stage("stage-key-1")
+        row, pem = self.stage("stage-key-1")
         self.assertEqual(row.status, OAuthSigningKey.Status.STAGED)
         self.assertEqual(row.public_jwk["kid"], row.key_id)
         self.assertEqual(set(row.public_jwk), {"kty", "use", "alg", "kid", "n", "e"})
