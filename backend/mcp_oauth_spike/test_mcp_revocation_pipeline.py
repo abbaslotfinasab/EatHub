@@ -49,7 +49,9 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
             client_type=Application.CLIENT_PUBLIC,
             authorization_grant_type=Application.GRANT_AUTHORIZATION_CODE,
             redirect_uris=cls.redirect_uri,
-            skip_authorization=True,
+            # EatHub's authoritative registry requires explicit member consent;
+            # keep DOT's protocol projection aligned with that policy.
+            skip_authorization=False,
         )
 
         from mcp_oauth_server.models import OAuthClient
@@ -122,7 +124,14 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         verifier, challenge = self._pkce_pair()
         params["code_challenge"] = challenge
         params["code_challenge_method"] = "S256"
-        authorization = self.client.get("/o/authorize/", params)
+        consent = self.client.get("/o/authorize/", params)
+        self.assertEqual(
+            consent.status_code, 200,
+            consent.content.decode("utf-8", errors="replace"),
+        )
+        authorization = self.client.post(
+            "/o/authorize/", {**params, "allow": "Authorize"}
+        )
         self.assertEqual(
             authorization.status_code, 302,
             authorization.content.decode("utf-8", errors="replace"),
