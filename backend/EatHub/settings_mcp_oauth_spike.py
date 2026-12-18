@@ -40,6 +40,9 @@ MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
 MCP_OAUTH_JWT_ALGORITHM = "RS256"
 
+# Base64-encoded 32-byte root key; injected only by the isolated runtime.
+MCP_OAUTH_SIGNING_ENCRYPTION_KEY = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEY", "")
+
 # Legacy settings-only client authorization is disabled unless an isolated test opts in.
 MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS = False
 
