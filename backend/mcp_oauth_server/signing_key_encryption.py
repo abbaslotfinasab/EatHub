@@ -62,6 +62,9 @@ def decrypt_private_key(*, encrypted_private_key: str, key_id: str, algorithm: s
     encoded = encrypted_private_key[len(_ENVELOPE_PREFIX):]
     try:
         raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        canonical = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        if canonical != encoded:
+            raise ValueError("non-canonical base64url envelope")
         if len(raw) <= _NONCE_BYTES + 16:
             raise ValueError("ciphertext too short")
         plaintext = AESGCM(_root_key()).decrypt(
