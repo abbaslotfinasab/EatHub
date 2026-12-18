@@ -79,6 +79,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
             MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=True,
+            MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY=True,
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 "public-client-123": ("eathub:mcp:read",),
