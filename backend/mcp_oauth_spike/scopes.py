@@ -56,7 +56,10 @@ class EatHubClientScopes(BaseScopes):
                 return []
             configured = registered.allowed_scopes
         else:
-            # Settings-only policy is retained for isolated legacy fixtures only.
+            # Legacy settings are never an implicit fallback; isolated tests
+            # must opt in explicitly and production defaults to disabled.
+            if getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS", False) is not True:
+                return []
             enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
             if not isinstance(enabled_clients, Mapping) or enabled_clients.get(client_id) is not True:
                 return []

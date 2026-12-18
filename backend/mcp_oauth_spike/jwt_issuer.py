@@ -83,7 +83,9 @@ def issue_member_access_token(token, request, *, now=None):
         raise FatalClientError("The EatHub OAuth client registry is unavailable.") from exc
 
     if registered_client is None:
-        # Compatibility path exists only for isolated legacy protocol fixtures.
+        # Compatibility path is opt-in for isolated legacy protocol fixtures.
+        if getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS", False) is not True:
+            raise FatalClientError("The OAuth client is not registered in EatHub.")
         enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
         if not isinstance(enabled_clients, dict) or enabled_clients.get(client.client_id) is not True:
             raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
@@ -211,9 +213,13 @@ class EatHubMemberJWTValidator(OAuth2Validator):
             except (OAuthClientLifecycleError, AttributeError, TypeError, ValueError):
                 enabled = False
         else:
+            legacy_fallback = (
+                getattr(settings, "MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS", False) is True
+            )
             enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
             enabled = (
-                isinstance(enabled_clients, dict)
+                legacy_fallback
+                and isinstance(enabled_clients, dict)
                 and isinstance(getattr(client, "client_id", None), str)
                 and enabled_clients.get(client.client_id) is True
             )

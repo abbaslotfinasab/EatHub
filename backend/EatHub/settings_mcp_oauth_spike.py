@@ -40,6 +40,9 @@ MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
 MCP_OAUTH_JWT_ALGORITHM = "RS256"
 
+# Legacy settings-only client authorization is disabled unless an isolated test opts in.
+MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS = False
+
 # Empty by default: no OAuth client may request scopes until explicitly
 # provisioned by trusted server-side configuration.
 MCP_OAUTH_CLIENT_SCOPE_POLICY = {}

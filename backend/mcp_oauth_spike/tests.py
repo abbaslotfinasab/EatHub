@@ -78,6 +78,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=True,
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 "public-client-123": ("eathub:mcp:read",),
@@ -353,6 +354,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         )
         cls._signing_settings.enable()
         cls._scope_settings = override_settings(
+            MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=True,
             MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 cls.application.client_id: ("eathub:mcp:read",),
