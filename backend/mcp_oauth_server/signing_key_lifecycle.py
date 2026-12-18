@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import re
 from datetime import timedelta
-from typing import Callable
 
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -18,6 +17,9 @@ from django.utils import timezone
 
 from mcp_oauth_server.models import OAuthSigningKey, OAuthSigningKeyAuditEvent
 from mcp_oauth_server.signing import SigningConfigurationError, load_active_signing_key
+from mcp_oauth_server.signing_key_encryption import (
+    decrypt_private_key, encrypt_private_key, SigningKeyEncryptionError,
+)
 
 _VERIFY_OVERLAP_SECONDS = 1800
 _PUBLIC_JWK_FIELDS = {"kty", "use", "alg", "kid", "n", "e"}
@@ -73,21 +75,30 @@ def validate_public_jwk(*, key_id: str, public_jwk: dict) -> dict:
 
 
 @transaction.atomic
-def stage_signing_key(*, actor, key_id: str, public_jwk: dict, secret_reference: str):
-    """Register public metadata and an immutable secret-manager version reference."""
+def stage_signing_key(*, actor, key_id: str, public_jwk: dict, private_key_pem: str | bytes):
+    """Validate a private/public pair and persist only authenticated ciphertext."""
     _require_operator(actor)
-    if (
-        not isinstance(secret_reference, str) or not secret_reference.strip()
-        or secret_reference != secret_reference.strip()
-        or "PRIVATE KEY" in secret_reference
-    ):
-        raise OAuthSigningKeyLifecycleError("A secret-manager version reference is required; private key material is forbidden.")
     jwk = validate_public_jwk(key_id=key_id, public_jwk=public_jwk)
+    try:
+        signing_key = load_active_signing_key(
+            private_key_pem=private_key_pem, key_id=key_id, algorithm="RS256",
+        )
+    except (TypeError, ValueError, SigningConfigurationError) as exc:
+        raise OAuthSigningKeyLifecycleError("The supplied private signing key could not be validated.") from exc
+    if signing_key.public_jwk != jwk:
+        raise OAuthSigningKeyLifecycleError("The supplied private key does not match the public JWK.")
+    try:
+        encrypted_private_key, encryption_key_version = encrypt_private_key(
+            private_key_pem=private_key_pem, key_id=key_id, algorithm="RS256",
+        )
+    except (SigningKeyEncryptionError, Exception) as exc:
+        raise OAuthSigningKeyLifecycleError("The signing key could not be encrypted with the runtime root key.") from exc
     key = OAuthSigningKey(
         key_id=key_id,
         algorithm="RS256",
         public_jwk=jwk,
-        secret_reference=secret_reference,
+        encrypted_private_key=encrypted_private_key,
+        encryption_key_version=encryption_key_version,
         status=OAuthSigningKey.Status.STAGED,
         created_by=actor,
     )
@@ -95,33 +106,34 @@ def stage_signing_key(*, actor, key_id: str, public_jwk: dict, secret_reference:
     key.save()
     OAuthSigningKeyAuditEvent.objects.create(
         key=key, actor=actor, action="staged",
-        details={"algorithm": "RS256", "secret_reference_configured": True},
+        details={"algorithm": "RS256", "private_key_encrypted_at_rest": True,
+                 "encryption_key_version": encryption_key_version},
     )
     return key
 
 
 @transaction.atomic
-def activate_signing_key(
-    *, actor, key_id: str, private_key_resolver: Callable[[str], str | bytes],
-    now=None,
-):
-    """Verify staged private material, publish it as active, and overlap the prior key."""
+def activate_signing_key(*, actor, key_id: str, now=None):
+    """Authenticate/decrypt staged key material, then atomically activate it."""
     _require_operator(actor)
-    if not callable(private_key_resolver):
-        raise OAuthSigningKeyLifecycleError("A trusted secret-manager resolver is required.")
     current_time = now or timezone.now()
     key = OAuthSigningKey.objects.select_for_update().get(key_id=key_id)
     if key.status != OAuthSigningKey.Status.STAGED:
         raise OAuthSigningKeyLifecycleError("Only staged signing keys can be activated.")
     try:
-        private_material = private_key_resolver(key.secret_reference)
+        private_material = decrypt_private_key(
+            encrypted_private_key=key.encrypted_private_key,
+            key_id=key.key_id,
+            algorithm=key.algorithm,
+            version=key.encryption_key_version,
+        )
         resolved = load_active_signing_key(
             private_key_pem=private_material, key_id=key.key_id, algorithm=key.algorithm,
         )
-    except (TypeError, ValueError, SigningConfigurationError) as exc:
-        raise OAuthSigningKeyLifecycleError("Secret-manager key material could not be validated.") from exc
+    except (TypeError, ValueError, SigningConfigurationError, SigningKeyEncryptionError) as exc:
+        raise OAuthSigningKeyLifecycleError("Stored signing-key ciphertext could not be authenticated and validated.") from exc
     if resolved.public_jwk != key.public_jwk:
-        raise OAuthSigningKeyLifecycleError("Resolved private key does not match the staged public JWK.")
+        raise OAuthSigningKeyLifecycleError("Decrypted private key does not match the staged public JWK.")
 
     previous_keys = list(
         OAuthSigningKey.objects.select_for_update().filter(status=OAuthSigningKey.Status.ACTIVE)
@@ -144,7 +156,7 @@ def activate_signing_key(
     key.save(update_fields=["status", "activated_by", "activated_at", "verify_until", "updated_at"])
     OAuthSigningKeyAuditEvent.objects.create(
         key=key, actor=actor, action="activated",
-        details={"algorithm": "RS256"},
+        details={"algorithm": "RS256", "encryption_key_version": key.encryption_key_version},
     )
     return key
 
