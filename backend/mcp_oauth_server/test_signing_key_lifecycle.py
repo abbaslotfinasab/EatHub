@@ -117,9 +117,9 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         )
 
         row, _ = self.stage("tampered-key")
-        row.encrypted_private_key = row.encrypted_private_key[:-1] + (
-            "A" if row.encrypted_private_key[-1] != "A" else "B"
-        )
+        encoded = row.encrypted_private_key[3:]
+        encoded = ("A" if encoded[0] != "A" else "B") + encoded[1:]
+        row.encrypted_private_key = "v1:" + encoded
         # Simulate storage corruption, bypassing the model's immutability guard.
         type(row).objects.filter(pk=row.pk).update(encrypted_private_key=row.encrypted_private_key)
         with self.assertRaises(OAuthSigningKeyLifecycleError):
