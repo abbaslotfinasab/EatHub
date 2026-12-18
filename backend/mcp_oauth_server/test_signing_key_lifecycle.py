@@ -66,7 +66,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             actor=self.operator,
             key_id=key_id,
             public_jwk=key.public_jwk,
-            secret_reference=f"secret-manager://eathub/oauth/{key_id}/versions/1",
+            private_key_pem=pem,
         )
         return row, pem
 
@@ -77,10 +77,12 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         self.assertEqual(row.status, OAuthSigningKey.Status.STAGED)
         self.assertEqual(row.public_jwk["kid"], row.key_id)
         self.assertEqual(set(row.public_jwk), {"kty", "use", "alg", "kid", "n", "e"})
-        self.assertIn("secret-manager://", row.secret_reference)
+        self.assertTrue(row.encrypted_private_key.startswith("v1:"))
+        self.assertNotIn(pem.decode("utf-8"), row.encrypted_private_key)
+        self.assertEqual(row.encryption_key_version, 1)
         self.assertEqual(OAuthSigningKeyAuditEvent.objects.get(key=row).action, "staged")
-        self.assertNotIn("private_key", {field.name for field in OAuthSigningKey._meta.fields})
-        self.assertNotIn("pem", {field.name.lower() for field in OAuthSigningKey._meta.fields})
+        self.assertNotIn("secret_reference", {field.name for field in OAuthSigningKey._meta.fields})
+        self.assertNotIn("private_key_pem", {field.name for field in OAuthSigningKey._meta.fields})
 
     def test_only_explicitly_authorized_operator_can_stage_or_activate_keys(self):
         from mcp_oauth_server.signing_key_lifecycle import (
@@ -91,19 +93,17 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         with self.assertRaises(PermissionDenied):
             stage_signing_key(
                 actor=self.outsider, key_id=key.key_id, public_jwk=key.public_jwk,
-                secret_reference="secret-manager://eathub/oauth/forbidden/1",
+                private_key_pem=pem,
             )
         row, _ = self.stage("staff-only-key")
         with self.assertRaises(PermissionDenied):
             activate_signing_key(
                 actor=self.staff_without_permission, key_id=row.key_id,
-                private_key_resolver=lambda _: pem,
             )
         with self.assertRaises(PermissionDenied):
             activate_signing_key(
                 actor=self.outsider, key_id=row.key_id,
-                private_key_resolver=lambda _: pem,
-            )
+                )
 
     def test_activation_checks_secret_manager_key_matches_staged_public_key(self):
         from mcp_oauth_server.signing_key_lifecycle import (
@@ -115,7 +115,6 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         with self.assertRaises(OAuthSigningKeyLifecycleError):
             activate_signing_key(
                 actor=self.operator, key_id=row.key_id,
-                private_key_resolver=lambda _: wrong_pem,
             )
         row.refresh_from_db()
         self.assertEqual(row.status, row.Status.STAGED)
@@ -129,12 +128,12 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         now = timezone.now()
         activate_signing_key(
             actor=self.operator, key_id=first.key_id,
-            private_key_resolver=lambda _: first_pem, now=now,
+            now=now,
         )
         second, second_pem = self.stage("rotation-key-2")
         activate_signing_key(
             actor=self.operator, key_id=second.key_id,
-            private_key_resolver=lambda _: second_pem, now=now + timedelta(seconds=1),
+            now=now + timedelta(seconds=1),
         )
         first.refresh_from_db()
         second.refresh_from_db()
@@ -157,12 +156,12 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         start = timezone.now()
         activate_signing_key(
             actor=self.operator, key_id=first.key_id,
-            private_key_resolver=lambda _: first_pem, now=start,
+            now=start,
         )
         second, second_pem = self.stage("retire-key-2")
         activate_signing_key(
             actor=self.operator, key_id=second.key_id,
-            private_key_resolver=lambda _: second_pem, now=start + timedelta(seconds=1),
+            now=start + timedelta(seconds=1),
         )
         with self.assertRaises(OAuthSigningKeyLifecycleError):
             retire_verify_only_signing_key(
@@ -252,7 +251,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             actor=self.operator,
             key_id=key.key_id,
             public_jwk=key.public_jwk,
-            secret_reference="secret-manager://eathub/oauth/managed-issuer-key/versions/1",
+            private_key_pem=pem,
         )
         activate_signing_key(
             actor=self.operator,
@@ -265,7 +264,6 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         with override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
-            MCP_OAUTH_PRIVATE_KEY_RESOLVER=lambda reference: pem,
             MCP_OAUTH_JWT_PRIVATE_KEY="",
             MCP_OAUTH_JWT_KEY_ID="",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
