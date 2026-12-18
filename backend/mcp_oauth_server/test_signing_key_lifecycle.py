@@ -16,7 +16,7 @@ from django.utils import timezone
 @skipUnless("oauth2_provider" in settings.INSTALLED_APPS, "Requires isolated OAuth provider settings.")
 class OAuthSigningKeyLifecycleTests(TestCase):
     def setUp(self):
-        self._root_key_override = override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"eathub-test-root-key-32-bytes!!").decode("ascii"))
+        self._root_key_override = override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"x" * 32).decode("ascii"))
         self._root_key_override.enable()
         self.addCleanup(self._root_key_override.disable)
 
@@ -205,7 +205,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         damaged = row.encrypted_private_key[:-1] + ("A" if row.encrypted_private_key[-1] != "A" else "B")
         with self.assertRaises(SigningKeyEncryptionError):
             decrypt_private_key(encrypted_private_key=damaged, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version)
-        with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"wrong-root-key-32-bytes-1234567").decode("ascii")):
+        with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"y" * 32).decode("ascii")):
             with self.assertRaises(SigningKeyEncryptionError):
                 decrypt_private_key(encrypted_private_key=row.encrypted_private_key, key_id=row.key_id, algorithm=row.algorithm, version=row.encryption_key_version)
 
