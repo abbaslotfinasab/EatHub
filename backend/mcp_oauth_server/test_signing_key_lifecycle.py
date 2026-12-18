@@ -111,17 +111,19 @@ class OAuthSigningKeyLifecycleTests(TestCase):
                 actor=self.outsider, key_id=row.key_id,
                 )
 
-    def test_activation_checks_secret_manager_key_matches_staged_public_key(self):
+    def test_activation_rejects_tampered_persisted_ciphertext(self):
         from mcp_oauth_server.signing_key_lifecycle import (
             OAuthSigningKeyLifecycleError, activate_signing_key,
         )
 
-        row, _ = self.stage("mismatch-key")
-        _, wrong_pem = self.make_key("different-key")
+        row, _ = self.stage("tampered-key")
+        row.encrypted_private_key = row.encrypted_private_key[:-1] + (
+            "A" if row.encrypted_private_key[-1] != "A" else "B"
+        )
+        # Simulate storage corruption, bypassing the model's immutability guard.
+        type(row).objects.filter(pk=row.pk).update(encrypted_private_key=row.encrypted_private_key)
         with self.assertRaises(OAuthSigningKeyLifecycleError):
-            activate_signing_key(
-                actor=self.operator, key_id=row.key_id,
-            )
+            activate_signing_key(actor=self.operator, key_id=row.key_id)
         row.refresh_from_db()
         self.assertEqual(row.status, row.Status.STAGED)
 
