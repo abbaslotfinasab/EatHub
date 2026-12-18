@@ -261,3 +261,21 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
         )
         self.assertEqual(refresh.status_code, 400, refresh.content.decode("utf-8", errors="replace"))
 
+
+    def test_token_issuer_rejects_drifted_dot_application_projection(self):
+        from types import SimpleNamespace
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.application.redirect_uris = "https://attacker.example/callback"
+        self.application.save(update_fields=["redirect_uris"])
+        request = SimpleNamespace(
+            user=self.member,
+            client=self.application,
+            resource=["https://mcp.eathub.example"],
+        )
+        with self.assertRaises(FatalClientError):
+            issue_member_access_token(
+                {"expires_in": 300, "scope": "eathub:mcp:read"},
+                request,
+            )
