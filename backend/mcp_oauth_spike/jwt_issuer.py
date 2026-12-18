@@ -181,7 +181,7 @@ class EatHubMemberJWTValidator(OAuth2Validator):
     """Keep DOT's transaction, checksum storage, refresh rotation and revocation."""
 
     def validate_refresh_token(self, refresh_token, client, request, *args, **kwargs):
-            # Let DOT verify token ownership first so a disabled client cannot
+        # Let DOT verify token ownership first so a disabled client cannot
         # invalidate another client's refresh credential.
         valid = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
