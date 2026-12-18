@@ -28,7 +28,7 @@ The signing-key ring stores public metadata and **authenticated ciphertext**, ne
 - Associated data binds the encryption format version, algorithm, and immutable `kid`; moving ciphertext between rows or changing key identity causes authentication failure.
 - Root key: `MCP_OAUTH_SIGNING_ENCRYPTION_KEY`, base64 encoding of exactly 32 random bytes. Inject it only into the runtime through a protected environment secret or mounted secret file. It must never be stored in PostgreSQL, source control, logs, audit details, or application responses.
 - Database fields: `encrypted_private_key` and `encryption_key_version`, alongside public JWK and lifecycle metadata.
-- JWT issuance decrypts the active row inside the token transaction, validates the recovered private/public pair, then signs. Missing/invalid root key, unsupported envelope version, tampering, or metadata mismatch fails closed.
+- JWT issuance decrypts the active row inside the token transaction, validates the recovered private/public pair, then signs. The legacy settings-only private-key fallback is disabled by default (`MCP_OAUTH_ALLOW_LEGACY_STATIC_SIGNING_KEY = False`) and may be enabled only by isolated compatibility fixtures; production composition must use a managed registry key. Missing/invalid root key, unsupported envelope version, tampering, or metadata mismatch fails closed.
 
 A database dump alone is insufficient to recover signing material. Conversely, loss of the runtime root key makes stored ciphertext unrecoverable; root-key backup and restore are operational requirements, not optional conveniences.
 
@@ -36,7 +36,7 @@ A database dump alone is insufficient to recover signing material. Conversely, l
 
 The previous isolated spike stored external secret-manager version references. Those references cannot be converted into ciphertext without retrieving the private keys from the external system, and migration must not guess or silently resolve them.
 
-Migration `0003_encrypted_signing_key_material` therefore preserves old rows as revoked audit tombstones, removes their external references, and leaves them unusable. After configuring the runtime root key, an authorized operator must stage fresh keys by supplying the private PEM and matching public JWK. No old key is automatically activated.
+Migration `0004_encrypted_signing_key_material` (dependent on `0003_oauth_lifecycle_permissions`) therefore preserves old rows as revoked audit tombstones, removes their external references, and leaves them unusable. After configuring the runtime root key, an authorized operator must stage fresh keys by supplying the private PEM and matching public JWK. No old key is automatically activated.
 
 ## 5. Lifecycle and rotation
 
