@@ -1,7 +1,9 @@
 """PostgreSQL race coverage for managed signing-key rotation and token issuance."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 from threading import Event
 from unittest import skipUnless
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -14,6 +16,7 @@ from django.test import TransactionTestCase, override_settings
 from unittest import skipUnless as skip_unless
 
 
+@override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEY=base64.b64encode(b"r" * 32).decode("ascii"))
 @skipUnless(
     "oauth2_provider" in settings.INSTALLED_APPS and connection.vendor == "postgresql",
     "Requires isolated OAuth settings and PostgreSQL row-level locks.",
@@ -76,16 +79,13 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
         old_key = load_active_signing_key(private_key_pem=self.old_pem, key_id="race-old-key")
         stage_signing_key(
             actor=self.operator, key_id=old_key.key_id, public_jwk=old_key.public_jwk,
-            secret_reference="secret-manager://eathub/oauth/race-old/1",
+            private_key_pem=self.old_pem,
         )
-        activate_signing_key(
-            actor=self.operator, key_id=old_key.key_id,
-            private_key_resolver=lambda _: self.old_pem,
-        )
+        activate_signing_key(actor=self.operator, key_id=old_key.key_id)
         new_key = load_active_signing_key(private_key_pem=self.new_pem, key_id="race-new-key")
         stage_signing_key(
             actor=self.operator, key_id=new_key.key_id, public_jwk=new_key.public_jwk,
-            secret_reference="secret-manager://eathub/oauth/race-new/1",
+            private_key_pem=self.new_pem,
         )
         self.request = type("TokenRequest", (), {})()
         self.request.user = self.owner
@@ -104,11 +104,13 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
         release_issuance = Event()
         result = {}
 
-        def resolver(reference):
+        from mcp_oauth_server.signing_key_encryption import decrypt_private_key as decrypt_original
+
+        def blocking_decrypt(**kwargs):
             locked_and_resolving.set()
             if not release_issuance.wait(timeout=10):
                 raise TimeoutError("Test did not release token issuance.")
-            return self.old_pem
+            return decrypt_original(**kwargs)
 
         def issue():
             close_old_connections()
@@ -121,15 +123,15 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
                 with override_settings(
                     MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
                     MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
-                    MCP_OAUTH_PRIVATE_KEY_RESOLVER=resolver,
                     MCP_OAUTH_JWT_PRIVATE_KEY="",
                     MCP_OAUTH_JWT_KEY_ID="",
                     MCP_OAUTH_JWT_ALGORITHM="RS256",
                 ):
-                    with transaction.atomic():
-                        token = issue_member_access_token(
-                            {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
-                        )
+                    with patch("mcp_oauth_server.signing_key_encryption.decrypt_private_key", side_effect=blocking_decrypt):
+                        with transaction.atomic():
+                            token = issue_member_access_token(
+                                {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
+                            )
                 result["token"] = token
             finally:
                 close_old_connections()
@@ -141,7 +143,6 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
                     return activate_signing_key(
                         actor=get_user_model().objects.get(pk=self.operator.pk),
                         key_id="race-new-key",
-                        private_key_resolver=lambda _: self.new_pem,
                     ).status
             finally:
                 close_old_connections()
