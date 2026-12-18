@@ -1,8 +1,7 @@
 """Transactional lifecycle for EatHub-owned OAuth signing keys.
 
-Private key material is resolved from an injected secret-manager adapter and is
-never persisted by this module. This module does not configure a provider or
-mount any production endpoint.
+Private key material is authenticated-encrypted before persistence. This module
+does not configure production secrets or mount any production endpoint.
 """
 from __future__ import annotations
 
