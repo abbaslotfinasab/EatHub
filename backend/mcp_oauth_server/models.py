@@ -180,7 +180,7 @@ class OAuthSigningKey(models.Model):
         if self.algorithm != "RS256":
             raise ValidationError({"algorithm": "Only RS256 signing keys are supported."})
         if self.status not in {self.Status.REVOKED, self.Status.RETIRED} and (
-            not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key.startswith("v1:")
+            not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key
         ):
             raise ValidationError({"encrypted_private_key": "An authenticated encrypted private key is required."})
         expected_prefix = {1: "v1:", 2: "v2:"}.get(self.encryption_key_version)
