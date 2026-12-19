@@ -351,5 +351,4 @@ def reencrypt_signing_keys_for_root_rotation(
         "source_root_key_version": source_root_key_version,
         "target_root_key_version": target_root_key_version,
         "changed_key_count": changed,
-        "audit_event_id": run_event.pk,
     }
