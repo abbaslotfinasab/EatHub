@@ -136,6 +136,7 @@ class OAuthSigningKey(models.Model):
     public_jwk = models.JSONField()
     encrypted_private_key = models.TextField(editable=False)
     encryption_key_version = models.PositiveSmallIntegerField(default=1, editable=False)
+    root_key_version = models.PositiveSmallIntegerField(default=1, editable=False)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.STAGED)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -179,11 +180,20 @@ class OAuthSigningKey(models.Model):
         if self.algorithm != "RS256":
             raise ValidationError({"algorithm": "Only RS256 signing keys are supported."})
         if self.status not in {self.Status.REVOKED, self.Status.RETIRED} and (
-            not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key.startswith("v1:")
+            not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key
         ):
             raise ValidationError({"encrypted_private_key": "An authenticated encrypted private key is required."})
-        if self.encryption_key_version != 1:
-            raise ValidationError({"encryption_key_version": "Unsupported encryption-key version."})
+        expected_prefix = {1: "v1:", 2: "v2:"}.get(self.encryption_key_version)
+        if not (
+            self.status == self.Status.REVOKED and self.encrypted_private_key == ""
+        ) and (
+            expected_prefix is None or not self.encrypted_private_key.startswith(expected_prefix)
+        ):
+            raise ValidationError({"encryption_key_version": "Ciphertext format version and envelope prefix must match."})
+        if self.root_key_version < 1:
+            raise ValidationError({"root_key_version": "Root-key version must be positive."})
+        if self.encryption_key_version == 1 and self.root_key_version != 1:
+            raise ValidationError({"root_key_version": "Legacy v1 ciphertext is pinned to root-key version 1."})
         if not isinstance(self.public_jwk, dict):
             raise ValidationError({"public_jwk": "A public RSA JWK object is required."})
         required = {"kty", "use", "alg", "kid", "n", "e"}
@@ -206,11 +216,11 @@ class OAuthSigningKey(models.Model):
     def save(self, *args, **kwargs):
         if self.pk:
             previous = type(self).objects.filter(pk=self.pk).values(
-                "key_id", "algorithm", "public_jwk", "encrypted_private_key", "encryption_key_version"
+                "key_id", "algorithm", "public_jwk", "encrypted_private_key", "encryption_key_version", "root_key_version"
             ).first()
             if previous and any(
                 previous[field] != getattr(self, field)
-                for field in ("key_id", "algorithm", "public_jwk", "encrypted_private_key", "encryption_key_version")
+                for field in ("key_id", "algorithm", "public_jwk", "encrypted_private_key", "encryption_key_version", "root_key_version")
             ):
                 raise ValidationError("Signing key identity, public material, and encrypted private material are immutable.")
         super().save(*args, **kwargs)
@@ -230,6 +240,24 @@ class OAuthSigningKeyAuditEvent(models.Model):
     )
     action = models.CharField(max_length=32)
     details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+
+
+class OAuthSigningKeyRotationAuditEvent(models.Model):
+    """Run-level, secret-free audit record for an atomic root-key re-encryption."""
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="mcp_oauth_signing_key_rotation_events",
+    )
+    action = models.CharField(max_length=32, default="root_key_rotation_completed")
+    source_root_key_version = models.PositiveSmallIntegerField()
+    target_root_key_version = models.PositiveSmallIntegerField()
+    changed_key_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

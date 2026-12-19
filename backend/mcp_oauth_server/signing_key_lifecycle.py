@@ -11,13 +11,17 @@ from datetime import timedelta
 
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
-from mcp_oauth_server.models import OAuthSigningKey, OAuthSigningKeyAuditEvent
+from mcp_oauth_server.models import (
+    OAuthSigningKey, OAuthSigningKeyAuditEvent, OAuthSigningKeyRotationAuditEvent,
+)
 from mcp_oauth_server.signing import SigningConfigurationError, load_active_signing_key
 from mcp_oauth_server.signing_key_encryption import (
     decrypt_private_key, encrypt_private_key, SigningKeyEncryptionError,
+    active_root_key_version, ensure_root_key_version_available,
+    acquire_signing_key_ring_shared_lock, acquire_signing_key_ring_exclusive_lock,
 )
 
 _VERIFY_OVERLAP_SECONDS = 1800
@@ -77,6 +81,8 @@ def validate_public_jwk(*, key_id: str, public_jwk: dict) -> dict:
 def stage_signing_key(*, actor, key_id: str, public_jwk: dict, private_key_pem: str | bytes):
     """Validate a private/public pair and persist only authenticated ciphertext."""
     _require_operator(actor)
+    acquire_signing_key_ring_shared_lock()
+    root_key_version = active_root_key_version()
     jwk = validate_public_jwk(key_id=key_id, public_jwk=public_jwk)
     try:
         signing_key = load_active_signing_key(
@@ -89,6 +95,7 @@ def stage_signing_key(*, actor, key_id: str, public_jwk: dict, private_key_pem: 
     try:
         encrypted_private_key, encryption_key_version = encrypt_private_key(
             private_key_pem=private_key_pem, key_id=key_id, algorithm="RS256",
+            root_key_version=root_key_version,
         )
     except Exception as exc:
         raise OAuthSigningKeyLifecycleError("The signing key could not be encrypted with the runtime root key.") from exc
@@ -98,6 +105,7 @@ def stage_signing_key(*, actor, key_id: str, public_jwk: dict, private_key_pem: 
         public_jwk=jwk,
         encrypted_private_key=encrypted_private_key,
         encryption_key_version=encryption_key_version,
+        root_key_version=root_key_version,
         status=OAuthSigningKey.Status.STAGED,
         created_by=actor,
     )
@@ -106,7 +114,8 @@ def stage_signing_key(*, actor, key_id: str, public_jwk: dict, private_key_pem: 
     OAuthSigningKeyAuditEvent.objects.create(
         key=key, actor=actor, action="staged",
         details={"algorithm": "RS256", "private_key_encrypted_at_rest": True,
-                 "encryption_key_version": encryption_key_version},
+                 "encryption_key_version": encryption_key_version,
+                 "root_key_version": root_key_version},
     )
     return key
 
@@ -115,6 +124,7 @@ def stage_signing_key(*, actor, key_id: str, public_jwk: dict, private_key_pem: 
 def activate_signing_key(*, actor, key_id: str, now=None):
     """Authenticate/decrypt staged key material, then atomically activate it."""
     _require_operator(actor)
+    acquire_signing_key_ring_shared_lock()
     current_time = now or timezone.now()
     key = OAuthSigningKey.objects.select_for_update().get(key_id=key_id)
     if key.status != OAuthSigningKey.Status.STAGED:
@@ -125,6 +135,7 @@ def activate_signing_key(*, actor, key_id: str, now=None):
             key_id=key.key_id,
             algorithm=key.algorithm,
             version=key.encryption_key_version,
+            root_key_version=key.root_key_version,
         )
         resolved = load_active_signing_key(
             private_key_pem=private_material, key_id=key.key_id, algorithm=key.algorithm,
@@ -164,6 +175,7 @@ def activate_signing_key(*, actor, key_id: str, now=None):
 def retire_verify_only_signing_key(*, actor, key_id: str, now=None):
     """Stop publishing an old key only after its token/cache overlap has elapsed."""
     _require_operator(actor)
+    acquire_signing_key_ring_shared_lock()
     current_time = now or timezone.now()
     key = OAuthSigningKey.objects.select_for_update().get(key_id=key_id)
     if key.status != OAuthSigningKey.Status.VERIFY_ONLY:
@@ -183,6 +195,7 @@ def retire_verify_only_signing_key(*, actor, key_id: str, now=None):
 def emergency_revoke_signing_key(*, actor, key_id: str, reason: str, now=None):
     """Immediately remove a compromised key from the published verification set."""
     _require_operator(actor)
+    acquire_signing_key_ring_shared_lock()
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
         raise OAuthSigningKeyLifecycleError("A bounded emergency-revocation reason is required.")
     current_time = now or timezone.now()
@@ -193,10 +206,21 @@ def emergency_revoke_signing_key(*, actor, key_id: str, reason: str, now=None):
     key.retired_by = actor
     key.retired_at = current_time
     key.revoked_at = current_time
+    key.encrypted_private_key = ""
     key.full_clean()
-    key.save(update_fields=["status", "retired_by", "retired_at", "revoked_at", "updated_at"])
+    # Emergency revocation destroys the persisted private ciphertext. This is a
+    # narrowly scoped security transition, not a general model immutability bypass.
+    OAuthSigningKey.objects.filter(pk=key.pk).update(
+        status=OAuthSigningKey.Status.REVOKED,
+        retired_by=actor,
+        retired_at=current_time,
+        revoked_at=current_time,
+        encrypted_private_key="",
+        updated_at=current_time,
+    )
     OAuthSigningKeyAuditEvent.objects.create(
-        key=key, actor=actor, action="emergency_revoked", details={"reason": reason},
+        key=key, actor=actor, action="emergency_revoked",
+        details={"reason": reason, "private_material_destroyed": True},
     )
     return key
 
@@ -207,3 +231,124 @@ def get_published_public_jwks():
         status__in=(OAuthSigningKey.Status.ACTIVE, OAuthSigningKey.Status.VERIFY_ONLY)
     ).order_by("key_id")
     return {"keys": [validate_public_jwk(key_id=key.key_id, public_jwk=key.public_jwk) for key in keys]}
+
+
+
+@transaction.atomic
+def reencrypt_signing_keys_for_root_rotation(
+    *, actor, source_root_key_version: int, target_root_key_version: int,
+):
+    """Atomically re-encrypt every retained key under the configured target root.
+
+    Both root keys must be present in the protected runtime keyring. The target
+    must be the configured active write version and differ from the source. This
+    supports both forward rotation and an audited rollback while both keys exist.
+    The PostgreSQL exclusive advisory lock blocks issuance and lifecycle writes.
+    """
+    _require_operator(actor)
+    if connection.vendor != "postgresql":
+        raise OAuthSigningKeyLifecycleError("Root-key rotation is supported only on PostgreSQL.")
+    if (
+        isinstance(source_root_key_version, bool)
+        or not isinstance(source_root_key_version, int)
+        or source_root_key_version < 1
+        or isinstance(target_root_key_version, bool)
+        or not isinstance(target_root_key_version, int)
+        or target_root_key_version == source_root_key_version
+    ):
+        raise OAuthSigningKeyLifecycleError("Distinct positive source/target root-key versions are required.")
+    try:
+        ensure_root_key_version_available(source_root_key_version)
+        ensure_root_key_version_available(target_root_key_version)
+        if active_root_key_version() != target_root_key_version:
+            raise OAuthSigningKeyLifecycleError("The target root-key version must be the configured active write version.")
+    except OAuthSigningKeyLifecycleError:
+        raise
+    except Exception as exc:
+        raise OAuthSigningKeyLifecycleError("The required runtime root-key versions are unavailable.") from exc
+
+    acquire_signing_key_ring_exclusive_lock()
+    rows = list(
+        OAuthSigningKey.objects.select_for_update()
+        .exclude(encrypted_private_key="")
+        .order_by("pk")
+    )
+    changed = 0
+    now = timezone.now()
+    for row in rows:
+        if row.root_key_version not in {source_root_key_version, target_root_key_version}:
+            raise OAuthSigningKeyLifecycleError(
+                "The signing-key ring contains a root-key version outside the requested rotation pair."
+            )
+        try:
+            plaintext = decrypt_private_key(
+                encrypted_private_key=row.encrypted_private_key,
+                key_id=row.key_id,
+                algorithm=row.algorithm,
+                version=row.encryption_key_version,
+                root_key_version=row.root_key_version,
+            )
+            original = load_active_signing_key(
+                private_key_pem=plaintext, key_id=row.key_id, algorithm=row.algorithm,
+            )
+            if original.public_jwk != row.public_jwk:
+                raise SigningKeyEncryptionError("stored private/public key pair mismatch")
+            if row.root_key_version == target_root_key_version:
+                continue
+            new_ciphertext, format_version = encrypt_private_key(
+                private_key_pem=plaintext,
+                key_id=row.key_id,
+                algorithm=row.algorithm,
+                root_key_version=target_root_key_version,
+            )
+            verified_plaintext = decrypt_private_key(
+                encrypted_private_key=new_ciphertext,
+                key_id=row.key_id,
+                algorithm=row.algorithm,
+                version=format_version,
+                root_key_version=target_root_key_version,
+            )
+            verified = load_active_signing_key(
+                private_key_pem=verified_plaintext, key_id=row.key_id, algorithm=row.algorithm,
+            )
+            if verified.public_jwk != row.public_jwk or format_version != 2:
+                raise SigningKeyEncryptionError("reencrypted private/public key pair mismatch")
+        except Exception as exc:
+            raise OAuthSigningKeyLifecycleError(
+                "A retained signing key failed authentication or pair verification; rotation was rolled back."
+            ) from exc
+
+        # Deliberately bypass model.save() only inside this narrowly scoped,
+        # audited service while holding the exclusive ring lock and row lock.
+        updated = OAuthSigningKey.objects.filter(pk=row.pk).update(
+            encrypted_private_key=new_ciphertext,
+            encryption_key_version=format_version,
+            root_key_version=target_root_key_version,
+            updated_at=now,
+        )
+        if updated != 1:
+            raise OAuthSigningKeyLifecycleError("A signing-key row changed during root-key rotation.")
+        OAuthSigningKeyAuditEvent.objects.create(
+            key=row,
+            actor=actor,
+            action="root_key_reencrypted",
+            details={
+                "source_root_key_version": source_root_key_version,
+                "target_root_key_version": target_root_key_version,
+                "ciphertext_format_version": format_version,
+            },
+        )
+        changed += 1
+
+    OAuthSigningKeyRotationAuditEvent.objects.create(
+        actor=actor,
+        action="root_key_rotation_completed",
+        source_root_key_version=source_root_key_version,
+        target_root_key_version=target_root_key_version,
+        changed_key_count=changed,
+    )
+    return {
+        "source_root_key_version": source_root_key_version,
+        "target_root_key_version": target_root_key_version,
+        "changed_key_count": changed,
+    }

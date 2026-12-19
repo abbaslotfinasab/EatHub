@@ -98,6 +98,8 @@ def issue_member_access_token(token, request, *, now=None):
         if OAuthSigningKey.objects.exists():
             if not connection.in_atomic_block:
                 raise FatalClientError("Registry-backed signing requires an atomic token transaction.")
+            from mcp_oauth_server.signing_key_encryption import acquire_signing_key_ring_shared_lock
+            acquire_signing_key_ring_shared_lock()
             active_key = OAuthSigningKey.objects.select_for_update().filter(
                 status=OAuthSigningKey.Status.ACTIVE
             ).first()
@@ -109,6 +111,7 @@ def issue_member_access_token(token, request, *, now=None):
                 key_id=active_key.key_id,
                 algorithm=active_key.algorithm,
                 version=active_key.encryption_key_version,
+                root_key_version=active_key.root_key_version,
             )
             signing_key = load_active_signing_key(
                 private_key_pem=private_material,
