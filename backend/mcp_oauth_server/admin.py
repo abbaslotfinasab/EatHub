@@ -179,7 +179,7 @@ class OAuthSigningKeyAdmin(admin.ModelAdmin):
                 # Do not expose cryptographic, database, or secret-resolution details.
                 self.message_user(
                     request,
-                    "The signing-key operation failed. Review protected server-side diagnostics and audit state.",
+                    "The signing-key operation failed. Verify database and runtime state before attempting another operation.",
                     level=messages.ERROR,
                 )
             else:
