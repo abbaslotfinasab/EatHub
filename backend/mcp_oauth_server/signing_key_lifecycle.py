@@ -206,10 +206,20 @@ def emergency_revoke_signing_key(*, actor, key_id: str, reason: str, now=None):
     key.retired_by = actor
     key.retired_at = current_time
     key.revoked_at = current_time
+    key.encrypted_private_key = ""
     key.full_clean()
-    key.save(update_fields=["status", "retired_by", "retired_at", "revoked_at", "updated_at"])
+    # Emergency revocation destroys the persisted private ciphertext. This is a
+    # narrowly scoped security transition, not a general model immutability bypass.
+    OAuthSigningKey.objects.filter(pk=key.pk).update(
+        status=OAuthSigningKey.Status.REVOKED,
+        retired_by=actor,
+        retired_at=current_time,
+        revoked_at=current_time,
+        encrypted_private_key="",
+        updated_at=current_time,
+    )
     OAuthSigningKeyAuditEvent.objects.create(
-        key=key, actor=actor, action="emergency_revoked", details={"reason": reason},
+        key=key, actor=actor, action="emergency_revoked",\n        details={"reason": reason, "private_material_destroyed": True},
     )
     return key
 
@@ -256,11 +266,7 @@ def reencrypt_signing_keys_for_root_rotation(
         raise OAuthSigningKeyLifecycleError("The required runtime root-key versions are unavailable.") from exc
 
     acquire_signing_key_ring_exclusive_lock()
-    rows = list(
-        OAuthSigningKey.objects.select_for_update()
-        .exclude(status=OAuthSigningKey.Status.REVOKED)
-        .order_by("pk")
-    )
+    rows = list(\n        OAuthSigningKey.objects.select_for_update()\n        .exclude(encrypted_private_key="")\n        .order_by("pk")\n    )
     changed = 0
     now = timezone.now()
     for row in rows:
