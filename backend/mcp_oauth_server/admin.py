@@ -1,8 +1,8 @@
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import redirect, render
-from django.urls import path, reverse
+from django.shortcuts import render
+from django.urls import path
 
 from mcp_oauth_server.client_lifecycle import (
     activate_client,
@@ -128,7 +128,7 @@ class OAuthSigningKeyAdmin(admin.ModelAdmin):
     list_display = ("key_id", "algorithm", "status", "root_key_version", "encryption_key_version", "created_at")
     list_filter = ("status", "root_key_version", "encryption_key_version")
     readonly_fields = (
-        "key_id", "algorithm", "public_jwk", "encrypted_private_key",
+        "key_id", "algorithm", "public_jwk",
         "encryption_key_version", "root_key_version", "status", "created_by",
         "activated_by", "retired_by", "created_at", "updated_at",
         "activated_at", "retired_at", "revoked_at", "verify_until",
