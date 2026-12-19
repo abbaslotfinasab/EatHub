@@ -219,7 +219,8 @@ def emergency_revoke_signing_key(*, actor, key_id: str, reason: str, now=None):
         updated_at=current_time,
     )
     OAuthSigningKeyAuditEvent.objects.create(
-        key=key, actor=actor, action="emergency_revoked",\n        details={"reason": reason, "private_material_destroyed": True},
+        key=key, actor=actor, action="emergency_revoked",
+        details={"reason": reason, "private_material_destroyed": True},
     )
     return key
 
@@ -266,7 +267,11 @@ def reencrypt_signing_keys_for_root_rotation(
         raise OAuthSigningKeyLifecycleError("The required runtime root-key versions are unavailable.") from exc
 
     acquire_signing_key_ring_exclusive_lock()
-    rows = list(\n        OAuthSigningKey.objects.select_for_update()\n        .exclude(encrypted_private_key="")\n        .order_by("pk")\n    )
+    rows = list(
+        OAuthSigningKey.objects.select_for_update()
+        .exclude(encrypted_private_key="")
+        .order_by("pk")
+    )
     changed = 0
     now = timezone.now()
     for row in rows:
