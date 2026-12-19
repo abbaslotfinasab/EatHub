@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import path
 
 from mcp_oauth_server.client_lifecycle import (
@@ -183,20 +183,18 @@ class OAuthSigningKeyAdmin(admin.ModelAdmin):
                     level=messages.ERROR,
                 )
             else:
+                summary = ", ".join(f"{key}={value}" for key, value in result.items())
                 self.message_user(
                     request,
-                    "Signing-key operation completed. Only aggregate, non-secret results are shown below.",
+                    f"Signing-key operation completed: {summary}",
                     level=messages.SUCCESS,
                 )
-                return render(
-                    request,
-                    "admin/mcp_oauth_server/oauthsigningkey/root_key_operations.html",
-                    {"title": "OAuth signing-key operations", "form": RootKeyOperationForm(), "result": result},
-                )
+                # Post/Redirect/Get prevents browser refresh from replaying a rotation POST.
+                return redirect("admin:mcp_oauth_server_oauthsigningkey_root_key_operations")
         return render(
             request,
             "admin/mcp_oauth_server/oauthsigningkey/root_key_operations.html",
-            {"title": "OAuth signing-key operations", "form": form, "result": result},
+            {"title": "OAuth signing-key operations", "form": form},
         )
 
 
