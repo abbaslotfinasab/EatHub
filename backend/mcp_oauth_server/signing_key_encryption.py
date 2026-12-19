@@ -129,7 +129,7 @@ def encrypt_private_key(
 
 def decrypt_private_key(
     *, encrypted_private_key: str, key_id: str, algorithm: str = "RS256",
-    version: int = _FORMAT_VERSION, root_key_version: int = 1,
+    version: int = 1, root_key_version: int = 1,
 ) -> bytes:
     if not isinstance(encrypted_private_key, str) or version not in _ENVELOPE_PREFIXES:
         raise SigningKeyEncryptionError("Unsupported or malformed signing-key ciphertext envelope.")
