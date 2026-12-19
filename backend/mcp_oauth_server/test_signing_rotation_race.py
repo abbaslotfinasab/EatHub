@@ -186,6 +186,17 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
         release_issuance = Event()
         rotation_entered = Event()
         result = {}
+        settings_override = override_settings(
+            MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
+            MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
+            MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
+            MCP_OAUTH_JWT_PRIVATE_KEY="",
+            MCP_OAUTH_JWT_KEY_ID="",
+            MCP_OAUTH_JWT_ALGORITHM="RS256",
+        )
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
 
         def blocking_decrypt(**kwargs):
             decrypt_entered.set()
@@ -200,20 +211,11 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
                 request.user = get_user_model().objects.get(pk=self.owner.pk)
                 request.client = self.client_record.dot_application
                 request.resource = "https://mcp.eathub.example"
-                with override_settings(
-                    MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
-                    MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
-                    MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
-                    MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
-                    MCP_OAUTH_JWT_PRIVATE_KEY="",
-                    MCP_OAUTH_JWT_KEY_ID="",
-                    MCP_OAUTH_JWT_ALGORITHM="RS256",
-                ):
-                    with patch("mcp_oauth_server.signing_key_encryption.decrypt_private_key", side_effect=blocking_decrypt):
-                        with transaction.atomic():
-                            result["token"] = issue_member_access_token(
-                                {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
-                            )
+                with patch("mcp_oauth_server.signing_key_encryption.decrypt_private_key", side_effect=blocking_decrypt):
+                    with transaction.atomic():
+                        result["token"] = issue_member_access_token(
+                            {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
+                        )
             finally:
                 close_old_connections()
 
@@ -222,13 +224,9 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
             try:
                 actor = get_user_model().objects.get(pk=self.operator.pk)
                 rotation_entered.set()
-                with override_settings(
-                    MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
-                    MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
-                ):
-                    return reencrypt_signing_keys_for_root_rotation(
-                        actor=actor, source_root_key_version=1, target_root_key_version=2,
-                    )
+                return reencrypt_signing_keys_for_root_rotation(
+                    actor=actor, source_root_key_version=1, target_root_key_version=2,
+                )
             finally:
                 close_old_connections()
 
