@@ -414,6 +414,26 @@ class OAuthSigningKeyLifecycleTests(TestCase):
                 self.assertNotIn("ciphertext", str(event.details).lower())
                 self.assertNotIn("private", str(event.details).lower())
 
+            with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=1):
+                rollback_result = reencrypt_signing_keys_for_root_rotation(
+                    actor=self.operator, source_root_key_version=2, target_root_key_version=1,
+                )
+                self.assertEqual(rollback_result["changed_key_count"], 2)
+                first.refresh_from_db()
+                second.refresh_from_db()
+                self.assertEqual(first.root_key_version, 1)
+                self.assertEqual(second.root_key_version, 1)
+                self.assertEqual(
+                    decrypt_private_key(
+                        encrypted_private_key=first.encrypted_private_key,
+                        key_id=first.key_id,
+                        algorithm=first.algorithm,
+                        version=first.encryption_key_version,
+                        root_key_version=1,
+                    ),
+                    first_pem,
+                )
+
     def test_root_key_reencryption_rolls_back_all_rows_on_corrupt_ciphertext(self):
         from django.db import connection
         from django.test import override_settings
