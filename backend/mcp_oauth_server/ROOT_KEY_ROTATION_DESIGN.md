@@ -9,8 +9,8 @@ The current encrypted-key implementation uses one runtime root key and stores th
 ## Data and configuration contract
 
 1. Keep `encryption_key_version` as the ciphertext-format version; do not overload it.
-2. Add immutable-by-ordinary-save `root_key_version` to each signing-key row. Existing rows migrate to version 1.
-3. Runtime configuration exposes a version-indexed keyring (for example `MCP_OAUTH_SIGNING_ENCRYPTION_KEYS`, mapping positive integer versions to base64-encoded 32-byte keys) and one explicit active write version. The legacy single-key setting may map only to version 1 for compatibility; it must not silently override an explicit keyring.
+2. Add immutable-by-ordinary-save `root_key_version` to each signing-key row. Existing rows migrate to version 1. Keep this separate from `encryption_key_version`, which remains the ciphertext format version.
+3. Runtime configuration exposes a version-indexed keyring (`MCP_OAUTH_SIGNING_ENCRYPTION_KEYS`, mapping positive integer versions to base64-encoded 32-byte keys) and one explicit active write version (`MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION`). The target version must be the configured active write version and strictly newer than the source version before rotation starts. The legacy single-key setting may map only to version 1 for compatibility; it must not silently override an explicit keyring.
 4. Encryption writes only with the configured active write version. Decryption selects the row's exact root-key version. Missing, malformed, duplicate, or ambiguous versions fail closed.
 5. The keyring is injected through protected runtime secrets only. No key bytes, encoded key values, PEM, or ciphertext are copied into audit details, logs, API responses, or repository files.
 
@@ -27,10 +27,10 @@ Use a PostgreSQL transaction-scoped advisory lock as the signing-key-ring coordi
 
 Provide an operator-authorized, audited application service; no public endpoint or management command that accepts raw keys on command-line arguments.
 
-1. Require an authenticated actor with `manage_oauth_signing_keys`, an explicitly configured source key version, a distinct target version, and target version greater than the current active write version.
+1. Require an authenticated actor with `manage_oauth_signing_keys`, an explicitly configured source key version, a distinct target version, and target version greater than source. Configure target as the active write version before starting the operation; both versions must be present in the keyring.
 2. Require both source and target key material to be present and valid before opening the transaction. Never accept key bytes from a request payload.
 3. Acquire the exclusive ring advisory lock, then lock rows in deterministic primary-key order.
-4. Process all rows retaining encrypted private material (staged, active, verify-only, and retired); revoked tombstones have no usable private material and are excluded. For each row, decrypt with its recorded root-key version, validate the recovered private/public JWK pair, encrypt with a fresh AES-GCM nonce under the target root-key version, decrypt the new envelope again, and validate the pair again.
+4. Process all rows retaining encrypted private material (staged, active, verify-only, and retired); revoked tombstones have no usable private material and are excluded. Rows already on target are skipped; any retained row on an unexpected third version aborts the transaction. For each source row, decrypt with its recorded root-key version, validate the recovered private/public JWK pair, encrypt with a fresh AES-GCM nonce under the target root-key version, decrypt the new envelope again, and validate the pair again.
 5. Update only ciphertext + root-key version through a dedicated private persistence function while the exclusive ring lock is held. Do not weaken the ordinary model immutability guard or expose a general-purpose bypass.
 6. Write one bounded audit event per changed key and a run-level completion event. Audit metadata may contain actor, source/target versions, row counts, timestamp and outcome only; never key material or plaintext.
 7. Entire operation is atomic for the bounded signing-key ring. Any invalid row, missing key, failed authentication, or failed post-encryption verification rolls back all ciphertext and audit changes.
