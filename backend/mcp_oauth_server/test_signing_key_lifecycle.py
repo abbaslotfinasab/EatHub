@@ -472,3 +472,91 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             OAuthSigningKeyAuditEvent.objects.filter(action="root_key_reencrypted").count(), 0,
         )
         self.assertEqual(OAuthSigningKeyRotationAuditEvent.objects.count(), 0)
+
+
+    def test_read_only_ring_verification_reports_only_aggregate_metadata(self):
+        from django.db import connection
+        from django.test import override_settings
+        from mcp_oauth_server.models import OAuthSigningKey
+        from mcp_oauth_server.signing_key_lifecycle import emergency_revoke_signing_key
+        from mcp_oauth_server.signing_key_verification import verify_signing_key_ring
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Signing-key ring verification requires PostgreSQL advisory locks.")
+        retained, _ = self.stage("verify-retained-key")
+        revoked, _ = self.stage("verify-revoked-key")
+        from mcp_oauth_server.signing_key_lifecycle import activate_signing_key
+        activate_signing_key(actor=self.operator, key_id=revoked.key_id)
+        emergency_revoke_signing_key(
+            actor=self.operator, key_id=revoked.key_id, reason="verification tombstone test",
+        )
+        with override_settings(
+            MCP_OAUTH_SIGNING_ENCRYPTION_KEYS={
+                1: base64.b64encode(b"x" * 32).decode("ascii"),
+            },
+            MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=1,
+        ):
+            result = verify_signing_key_ring(actor=self.operator)
+        self.assertEqual(result["verified_retained_rows"], 1)
+        self.assertEqual(result["empty_revoked_tombstones"], 1)
+        self.assertEqual(result["root_key_version_counts"], {1: 1})
+        self.assertEqual(result["status_counts"][OAuthSigningKey.Status.STAGED], 1)
+        self.assertEqual(result["status_counts"][OAuthSigningKey.Status.REVOKED], 1)
+        self.assertNotIn(retained.key_id, str(result))
+        self.assertNotIn("encrypted_private_key", str(result))
+
+    def test_read_only_ring_verification_requires_signing_key_operator_permission(self):
+        from django.db import connection
+        from django.core.exceptions import PermissionDenied
+        from mcp_oauth_server.signing_key_verification import verify_signing_key_ring
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Signing-key ring verification requires PostgreSQL advisory locks.")
+        with self.assertRaises(PermissionDenied):
+            verify_signing_key_ring(actor=self.staff_without_permission)
+
+    def test_read_only_ring_verification_fails_closed_for_corrupt_ciphertext(self):
+        from django.db import connection
+        from mcp_oauth_server.models import OAuthSigningKey
+        from mcp_oauth_server.signing_key_lifecycle import OAuthSigningKeyLifecycleError
+        from mcp_oauth_server.signing_key_verification import verify_signing_key_ring
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Signing-key ring verification requires PostgreSQL advisory locks.")
+        row, _ = self.stage("verify-corrupt-key")
+        damaged = row.encrypted_private_key[:3] + (
+            "A" if row.encrypted_private_key[3] != "A" else "B"
+        ) + row.encrypted_private_key[4:]
+        OAuthSigningKey.objects.filter(pk=row.pk).update(encrypted_private_key=damaged)
+        with self.assertRaises(OAuthSigningKeyLifecycleError):
+            verify_signing_key_ring(actor=self.operator)
+
+    def test_read_only_ring_verification_rejects_missing_root_key_version(self):
+        from django.db import connection
+        from django.test import override_settings
+        from mcp_oauth_server.signing_key_lifecycle import OAuthSigningKeyLifecycleError
+        from mcp_oauth_server.signing_key_verification import verify_signing_key_ring
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Signing-key ring verification requires PostgreSQL advisory locks.")
+        self.stage("verify-missing-root-key")
+        with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_KEYS={
+            2: base64.b64encode(b"z" * 32).decode("ascii"),
+        }):
+            with self.assertRaises(OAuthSigningKeyLifecycleError):
+                verify_signing_key_ring(actor=self.operator)
+
+    def test_read_only_ring_verification_rejects_public_private_mismatch(self):
+        from django.db import connection
+        from mcp_oauth_server.models import OAuthSigningKey
+        from mcp_oauth_server.signing_key_lifecycle import OAuthSigningKeyLifecycleError
+        from mcp_oauth_server.signing_key_verification import verify_signing_key_ring
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Signing-key ring verification requires PostgreSQL advisory locks.")
+        row, _ = self.stage("verify-jwk-mismatch")
+        changed_jwk = dict(row.public_jwk)
+        changed_jwk["n"] = "AQAB"
+        OAuthSigningKey.objects.filter(pk=row.pk).update(public_jwk=changed_jwk)
+        with self.assertRaises(OAuthSigningKeyLifecycleError):
+            verify_signing_key_ring(actor=self.operator)
