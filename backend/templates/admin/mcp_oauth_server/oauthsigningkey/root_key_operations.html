@@ -1,0 +1,19 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block content %}
+  <div id="content-main">
+    <p>Restricted operator workflow. Runtime root keys are read from protected server configuration; this page never accepts key bytes.</p>
+    <p>Verification is read-only. Rotation re-encrypts all retained signing keys in one PostgreSQL transaction and writes audit records. Confirm backups and both root-key versions before proceeding.</p>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="submit-row">
+        <input type="submit" value="Execute operation" class="default">
+      </div>
+    </form>
+    {% if result %}
+      <h2>Aggregate result</h2>
+      <pre>{{ result|pprint }}</pre>
+    {% endif %}
+  </div>
+{% endblock %}
