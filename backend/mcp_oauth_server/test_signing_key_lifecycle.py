@@ -327,7 +327,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             OAuthSigningKey, OAuthSigningKeyAuditEvent, OAuthSigningKeyRotationAuditEvent,
         )
         from mcp_oauth_server.signing_key_lifecycle import (
-            OAuthSigningKeyLifecycleError, reencrypt_signing_keys_for_root_rotation,
+            reencrypt_signing_keys_for_root_rotation,
         )
 
         if connection.vendor != "postgresql":
