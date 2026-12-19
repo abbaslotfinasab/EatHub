@@ -40,7 +40,7 @@ MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
 MCP_OAUTH_JWT_ALGORITHM = "RS256"
 
-# Base64-encoded 32-byte root key; injected only by the isolated runtime.
+# Base64-encoded 32-byte root key; injected only by the isolated runtime.\n# SQLite lock bypass is allowed only in this CI-only settings module.\nMCP_OAUTH_ALLOW_SQLITE_SIGNING_KEY_LOCKS = True
 MCP_OAUTH_SIGNING_ENCRYPTION_KEY = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEY", "")\n# Optional JSON object mapping positive root-key versions to base64 key material.\n# Keep old and new versions present during rotation; never commit actual values.\n_keyring_json = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEYS", "")\nMCP_OAUTH_SIGNING_ENCRYPTION_KEYS = json.loads(_keyring_json) if _keyring_json else None\nMCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION = int(\n    os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION", "1")\n)
 
 # Legacy settings-only client authorization is disabled unless an isolated test opts in.
