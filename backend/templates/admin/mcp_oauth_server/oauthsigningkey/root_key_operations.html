@@ -1,0 +1,16 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block content %}
+  <div id="content-main">
+    <p>Restricted operator workflow. Runtime root keys are read from protected server configuration; this page never accepts key bytes.</p>
+    <p>Verification is read-only. For verification, type <strong>VERIFY SIGNING KEYS</strong> in the confirmation field.</p>
+    <p>Rotation re-encrypts all retained signing keys in one PostgreSQL transaction and writes audit records. Confirm backups and both root-key versions first, then type <strong>ROTATE SIGNING KEYS</strong> in the confirmation field.</p>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="submit-row">
+        <input type="submit" value="Execute operation" class="default">
+      </div>
+    </form>
+  </div>
+{% endblock %}

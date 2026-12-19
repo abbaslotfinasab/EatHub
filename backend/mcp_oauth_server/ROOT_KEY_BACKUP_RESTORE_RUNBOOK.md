@@ -71,7 +71,7 @@ Invoke it only from a reviewed, authenticated internal operator context after re
 
 ## 6. Root-key rotation operational sequence
 
-The rotation service in `signing_key_lifecycle.py` is a PostgreSQL-only, operator-permission-gated application service. There is intentionally no public API or management command accepting raw key material. The service must only be invoked through a reviewed, authenticated operator execution path; if no such approved invocation path exists in the deployment, rotation is **not operationally ready**.
+The rotation service in `signing_key_lifecycle.py` is a PostgreSQL-only, operator-permission-gated application service. There is intentionally no public API or management command accepting raw key material. `OAuthSigningKeyAdmin` provides a Django-admin-only operator page at the signing-key changelist's **Root-key operations** link. It requires a staff session plus `mcp_oauth_server.manage_oauth_signing_keys`, uses Django's CSRF-protected admin view, accepts only source/target version numbers, and requires an exact typed confirmation phrase; runtime key bytes are resolved only from protected server configuration. The page exposes read-only verification and the audited rotation service, and shows aggregate results only. This invocation path is available only when `mcp_oauth_server` and Django admin are installed/mounted. Neither production app installation nor production admin mounting is included in this PR; until a reviewed deployment explicitly enables and tests that path, rotation is **not operationally ready**.
 
 Before invoking it:
 
