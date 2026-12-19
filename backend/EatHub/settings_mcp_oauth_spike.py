@@ -4,7 +4,9 @@ This settings module is CI-only. It does not alter production settings or
 register OAuth routes in the deployed application.
 """
 
-import json\n\nfrom .settings import *  # noqa: F403
+import json
+
+from .settings import *  # noqa: F403
 
 INSTALLED_APPS = [*INSTALLED_APPS, "oauth2_provider", "mcp_oauth_server"]  # noqa: F405
 ROOT_URLCONF = "EatHub.urls_mcp_oauth_spike"
@@ -40,8 +42,17 @@ MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
 MCP_OAUTH_JWT_ALGORITHM = "RS256"
 
-# Base64-encoded 32-byte root key; injected only by the isolated runtime.\n# SQLite lock bypass is allowed only in this CI-only settings module.\nMCP_OAUTH_ALLOW_SQLITE_SIGNING_KEY_LOCKS = True
-MCP_OAUTH_SIGNING_ENCRYPTION_KEY = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEY", "")\n# Optional JSON object mapping positive root-key versions to base64 key material.\n# Keep old and new versions present during rotation; never commit actual values.\n_keyring_json = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEYS", "")\nMCP_OAUTH_SIGNING_ENCRYPTION_KEYS = json.loads(_keyring_json) if _keyring_json else None\nMCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION = int(\n    os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION", "1")\n)
+# Base64-encoded 32-byte root key; injected only by the isolated runtime.
+# SQLite lock bypass is allowed only in this CI-only settings module.
+MCP_OAUTH_ALLOW_SQLITE_SIGNING_KEY_LOCKS = True
+MCP_OAUTH_SIGNING_ENCRYPTION_KEY = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEY", "")
+# Optional JSON object mapping positive root-key versions to base64 key material.
+# Keep old and new versions present during rotation; never commit actual values.
+_keyring_json = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEYS", "")
+MCP_OAUTH_SIGNING_ENCRYPTION_KEYS = json.loads(_keyring_json) if _keyring_json else None
+MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION = int(
+    os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION", "1")
+)
 
 # Legacy settings-only client authorization is disabled unless an isolated test opts in.
 MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS = False
