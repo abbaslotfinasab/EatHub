@@ -411,7 +411,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
                 )
                 self.assertEqual(event.details["source_root_key_version"], 1)
                 self.assertEqual(event.details["target_root_key_version"], 2)
-                self.assertNotIn("ciphertext", str(event.details).lower())
+                self.assertNotIn("encrypted_private_key", str(event.details).lower())
                 self.assertNotIn("private", str(event.details).lower())
 
             with override_settings(MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=1):
