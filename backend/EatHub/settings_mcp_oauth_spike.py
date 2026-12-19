@@ -4,7 +4,7 @@ This settings module is CI-only. It does not alter production settings or
 register OAuth routes in the deployed application.
 """
 
-from .settings import *  # noqa: F403
+import json\n\nfrom .settings import *  # noqa: F403
 
 INSTALLED_APPS = [*INSTALLED_APPS, "oauth2_provider", "mcp_oauth_server"]  # noqa: F405
 ROOT_URLCONF = "EatHub.urls_mcp_oauth_spike"
@@ -41,7 +41,7 @@ MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
 MCP_OAUTH_JWT_ALGORITHM = "RS256"
 
 # Base64-encoded 32-byte root key; injected only by the isolated runtime.
-MCP_OAUTH_SIGNING_ENCRYPTION_KEY = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEY", "")
+MCP_OAUTH_SIGNING_ENCRYPTION_KEY = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEY", "")\n# Optional JSON object mapping positive root-key versions to base64 key material.\n# Keep old and new versions present during rotation; never commit actual values.\n_keyring_json = os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_KEYS", "")\nMCP_OAUTH_SIGNING_ENCRYPTION_KEYS = json.loads(_keyring_json) if _keyring_json else None\nMCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION = int(\n    os.environ.get("MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION", "1")\n)
 
 # Legacy settings-only client authorization is disabled unless an isolated test opts in.
 MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS = False
