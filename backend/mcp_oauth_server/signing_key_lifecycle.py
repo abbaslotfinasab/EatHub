@@ -340,7 +340,7 @@ def reencrypt_signing_keys_for_root_rotation(
         )
         changed += 1
 
-    run_event = OAuthSigningKeyRotationAuditEvent.objects.create(
+    OAuthSigningKeyRotationAuditEvent.objects.create(
         actor=actor,
         action="root_key_rotation_completed",
         source_root_key_version=source_root_key_version,
