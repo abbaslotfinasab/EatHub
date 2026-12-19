@@ -352,14 +352,17 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         from mcp_oauth_server.models import (
             OAuthSigningKey, OAuthSigningKeyAuditEvent, OAuthSigningKeyRotationAuditEvent,
         )
+        from mcp_oauth_server.signing_key_encryption import (
+            SigningKeyEncryptionError, decrypt_private_key,
+        )
         from mcp_oauth_server.signing_key_lifecycle import (
             reencrypt_signing_keys_for_root_rotation,
         )
 
         if connection.vendor != "postgresql":
             self.skipTest("Root-key rotation requires PostgreSQL advisory locks.")
-        first, _ = self.stage("root-rotation-first")
-        second, _ = self.stage("root-rotation-second")
+        first, first_pem = self.stage("root-rotation-first")
+        second, second_pem = self.stage("root-rotation-second")
         keyring = {
             1: base64.b64encode(b"x" * 32).decode("ascii"),
             2: base64.b64encode(b"z" * 32).decode("ascii"),
@@ -376,6 +379,25 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             second.refresh_from_db()
             self.assertEqual(first.root_key_version, 2)
             self.assertEqual(second.root_key_version, 2)
+            for row, expected_pem in ((first, first_pem), (second, second_pem)):
+                self.assertEqual(
+                    decrypt_private_key(
+                        encrypted_private_key=row.encrypted_private_key,
+                        key_id=row.key_id,
+                        algorithm=row.algorithm,
+                        version=row.encryption_key_version,
+                        root_key_version=2,
+                    ),
+                    expected_pem,
+                )
+                with self.assertRaises(SigningKeyEncryptionError):
+                    decrypt_private_key(
+                        encrypted_private_key=row.encrypted_private_key,
+                        key_id=row.key_id,
+                        algorithm=row.algorithm,
+                        version=row.encryption_key_version,
+                        root_key_version=1,
+                    )
             self.assertEqual(
                 OAuthSigningKeyRotationAuditEvent.objects.filter(
                     source_root_key_version=1, target_root_key_version=2,
