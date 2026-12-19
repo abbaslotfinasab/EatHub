@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import base64
 from threading import Event
+from time import sleep
 from unittest import skipUnless
 from unittest.mock import patch
 
@@ -166,4 +167,94 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
         self.assertEqual(
             {key["kid"] for key in get_published_public_jwks()["keys"]},
             {"race-old-key", "race-new-key"},
+        )
+
+
+    def test_exclusive_root_reencryption_waits_for_inflight_token_issuance(self):
+        from django.test import override_settings
+        from mcp_oauth_server.models import OAuthSigningKey, OAuthSigningKeyRotationAuditEvent
+        from mcp_oauth_server.signing_key_lifecycle import reencrypt_signing_keys_for_root_rotation
+        from mcp_oauth_server.signing_key_encryption import decrypt_private_key as decrypt_original
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+        import jwt
+
+        keyring = {
+            1: base64.b64encode(b"r" * 32).decode("ascii"),
+            2: base64.b64encode(b"s" * 32).decode("ascii"),
+        }
+        decrypt_entered = Event()
+        release_issuance = Event()
+        rotation_entered = Event()
+        result = {}
+
+        def blocking_decrypt(**kwargs):
+            decrypt_entered.set()
+            if not release_issuance.wait(timeout=10):
+                raise TimeoutError("Test did not release token issuance.")
+            return decrypt_original(**kwargs)
+
+        def issue():
+            close_old_connections()
+            try:
+                request = type("TokenRequest", (), {})()
+                request.user = get_user_model().objects.get(pk=self.owner.pk)
+                request.client = self.client_record.dot_application
+                request.resource = "https://mcp.eathub.example"
+                with override_settings(
+                    MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
+                    MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
+                    MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
+                    MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
+                    MCP_OAUTH_JWT_PRIVATE_KEY="",
+                    MCP_OAUTH_JWT_KEY_ID="",
+                    MCP_OAUTH_JWT_ALGORITHM="RS256",
+                ):
+                    with patch("mcp_oauth_server.signing_key_encryption.decrypt_private_key", side_effect=blocking_decrypt):
+                        with transaction.atomic():
+                            result["token"] = issue_member_access_token(
+                                {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
+                            )
+            finally:
+                close_old_connections()
+
+        def rotate():
+            close_old_connections()
+            try:
+                actor = get_user_model().objects.get(pk=self.operator.pk)
+                rotation_entered.set()
+                with override_settings(
+                    MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
+                    MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
+                ):
+                    return reencrypt_signing_keys_for_root_rotation(
+                        actor=actor, source_root_key_version=1, target_root_key_version=2,
+                    )
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            issuance = pool.submit(issue)
+            self.assertTrue(decrypt_entered.wait(timeout=10))
+            rotation = pool.submit(rotate)
+            self.assertTrue(rotation_entered.wait(timeout=10))
+            try:
+                sleep(0.2)
+                self.assertFalse(rotation.done(), "Exclusive rotation must wait for the in-flight shared issuer lock.")
+                release_issuance.set()
+                issuance.result(timeout=15)
+                rotation_result = rotation.result(timeout=15)
+            finally:
+                release_issuance.set()
+
+        self.assertEqual(jwt.get_unverified_header(result["token"])["kid"], "race-old-key")
+        self.assertEqual(rotation_result["source_root_key_version"], 1)
+        self.assertEqual(rotation_result["target_root_key_version"], 2)
+        self.assertEqual(rotation_result["changed_key_count"], 2)
+        self.assertEqual(OAuthSigningKey.objects.filter(root_key_version=1).count(), 0)
+        self.assertEqual(OAuthSigningKey.objects.filter(root_key_version=2).count(), 2)
+        self.assertEqual(
+            OAuthSigningKeyRotationAuditEvent.objects.filter(
+                source_root_key_version=1, target_root_key_version=2, changed_key_count=2,
+            ).count(),
+            1,
         )
