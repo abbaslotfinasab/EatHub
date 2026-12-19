@@ -184,7 +184,11 @@ class OAuthSigningKey(models.Model):
         ):
             raise ValidationError({"encrypted_private_key": "An authenticated encrypted private key is required."})
         expected_prefix = {1: "v1:", 2: "v2:"}.get(self.encryption_key_version)
-        if expected_prefix is None or not self.encrypted_private_key.startswith(expected_prefix):
+        if not (
+            self.status == self.Status.REVOKED and self.encrypted_private_key == ""
+        ) and (
+            expected_prefix is None or not self.encrypted_private_key.startswith(expected_prefix)
+        ):
             raise ValidationError({"encryption_key_version": "Ciphertext format version and envelope prefix must match."})
         if self.root_key_version < 1:
             raise ValidationError({"root_key_version": "Root-key version must be positive."})
