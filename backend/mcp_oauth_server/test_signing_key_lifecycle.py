@@ -196,6 +196,8 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         )
         self.assertEqual(revoked.status, revoked.Status.REVOKED)
         self.assertIsNotNone(revoked.revoked_at)
+        self.assertEqual(revoked.encrypted_private_key, "")
+        self.assertTrue(revoked.audit_events.get(action="emergency_revoked").details["private_material_destroyed"])
         self.assertEqual(get_published_public_jwks(), {"keys": []})
         self.assertEqual(revoked.audit_events.get(action="emergency_revoked").details["reason"],
                          "Suspected private-key compromise")
