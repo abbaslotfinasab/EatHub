@@ -61,6 +61,11 @@ class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
         request.user = SimpleNamespace(
             is_authenticated=True,
             is_staff=True,
+            is_active=True,
+            is_superuser=False,
+            get_username=lambda: "test-operator",
+            has_usable_password=lambda: True,
+            has_module_perms=lambda app_label: app_label == "mcp_oauth_server",
             has_perm=lambda permission: allowed and permission == "mcp_oauth_server.manage_oauth_signing_keys",
         )
         return request
