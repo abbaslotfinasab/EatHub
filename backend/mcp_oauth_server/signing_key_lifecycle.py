@@ -241,7 +241,8 @@ def reencrypt_signing_keys_for_root_rotation(
     """Atomically re-encrypt every retained key under the configured target root.
 
     Both root keys must be present in the protected runtime keyring. The target
-    must be the configured active write version and strictly newer than source.
+    must be the configured active write version and differ from the source. This
+    supports both forward rotation and an audited rollback while both keys exist.
     The PostgreSQL exclusive advisory lock blocks issuance and lifecycle writes.
     """
     _require_operator(actor)
@@ -253,9 +254,9 @@ def reencrypt_signing_keys_for_root_rotation(
         or source_root_key_version < 1
         or isinstance(target_root_key_version, bool)
         or not isinstance(target_root_key_version, int)
-        or target_root_key_version <= source_root_key_version
+        or target_root_key_version == source_root_key_version
     ):
-        raise OAuthSigningKeyLifecycleError("A strictly increasing source/target root-key version pair is required.")
+        raise OAuthSigningKeyLifecycleError("Distinct positive source/target root-key versions are required.")
     try:
         ensure_root_key_version_available(source_root_key_version)
         ensure_root_key_version_available(target_root_key_version)
