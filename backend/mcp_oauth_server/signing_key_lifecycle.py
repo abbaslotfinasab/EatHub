@@ -305,7 +305,7 @@ def reencrypt_signing_keys_for_root_rotation(
             verified = load_active_signing_key(
                 private_key_pem=verified_plaintext, key_id=row.key_id, algorithm=row.algorithm,
             )
-            if verified.public_jwk != row.public_jwk or format_version != row.encryption_key_version:
+            if verified.public_jwk != row.public_jwk or format_version != 2:
                 raise SigningKeyEncryptionError("reencrypted private/public key pair mismatch")
         except Exception as exc:
             raise OAuthSigningKeyLifecycleError(
@@ -316,6 +316,7 @@ def reencrypt_signing_keys_for_root_rotation(
         # audited service while holding the exclusive ring lock and row lock.
         updated = OAuthSigningKey.objects.filter(pk=row.pk).update(
             encrypted_private_key=new_ciphertext,
+            encryption_key_version=format_version,
             root_key_version=target_root_key_version,
             updated_at=now,
         )
