@@ -13,8 +13,8 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection
 
-_ENVELOPE_PREFIX = "v1:"
-_FORMAT_VERSION = 1
+_FORMAT_VERSION = 2
+_ENVELOPE_PREFIXES = {1: "v1:", 2: "v2:"}
 _NONCE_BYTES = 12
 _LOCK_NAMESPACE = 0x45415448
 _LOCK_RESOURCE = 0x4D43504F
@@ -89,15 +89,22 @@ def _aad(*, key_id: str, algorithm: str, format_version: int, root_key_version: 
     if (
         not isinstance(key_id, str) or not key_id
         or algorithm != "RS256"
-        or format_version != _FORMAT_VERSION
         or isinstance(root_key_version, bool) or not isinstance(root_key_version, int)
         or root_key_version < 1
     ):
         raise SigningKeyEncryptionError("Unsupported signing-key encryption metadata.")
-    return (
-        f"eathub:mcp-oauth-signing-key:format:{format_version}:root:{root_key_version}:"
-        f"{algorithm}:{key_id}"
-    ).encode("utf-8")
+    if format_version == 1:
+        # Backwards compatibility for ciphertext written by PR #446. Its AAD
+        # did not carry a root-key version, so v1 is permanently pinned to root 1.
+        if root_key_version != 1:
+            raise SigningKeyEncryptionError("Legacy ciphertext format is valid only with root-key version 1.")
+        return f"eathub:mcp-oauth-signing-key:1:{algorithm}:{key_id}".encode("utf-8")
+    if format_version == 2:
+        return (
+            f"eathub:mcp-oauth-signing-key:format:{format_version}:root:{root_key_version}:"
+            f"{algorithm}:{key_id}"
+        ).encode("utf-8")
+    raise SigningKeyEncryptionError("Unsupported signing-key ciphertext format version.")
 
 
 def encrypt_private_key(
@@ -116,7 +123,7 @@ def encrypt_private_key(
             root_key_version=selected_root_version,
         ),
     )
-    envelope = _ENVELOPE_PREFIX + base64.urlsafe_b64encode(nonce + ciphertext).rstrip(b"=").decode("ascii")
+    envelope = _ENVELOPE_PREFIXES[_FORMAT_VERSION] + base64.urlsafe_b64encode(nonce + ciphertext).rstrip(b"=").decode("ascii")
     return envelope, _FORMAT_VERSION
 
 
@@ -124,14 +131,15 @@ def decrypt_private_key(
     *, encrypted_private_key: str, key_id: str, algorithm: str = "RS256",
     version: int = _FORMAT_VERSION, root_key_version: int = 1,
 ) -> bytes:
-    if not isinstance(encrypted_private_key, str) or not encrypted_private_key.startswith(_ENVELOPE_PREFIX):
+    if not isinstance(encrypted_private_key, str) or version not in _ENVELOPE_PREFIXES:
         raise SigningKeyEncryptionError("Unsupported or malformed signing-key ciphertext envelope.")
-    if version != _FORMAT_VERSION:
-        raise SigningKeyEncryptionError("Unsupported signing-key ciphertext format version.")
+    prefix = _ENVELOPE_PREFIXES[version]
+    if not encrypted_private_key.startswith(prefix):
+        raise SigningKeyEncryptionError("Ciphertext envelope prefix does not match its format version.")
     try:
         raw_version = root_key_version
         key = _root_key(raw_version)
-        encoded = encrypted_private_key[len(_ENVELOPE_PREFIX):]
+        encoded = encrypted_private_key[len(prefix):]
         raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
         canonical = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
         if canonical != encoded or len(raw) <= _NONCE_BYTES + 16:
