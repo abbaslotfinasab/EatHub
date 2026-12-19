@@ -183,10 +183,13 @@ class OAuthSigningKey(models.Model):
             not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key.startswith("v1:")
         ):
             raise ValidationError({"encrypted_private_key": "An authenticated encrypted private key is required."})
-        if self.encryption_key_version != 1:
-            raise ValidationError({"encryption_key_version": "Unsupported ciphertext format version."})
+        expected_prefix = {1: "v1:", 2: "v2:"}.get(self.encryption_key_version)
+        if expected_prefix is None or not self.encrypted_private_key.startswith(expected_prefix):
+            raise ValidationError({"encryption_key_version": "Ciphertext format version and envelope prefix must match."})
         if self.root_key_version < 1:
             raise ValidationError({"root_key_version": "Root-key version must be positive."})
+        if self.encryption_key_version == 1 and self.root_key_version != 1:
+            raise ValidationError({"root_key_version": "Legacy v1 ciphertext is pinned to root-key version 1."})
         if not isinstance(self.public_jwk, dict):
             raise ValidationError({"public_jwk": "A public RSA JWK object is required."})
         required = {"kty", "use", "alg", "kid", "n", "e"}
