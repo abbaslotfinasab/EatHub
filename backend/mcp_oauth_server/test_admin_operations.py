@@ -118,10 +118,9 @@ class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
             "confirmation": "VERIFY SIGNING KEYS",
         })
         response = self.model_admin.root_key_operations(request)
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/admin/mcp_oauth_server/oauthsigningkey/root-key-operations/")
         verify.assert_called_once_with(actor=request.user)
-        self.assertIn(b"verified_retained_rows", response.content)
-        self.assertNotIn(b"encrypted_private_key", response.content)
 
     @patch("mcp_oauth_server.admin.reencrypt_signing_keys_for_root_rotation", return_value={
         "source_root_key_version": 1,
@@ -137,13 +136,13 @@ class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
             "confirmation": "ROTATE SIGNING KEYS",
         })
         response = self.model_admin.root_key_operations(request)
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/admin/mcp_oauth_server/oauthsigningkey/root-key-operations/")
         rotate.assert_called_once_with(
             actor=request.user,
             source_root_key_version=1,
             target_root_key_version=2,
         )
-        self.assertIn(b"changed_key_count", response.content)
 
     @patch("mcp_oauth_server.admin.reencrypt_signing_keys_for_root_rotation")
     @patch.object(OAuthSigningKeyAdmin, "message_user")
