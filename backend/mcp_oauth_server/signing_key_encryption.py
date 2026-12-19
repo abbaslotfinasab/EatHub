@@ -159,6 +159,13 @@ def decrypt_private_key(
 
 def acquire_signing_key_ring_shared_lock() -> None:
     """Serialize issuer/lifecycle work against exclusive root-key re-encryption."""
+    if (
+        connection.vendor == "sqlite"
+        and getattr(settings, "MCP_OAUTH_ALLOW_SQLITE_SIGNING_KEY_LOCKS", False) is True
+        and connection.in_atomic_block
+    ):
+        # Explicitly limited to the isolated compatibility-test settings module.
+        return
     if connection.vendor != "postgresql" or not connection.in_atomic_block:
         raise ImproperlyConfigured("Managed OAuth signing-key operations require an atomic PostgreSQL transaction.")
     with connection.cursor() as cursor:
