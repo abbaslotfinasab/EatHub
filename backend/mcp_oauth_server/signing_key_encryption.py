@@ -55,7 +55,7 @@ def _configured_keyring() -> dict[int, bytes]:
             version = int(raw_version)
         except (TypeError, ValueError) as exc:
             raise ImproperlyConfigured("OAuth signing-key root key versions must be positive integers.") from exc
-        if version < 1 or str(version) != str(raw_version) or version in result:
+        if version < 1 or version > 32767 or str(version) != str(raw_version) or version in result:
             raise ImproperlyConfigured("OAuth signing-key root key versions must be unique positive integers.")
         result[version] = _decode_root_key(encoded)
     return result
@@ -63,7 +63,7 @@ def _configured_keyring() -> dict[int, bytes]:
 
 def active_root_key_version() -> int:
     value = getattr(settings, "MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION", 1)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 32767:
         raise ImproperlyConfigured("OAuth signing-key active root-key version must be a positive integer.")
     if value not in _configured_keyring():
         raise ImproperlyConfigured("The active OAuth signing-key root version is unavailable.")
@@ -71,7 +71,7 @@ def active_root_key_version() -> int:
 
 
 def ensure_root_key_version_available(version: int) -> None:
-    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1 or version > 32767:
         raise ImproperlyConfigured("OAuth signing-key root-key version must be a positive integer.")
     if version not in _configured_keyring():
         raise ImproperlyConfigured("A required OAuth signing-key root version is unavailable.")
