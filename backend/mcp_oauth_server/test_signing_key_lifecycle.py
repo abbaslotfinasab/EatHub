@@ -86,6 +86,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         self.assertTrue(row.encrypted_private_key.startswith("v1:"))
         self.assertNotIn(pem.decode("utf-8"), row.encrypted_private_key)
         self.assertEqual(row.encryption_key_version, 1)
+        self.assertEqual(row.root_key_version, 1)
         self.assertEqual(OAuthSigningKeyAuditEvent.objects.get(key=row).action, "staged")
         self.assertNotIn("secret_reference", {field.name for field in OAuthSigningKey._meta.fields})
         self.assertNotIn("private_key_pem", {field.name for field in OAuthSigningKey._meta.fields})
@@ -311,3 +312,95 @@ class OAuthSigningKeyLifecycleTests(TestCase):
                 [entry["kid"] for entry in __import__("json").loads(response.content)["keys"]],
                 ["managed-issuer-key"],
             )
+
+
+    def test_root_key_version_is_immutable_through_ordinary_model_save(self):
+        row, _ = self.stage("immutable-root-version")
+        row.root_key_version = 2
+        with self.assertRaises(ValidationError):
+            row.save()
+
+    def test_root_key_reencryption_is_atomic_and_audited(self):
+        from django.db import connection
+        from django.test import override_settings
+        from mcp_oauth_server.models import (
+            OAuthSigningKey, OAuthSigningKeyAuditEvent, OAuthSigningKeyRotationAuditEvent,
+        )
+        from mcp_oauth_server.signing_key_lifecycle import (
+            OAuthSigningKeyLifecycleError, reencrypt_signing_keys_for_root_rotation,
+        )
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Root-key rotation requires PostgreSQL advisory locks.")
+        first, _ = self.stage("root-rotation-first")
+        second, _ = self.stage("root-rotation-second")
+        keyring = {
+            1: base64.b64encode(b"x" * 32).decode("ascii"),
+            2: base64.b64encode(b"z" * 32).decode("ascii"),
+        }
+        with override_settings(
+            MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
+            MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
+        ):
+            result = reencrypt_signing_keys_for_root_rotation(
+                actor=self.operator, source_root_key_version=1, target_root_key_version=2,
+            )
+            self.assertEqual(result["changed_key_count"], 2)
+            first.refresh_from_db()
+            second.refresh_from_db()
+            self.assertEqual(first.root_key_version, 2)
+            self.assertEqual(second.root_key_version, 2)
+            self.assertEqual(
+                OAuthSigningKeyRotationAuditEvent.objects.filter(
+                    source_root_key_version=1, target_root_key_version=2,
+                    changed_key_count=2,
+                ).count(),
+                1,
+            )
+            for row in (first, second):
+                event = OAuthSigningKeyAuditEvent.objects.get(
+                    key=row, action="root_key_reencrypted",
+                )
+                self.assertEqual(event.details["source_root_key_version"], 1)
+                self.assertEqual(event.details["target_root_key_version"], 2)
+                self.assertNotIn("ciphertext", str(event.details).lower())
+                self.assertNotIn("private", str(event.details).lower())
+
+    def test_root_key_reencryption_rolls_back_all_rows_on_corrupt_ciphertext(self):
+        from django.db import connection
+        from django.test import override_settings
+        from mcp_oauth_server.models import (
+            OAuthSigningKey, OAuthSigningKeyAuditEvent, OAuthSigningKeyRotationAuditEvent,
+        )
+        from mcp_oauth_server.signing_key_lifecycle import (
+            OAuthSigningKeyLifecycleError, reencrypt_signing_keys_for_root_rotation,
+        )
+
+        if connection.vendor != "postgresql":
+            self.skipTest("Root-key rotation requires PostgreSQL advisory locks.")
+        first, _ = self.stage("root-rollback-first")
+        second, _ = self.stage("root-rollback-second")
+        damaged = second.encrypted_private_key[:3] + (
+            "A" if second.encrypted_private_key[3] != "A" else "B"
+        ) + second.encrypted_private_key[4:]
+        OAuthSigningKey.objects.filter(pk=second.pk).update(encrypted_private_key=damaged)
+        keyring = {
+            1: base64.b64encode(b"x" * 32).decode("ascii"),
+            2: base64.b64encode(b"z" * 32).decode("ascii"),
+        }
+        with override_settings(
+            MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
+            MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
+        ):
+            with self.assertRaises(OAuthSigningKeyLifecycleError):
+                reencrypt_signing_keys_for_root_rotation(
+                    actor=self.operator, source_root_key_version=1, target_root_key_version=2,
+                )
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual(first.root_key_version, 1)
+        self.assertEqual(second.root_key_version, 1)
+        self.assertEqual(
+            OAuthSigningKeyAuditEvent.objects.filter(action="root_key_reencrypted").count(), 0,
+        )
+        self.assertEqual(OAuthSigningKeyRotationAuditEvent.objects.count(), 0)
