@@ -65,6 +65,13 @@ class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
         )
         return request
 
+    def test_dedicated_operator_permission_grants_read_only_model_access(self):
+        request = self.make_request(allowed=True)
+        self.assertTrue(self.model_admin.has_view_permission(request))
+        self.assertTrue(self.model_admin.has_change_permission(request))
+        self.assertFalse(self.model_admin.has_add_permission(request))
+        self.assertFalse(self.model_admin.has_delete_permission(request))
+
     def test_view_rejects_user_without_dedicated_permission(self):
         request = self.make_request(allowed=False)
         with self.assertRaises(PermissionDenied):
