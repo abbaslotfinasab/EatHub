@@ -77,6 +77,8 @@ class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
             has_module_perms=lambda app_label: app_label == "mcp_oauth_server",
             has_perm=lambda permission: allowed and permission == "mcp_oauth_server.manage_oauth_signing_keys",
         )
+        request._cached_user = request.user
+        request.session = {}
         return request
 
     def test_dedicated_operator_permission_grants_read_only_model_access(self):
