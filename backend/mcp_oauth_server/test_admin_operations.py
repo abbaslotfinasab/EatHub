@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, SimpleTestCase
 
@@ -49,9 +50,7 @@ class RootKeyOperationFormTests(SimpleTestCase):
 class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.model_admin = OAuthSigningKeyAdmin(OAuthSigningKey, admin_site=__import__(
-            "django.contrib.admin", fromlist=["site"]
-        ).site)
+        self.model_admin = OAuthSigningKeyAdmin(OAuthSigningKey, admin_site=admin.site)
 
     def make_request(self, method="get", data=None, allowed=True):
         request = (
