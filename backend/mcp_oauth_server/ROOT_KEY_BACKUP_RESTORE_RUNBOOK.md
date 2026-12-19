@@ -57,46 +57,17 @@ A drill passes only if every retained encrypted row decrypts under its recorded 
 
 ## 5. Read-only verification procedure
 
-The following is an operator-run Django-shell verification sketch for the isolated restore environment. It performs no writes and intentionally prints only aggregate counts. It is not a management command or a currently exposed application endpoint.
+Use the operator-authorized application service `verify_signing_key_ring` from `mcp_oauth_server.signing_key_verification` in the isolated restore environment. It is not a public endpoint or management command.
 
-```python
-from django.db import transaction
-from mcp_oauth_server.models import OAuthSigningKey
-from mcp_oauth_server.signing import load_active_signing_key
-from mcp_oauth_server.signing_key_encryption import decrypt_private_key
+The service:
+- requires an authenticated actor with `mcp_oauth_server.manage_oauth_signing_keys`;
+- requires PostgreSQL and acquires the exclusive signing-key-ring advisory lock before deterministic row locks;
+- inspects every signing-key row, including retired/revoked rows that still retain ciphertext;
+- accepts empty ciphertext only for revoked tombstones;
+- authenticates decryption using each row's recorded root-key version and verifies the recovered private/public JWK pair;
+- returns aggregate counts and version numbers only; it never returns row identifiers, PEM, ciphertext, or root-key material.
 
-checked = 0
-empty_tombstones = 0
-
-with transaction.atomic():
-    rows = OAuthSigningKey.objects.all().order_by("pk")
-    for row in rows.iterator():
-        if not row.encrypted_private_key:
-            if row.status != OAuthSigningKey.Status.REVOKED:
-                raise RuntimeError("Unexpected signing-key row without retained ciphertext")
-            empty_tombstones += 1
-            continue
-
-        plaintext = decrypt_private_key(
-            encrypted_private_key=row.encrypted_private_key,
-            key_id=row.key_id,
-            algorithm=row.algorithm,
-            version=row.encryption_key_version,
-            root_key_version=row.root_key_version,
-        )
-        resolved = load_active_signing_key(
-            private_key_pem=plaintext,
-            key_id=row.key_id,
-            algorithm=row.algorithm,
-        )
-        if resolved.public_jwk != row.public_jwk:
-            raise RuntimeError("Signing-key public/private pair verification failed")
-        checked += 1
-
-print({"verified_retained_rows": checked, "empty_revoked_tombstones": empty_tombstones})
-```
-
-Run this only in the isolated recovery environment. Do not modify the snippet to print row contents, PEM, ciphertext, keyring values, or detailed cryptographic exceptions. A non-zero exit, missing key version, authentication failure, unexpected empty row, or JWK mismatch is a failed drill.
+Invoke it only from a reviewed, authenticated internal operator context after restoring the isolated database and exact root-key versions. Record only the returned aggregate counts and pass/fail. Any exception, missing key version, authentication failure, unexpected empty row, or JWK mismatch is a failed drill. Do not log exception details if they could disclose sensitive material.
 
 ## 6. Root-key rotation operational sequence
 
