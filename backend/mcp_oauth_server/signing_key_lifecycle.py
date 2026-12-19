@@ -276,9 +276,7 @@ def reencrypt_signing_keys_for_root_rotation(
     changed = 0
     now = timezone.now()
     for row in rows:
-        if row.root_key_version == target_root_key_version:
-            continue
-        if row.root_key_version != source_root_key_version:
+        if row.root_key_version not in {source_root_key_version, target_root_key_version}:
             raise OAuthSigningKeyLifecycleError(
                 "The signing-key ring contains a root-key version outside the requested rotation pair."
             )
@@ -288,13 +286,15 @@ def reencrypt_signing_keys_for_root_rotation(
                 key_id=row.key_id,
                 algorithm=row.algorithm,
                 version=row.encryption_key_version,
-                root_key_version=source_root_key_version,
+                root_key_version=row.root_key_version,
             )
             original = load_active_signing_key(
                 private_key_pem=plaintext, key_id=row.key_id, algorithm=row.algorithm,
             )
             if original.public_jwk != row.public_jwk:
                 raise SigningKeyEncryptionError("stored private/public key pair mismatch")
+            if row.root_key_version == target_root_key_version:
+                continue
             new_ciphertext, format_version = encrypt_private_key(
                 private_key_pem=plaintext,
                 key_id=row.key_id,
