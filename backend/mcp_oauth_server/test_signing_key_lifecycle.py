@@ -350,7 +350,7 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         from django.db import connection
         from django.test import override_settings
         from mcp_oauth_server.models import (
-            OAuthSigningKey, OAuthSigningKeyAuditEvent, OAuthSigningKeyRotationAuditEvent,
+            OAuthSigningKeyAuditEvent, OAuthSigningKeyRotationAuditEvent,
         )
         from mcp_oauth_server.signing_key_encryption import (
             SigningKeyEncryptionError, decrypt_private_key,
