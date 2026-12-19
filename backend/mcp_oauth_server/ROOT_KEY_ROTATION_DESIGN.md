@@ -31,7 +31,7 @@ Provide an operator-authorized, audited application service; no public endpoint 
 2. Require both source and target key material to be present and valid before opening the transaction. Never accept key bytes from a request payload.
 3. Acquire the exclusive ring advisory lock, then lock rows in deterministic primary-key order.
 4. Process every row that still has encrypted private material, regardless of lifecycle status; emergency revocation destroys the ciphertext and leaves an empty tombstone. Rows already on target are skipped; any retained row on an unexpected third version aborts the transaction. For each source row, decrypt with its recorded root-key version, validate the recovered private/public JWK pair, encrypt with a fresh AES-GCM nonce under the target root-key version, decrypt the new envelope again, and validate the pair again.
-5. Update only ciphertext + root-key version through a dedicated private persistence function while the exclusive ring lock is held. Do not weaken the ordinary model immutability guard or expose a general-purpose bypass.
+5. Update ciphertext, ciphertext-format version, and root-key version through a dedicated private persistence function while the exclusive ring lock is held. New writes use v2 envelopes with root-version-bound AAD; v1 envelopes from PR #446 remain readable only with root version 1 and are upgraded during rotation. Do not weaken the ordinary model immutability guard or expose a general-purpose bypass.
 6. Write one bounded audit event per changed key and a run-level completion event. Audit metadata may contain actor, source/target versions, row counts, timestamp and outcome only; never key material or plaintext.
 7. Entire operation is atomic for the bounded signing-key ring. Any invalid row, missing key, failed authentication, or failed post-encryption verification rolls back all ciphertext and audit changes. Emergency revocation separately clears private ciphertext immediately and records a bounded destruction event.
 8. Return only counts and versions. Do not return PEM, ciphertext, root-key material, or per-row cryptographic details.
@@ -53,7 +53,7 @@ Provide an operator-authorized, audited application service; no public endpoint 
 - Corrupt ciphertext or mismatched private/public material aborts the whole operation with no partial row or audit changes.
 - Ordinary model save still rejects ciphertext/root-key-version mutation.
 - Audit events contain no secret material and record only bounded metadata.
-- PostgreSQL concurrency tests prove shared token issuance blocks exclusive re-encryption in both orderings; no mixed-version read is possible.
+- PostgreSQL concurrency tests prove an in-flight issuer blocks exclusive re-encryption and an in-flight exclusive rotation blocks new issuance; no mixed-version read is possible.
 - Rollback re-encryption succeeds while both versions remain available.
 - Exact-head Backend/PostgreSQL 16, OAuth compatibility, Frontend, and CodeQL checks pass.
 - Operational backup/restore and key-loss recovery are verified before production promotion.
