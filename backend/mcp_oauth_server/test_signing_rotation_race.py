@@ -256,3 +256,85 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
             ).count(),
             1,
         )
+
+
+    def test_inflight_exclusive_rotation_finishes_before_new_token_issuance(self):
+        from django.test import override_settings
+        from mcp_oauth_server.models import OAuthSigningKeyRotationAuditEvent
+        from mcp_oauth_server.signing_key_encryption import acquire_signing_key_ring_exclusive_lock
+        from mcp_oauth_server.signing_key_lifecycle import reencrypt_signing_keys_for_root_rotation
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+        import jwt
+
+        keyring = {
+            1: base64.b64encode(b"r" * 32).decode("ascii"),
+            2: base64.b64encode(b"s" * 32).decode("ascii"),
+        }
+        exclusive_acquired = Event()
+        release_rotation = Event()
+        issuance_started = Event()
+        result = {}
+        settings_override = override_settings(
+            MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
+            MCP_OAUTH_SIGNING_ENCRYPTION_ACTIVE_VERSION=2,
+            MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/oauth",
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
+            MCP_OAUTH_JWT_PRIVATE_KEY="",
+            MCP_OAUTH_JWT_KEY_ID="",
+            MCP_OAUTH_JWT_ALGORITHM="RS256",
+        )
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+
+        def pause_with_exclusive_lock():
+            acquire_signing_key_ring_exclusive_lock()
+            exclusive_acquired.set()
+            if not release_rotation.wait(timeout=10):
+                raise TimeoutError("Test did not release root-key rotation.")
+
+        def rotate():
+            close_old_connections()
+            try:
+                actor = get_user_model().objects.get(pk=self.operator.pk)
+                with patch(
+                    "mcp_oauth_server.signing_key_lifecycle.acquire_signing_key_ring_exclusive_lock",
+                    side_effect=pause_with_exclusive_lock,
+                ):
+                    return reencrypt_signing_keys_for_root_rotation(
+                        actor=actor, source_root_key_version=1, target_root_key_version=2,
+                    )
+            finally:
+                close_old_connections()
+
+        def issue():
+            close_old_connections()
+            try:
+                request = type("TokenRequest", (), {})()
+                request.user = get_user_model().objects.get(pk=self.owner.pk)
+                request.client = self.client_record.dot_application
+                request.resource = "https://mcp.eathub.example"
+                issuance_started.set()
+                with transaction.atomic():
+                    result["token"] = issue_member_access_token(
+                        {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
+                    )
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rotation = pool.submit(rotate)
+            self.assertTrue(exclusive_acquired.wait(timeout=10))
+            issuance = pool.submit(issue)
+            self.assertTrue(issuance_started.wait(timeout=10))
+            try:
+                sleep(0.2)
+                self.assertFalse(issuance.done(), "Token issuance must wait while exclusive root rotation is in flight.")
+                release_rotation.set()
+                rotation_result = rotation.result(timeout=15)
+                issuance.result(timeout=15)
+            finally:
+                release_rotation.set()
+
+        self.assertEqual(rotation_result["changed_key_count"], 2)
+        self.assertEqual(jwt.get_unverified_header(result["token"])["kid"], "race-old-key")
+        self.assertEqual(OAuthSigningKeyRotationAuditEvent.objects.count(), 1)
