@@ -5,8 +5,17 @@ from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, SimpleTestCase
 
-from mcp_oauth_server.admin import OAuthSigningKeyAdmin, RootKeyOperationForm
-from mcp_oauth_server.models import OAuthSigningKey
+from mcp_oauth_server.admin import (
+    OAuthSigningKeyAdmin,
+    OAuthSigningKeyAuditEventAdmin,
+    OAuthSigningKeyRotationAuditEventAdmin,
+    RootKeyOperationForm,
+)
+from mcp_oauth_server.models import (
+    OAuthSigningKey,
+    OAuthSigningKeyAuditEvent,
+    OAuthSigningKeyRotationAuditEvent,
+)
 
 
 class RootKeyOperationFormTests(SimpleTestCase):
@@ -76,6 +85,18 @@ class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
         self.assertTrue(self.model_admin.has_change_permission(request))
         self.assertFalse(self.model_admin.has_add_permission(request))
         self.assertFalse(self.model_admin.has_delete_permission(request))
+
+    def test_operator_can_read_audit_models_but_cannot_mutate_them(self):
+        request = self.make_request(allowed=True)
+        for model, admin_class in (
+            (OAuthSigningKeyAuditEvent, OAuthSigningKeyAuditEventAdmin),
+            (OAuthSigningKeyRotationAuditEvent, OAuthSigningKeyRotationAuditEventAdmin),
+        ):
+            model_admin = admin_class(model, admin_site=admin.site)
+            self.assertTrue(model_admin.has_view_permission(request))
+            self.assertTrue(model_admin.has_change_permission(request))
+            self.assertFalse(model_admin.has_add_permission(request))
+            self.assertFalse(model_admin.has_delete_permission(request))
 
     def test_view_rejects_user_without_dedicated_permission(self):
         request = self.make_request(allowed=False)
