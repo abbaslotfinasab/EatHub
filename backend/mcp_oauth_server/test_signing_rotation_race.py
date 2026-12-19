@@ -273,6 +273,7 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
         exclusive_acquired = Event()
         release_rotation = Event()
         issuance_started = Event()
+        shared_lock_attempted = Event()
         result = {}
         settings_override = override_settings(
             MCP_OAUTH_SIGNING_ENCRYPTION_KEYS=keyring,
@@ -314,10 +315,20 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
                 request.client = self.client_record.dot_application
                 request.resource = "https://mcp.eathub.example"
                 issuance_started.set()
-                with transaction.atomic():
-                    result["token"] = issue_member_access_token(
-                        {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
-                    )
+                from mcp_oauth_server.signing_key_encryption import (
+                    acquire_signing_key_ring_shared_lock as acquire_shared_original,
+                )
+                def observe_shared_lock():
+                    shared_lock_attempted.set()
+                    acquire_shared_original()
+                with patch(
+                    "mcp_oauth_server.signing_key_encryption.acquire_signing_key_ring_shared_lock",
+                    side_effect=observe_shared_lock,
+                ):
+                    with transaction.atomic():
+                        result["token"] = issue_member_access_token(
+                            {"expires_in": 300, "scope": "eathub:mcp:read"}, request,
+                        )
             finally:
                 close_old_connections()
 
@@ -326,6 +337,7 @@ class SigningRotationIssuancePostgreSQLRaceTests(TransactionTestCase):
             self.assertTrue(exclusive_acquired.wait(timeout=10))
             issuance = pool.submit(issue)
             self.assertTrue(issuance_started.wait(timeout=10))
+            self.assertTrue(shared_lock_attempted.wait(timeout=10))
             try:
                 sleep(0.2)
                 self.assertFalse(issuance.done(), "Token issuance must wait while exclusive root rotation is in flight.")
