@@ -316,6 +316,30 @@ class OAuthSigningKeyLifecycleTests(TestCase):
             )
 
 
+
+    def test_legacy_v1_ciphertext_remains_readable_after_root_key_versioning(self):
+        import os
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from mcp_oauth_server.signing_key_encryption import decrypt_private_key
+
+        row, pem = self.stage("legacy-v1-compatibility")
+        nonce = os.urandom(12)
+        aad = f"eathub:mcp-oauth-signing-key:1:RS256:{row.key_id}".encode("utf-8")
+        legacy_ciphertext = AESGCM(b"x" * 32).encrypt(nonce, pem, aad)
+        envelope = "v1:" + base64.urlsafe_b64encode(
+            nonce + legacy_ciphertext
+        ).rstrip(b"=").decode("ascii")
+        self.assertEqual(
+            decrypt_private_key(
+                encrypted_private_key=envelope,
+                key_id=row.key_id,
+                algorithm="RS256",
+                version=1,
+                root_key_version=1,
+            ),
+            pem,
+        )
+
     def test_root_key_version_is_immutable_through_ordinary_model_save(self):
         row, _ = self.stage("immutable-root-version")
         row.root_key_version = 2
