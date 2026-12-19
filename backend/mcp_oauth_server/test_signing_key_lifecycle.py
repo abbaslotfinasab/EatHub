@@ -555,8 +555,16 @@ class OAuthSigningKeyLifecycleTests(TestCase):
         if connection.vendor != "postgresql":
             self.skipTest("Signing-key ring verification requires PostgreSQL advisory locks.")
         row, _ = self.stage("verify-jwk-mismatch")
-        changed_jwk = dict(row.public_jwk)
-        changed_jwk["n"] = "AQAB"
-        OAuthSigningKey.objects.filter(pk=row.pk).update(public_jwk=changed_jwk)
+        other_key, _ = self.make_key(row.key_id)
+        OAuthSigningKey.objects.filter(pk=row.pk).update(public_jwk=other_key.public_jwk)
         with self.assertRaises(OAuthSigningKeyLifecycleError):
             verify_signing_key_ring(actor=self.operator)
+
+    def test_read_only_ring_verification_fails_closed_on_non_postgresql(self):
+        from unittest.mock import patch
+        from mcp_oauth_server.signing_key_lifecycle import OAuthSigningKeyLifecycleError
+        from mcp_oauth_server.signing_key_verification import verify_signing_key_ring
+
+        with patch("mcp_oauth_server.signing_key_verification.connection.vendor", "sqlite"):
+            with self.assertRaises(OAuthSigningKeyLifecycleError):
+                verify_signing_key_ring(actor=self.operator)
