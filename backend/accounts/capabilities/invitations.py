@@ -28,6 +28,7 @@ from capabilities.types import (
 )
 
 VERSION = "1.0.0"
+LIST_VERSION = "1.1.0"
 DISCLOSURE_PURPOSE = "account_access_management"
 
 _LIST_INPUT = {
@@ -125,10 +126,11 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
         tenant_mode: TenantMode,
         effect: Effect,
         required_scopes: frozenset[str] = frozenset(),
+        version: str = VERSION,
     ) -> None:
         registry.register(CapabilityDefinition(
             capability_id=capability_id,
-            version=VERSION,
+            version=version,
             summary=summary,
             description=description,
             input_schema=input_schema,
@@ -247,6 +249,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
             },
         }}}, ("invitations", "page", "page_size", "has_more")),
         list_mine, tenant_mode=TenantMode.PUBLIC, effect=Effect.READ,
+        version=LIST_VERSION,
     )
     register(
         "invitations.accept",
@@ -292,7 +295,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
 
 
 INVITATION_PUBLICATION_ALLOWLIST = {
-    "invitations.list_mine": ("invitations.list_mine", VERSION),
+    "invitations.list_mine": ("invitations.list_mine", LIST_VERSION),
     "invitations.accept": ("invitations.accept", VERSION),
     "invitations.decline": ("invitations.decline", VERSION),
     "invitations.create": ("invitations.create", VERSION),
