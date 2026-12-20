@@ -137,11 +137,11 @@ class OAuthSigningKeyAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def has_module_permission(self, request):
+        return request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
+
     def has_view_permission(self, request, obj=None):
-        return (
-            request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
-            or super().has_view_permission(request, obj)
-        )
+        return request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
 
     def has_change_permission(self, request, obj=None):
         return self.has_view_permission(request, obj)
@@ -210,11 +210,11 @@ class OAuthSigningKeyAuditEventAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def has_module_permission(self, request):
+        return request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
+
     def has_view_permission(self, request, obj=None):
-        return (
-            request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
-            or super().has_view_permission(request, obj)
-        )
+        return request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
 
     def has_change_permission(self, request, obj=None):
         return self.has_view_permission(request, obj)
@@ -232,11 +232,11 @@ class OAuthSigningKeyRotationAuditEventAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def has_module_permission(self, request):
+        return request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
+
     def has_view_permission(self, request, obj=None):
-        return (
-            request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
-            or super().has_view_permission(request, obj)
-        )
+        return request.user.has_perm("mcp_oauth_server.manage_oauth_signing_keys")
 
     def has_change_permission(self, request, obj=None):
         return self.has_view_permission(request, obj)
