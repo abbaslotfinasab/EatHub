@@ -6,6 +6,7 @@ from django.test import SimpleTestCase
 from accounts.capabilities.invitations import (
     DISCLOSURE_PURPOSE,
     INVITATION_PUBLICATION_ALLOWLIST,
+    LIST_VERSION,
     VERSION,
     build_invitation_capability_registry,
 )
@@ -77,7 +78,12 @@ class InvitationCapabilityTests(SimpleTestCase):
         }
         self.assertEqual(set(self.definitions), expected)
         self.assertEqual(set(INVITATION_PUBLICATION_ALLOWLIST), expected)
-        self.assertTrue(all(item.version == VERSION for item in self.definitions.values()))
+        self.assertEqual(self.definitions["invitations.list_mine"].version, LIST_VERSION)
+        self.assertTrue(all(
+            item.version == VERSION
+            for key, item in self.definitions.items()
+            if key != "invitations.list_mine"
+        ))
         self.assertTrue(all(item.availability.value == "implemented" for item in self.definitions.values()))
 
     def test_recipient_inbox_and_transitions_are_account_scoped(self):
