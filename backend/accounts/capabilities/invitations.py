@@ -30,11 +30,14 @@ from capabilities.types import (
 VERSION = "1.0.0"
 DISCLOSURE_PURPOSE = "account_access_management"
 
-_EMPTY_INPUT = {
+_LIST_INPUT = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "properties": {},
+    "properties": {
+        "page": {"type": "integer", "minimum": 1, "default": 1},
+        "page_size": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50},
+    },
 }
 _ID_INPUT = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -149,18 +152,27 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
 
     def list_mine(_payload, context):
         try:
-            rows = service.list_my_pending(user_id=_actor_id(context))
-            return {"invitations": [
-                {
-                    "invitation_id": row.pk,
-                    "business_id": row.business_id,
-                    "business_name": row.business.name,
-                    "role_id": row.role_id,
-                    "role_name": row.role.name,
-                    "expires_at": _iso(row.expires_at),
-                }
-                for row in rows
-            ]}
+            page = _payload.get("page", 1)
+            page_size = _payload.get("page_size", 50)
+            rows, has_more = service.list_my_pending(
+                user_id=_actor_id(context), page=page, page_size=page_size
+            )
+            return {
+                "invitations": [
+                    {
+                        "invitation_id": row.pk,
+                        "business_id": row.business_id,
+                        "business_name": row.business.name,
+                        "role_id": row.role_id,
+                        "role_name": row.role.name,
+                        "expires_at": _iso(row.expires_at),
+                    }
+                    for row in rows
+                ],
+                "page": page,
+                "page_size": page_size,
+                "has_more": has_more,
+            }
         except (InvitationAccessDenied, InvitationConflict, InvitationUnavailable) as exc:
             _raise_domain_error(exc)
 
@@ -217,8 +229,12 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
         "invitations.list_mine",
         "List my pending invitations",
         "List only pending, unexpired invitations addressed to the authenticated EatHub account.",
-        _EMPTY_INPUT,
-        _output_schema({"invitations": {"type": "array", "maxItems": 1000, "items": {
+        _LIST_INPUT,
+        _output_schema({
+            "page": {"type": "integer", "minimum": 1},
+            "page_size": {"type": "integer", "minimum": 1, "maximum": 100},
+            "has_more": {"type": "boolean"},
+            "invitations": {"type": "array", "maxItems": 100, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["invitation_id", "business_id", "business_name", "role_id", "role_name", "expires_at"],
             "properties": {
@@ -229,7 +245,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
                 "role_name": {"type": "string"},
                 "expires_at": {"type": ["string", "null"]},
             },
-        }}}, ("invitations",)),
+        }}}, ("invitations", "page", "page_size", "has_more")),
         list_mine, tenant_mode=TenantMode.PUBLIC, effect=Effect.READ,
     )
     register(
