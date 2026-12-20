@@ -182,6 +182,9 @@ class OAuthSigningKeyAdmin(admin.ModelAdmin):
                     "The signing-key operation failed. Verify database and runtime state before attempting another operation.",
                     level=messages.ERROR,
                 )
+                # A failed rotation is atomic, but still use PRG to avoid
+                # accidental repeated attempts on browser refresh.
+                return redirect("admin:mcp_oauth_server_oauthsigningkey_root_key_operations")
             else:
                 summary = ", ".join(f"{key}={value}" for key, value in result.items())
                 self.message_user(
