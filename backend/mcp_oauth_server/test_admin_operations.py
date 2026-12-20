@@ -174,4 +174,18 @@ if apps.is_installed("mcp_oauth_server"):
             self.assertEqual(response.status_code, 200)
             rotate.assert_not_called()
             self.assertIn(b"confirmation", response.content)
+
     
+    @patch("mcp_oauth_server.admin.reencrypt_signing_keys_for_root_rotation", side_effect=RuntimeError("private failure detail"))
+    @patch.object(OAuthSigningKeyAdmin, "message_user")
+    def test_failed_rotation_uses_post_redirect_get(self, message_user, rotate):
+        request = self.make_request("post", {
+            "operation": "rotate",
+            "source_root_key_version": "1",
+            "target_root_key_version": "2",
+            "confirmation": "ROTATE SIGNING KEYS",
+        })
+        response = self.model_admin.root_key_operations(request)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/admin/mcp_oauth_server/oauthsigningkey/root-key-operations/")
+        rotate.assert_called_once()
