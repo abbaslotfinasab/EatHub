@@ -26,7 +26,7 @@ class FakeInvitationLifecycle:
             pk=7, business_id=3, business=SimpleNamespace(name="Cafe"),
             role_id=4, role=SimpleNamespace(name="Cashier"),
             expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
-        ),), self.list_has_more
+        ),), self.list_has_more)
 
     def accept(self, *, user_id, invitation_id):
         self.calls.append(("accept", user_id, invitation_id))
@@ -136,7 +136,9 @@ class InvitationCapabilityTests(SimpleTestCase):
 
     def test_account_inbox_never_uses_client_supplied_user_or_business_ids(self):
         definition = self.definitions["invitations.list_mine"]
-        self.assertEqual(definition.input_schema["properties"], {})
+        self.assertEqual(
+            set(definition.input_schema["properties"]), {"page", "page_size"}
+        )
         self.assertEqual(definition.input_schema["additionalProperties"], False)
         result = definition.handler({}, _context(actor_id="52"))
         self.assertEqual(result["invitations"][0]["invitation_id"], 7)
