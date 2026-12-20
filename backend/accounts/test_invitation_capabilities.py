@@ -18,14 +18,15 @@ from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError
 class FakeInvitationLifecycle:
     def __init__(self):
         self.calls = []
+        self.list_has_more = False
 
-    def list_my_pending(self, *, user_id):
-        self.calls.append(("list", user_id))
-        return (SimpleNamespace(
+    def list_my_pending(self, *, user_id, page=1, page_size=50):
+        self.calls.append(("list", user_id, page, page_size))
+        return ((SimpleNamespace(
             pk=7, business_id=3, business=SimpleNamespace(name="Cafe"),
             role_id=4, role=SimpleNamespace(name="Cashier"),
             expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
-        ),)
+        ),), self.list_has_more
 
     def accept(self, *, user_id, invitation_id):
         self.calls.append(("accept", user_id, invitation_id))
@@ -99,7 +100,7 @@ class InvitationCapabilityTests(SimpleTestCase):
         )
         self.assertEqual(declined, {"declined": True, "invitation_id": 8})
         self.assertEqual(self.lifecycle.calls[:3], [
-            ("list", 41), ("accept", 41, 7), ("decline", 41, 8)
+            ("list", 41, 1, 50), ("accept", 41, 7), ("decline", 41, 8)
         ])
 
     def test_owner_mutations_require_tenant_and_employees_create(self):
@@ -139,7 +140,7 @@ class InvitationCapabilityTests(SimpleTestCase):
         self.assertEqual(definition.input_schema["additionalProperties"], False)
         result = definition.handler({}, _context(actor_id="52"))
         self.assertEqual(result["invitations"][0]["invitation_id"], 7)
-        self.assertEqual(self.lifecycle.calls[-1], ("list", 52))
+        self.assertEqual(self.lifecycle.calls[-1], ("list", 52, 1, 50))
 
     def test_list_output_matches_declared_schema(self):
         definition = self.definitions["invitations.list_mine"]
@@ -148,6 +149,18 @@ class InvitationCapabilityTests(SimpleTestCase):
         item_schema = definition.output_schema["properties"]["invitations"]["items"]
         self.assertIn("role_id", item_schema["properties"])
         self.assertNotIn("invite_role_id", item_schema["properties"])
+
+    def test_invitation_inbox_paginates_and_reports_more_results(self):
+        definition = self.definitions["invitations.list_mine"]
+        self.lifecycle.list_has_more = True
+        output = definition.handler({"page": 3, "page_size": 25}, _context())
+        self.assertEqual(output["page"], 3)
+        self.assertEqual(output["page_size"], 25)
+        self.assertTrue(output["has_more"])
+        self.assertEqual(self.lifecycle.calls[-1], ("list", 41, 3, 25))
+        JsonSchema202012Validator().validate(output, definition.output_schema)
+        self.assertEqual(definition.input_schema["properties"]["page_size"]["maximum"], 100)
+        self.assertEqual(definition.output_schema["properties"]["invitations"]["maxItems"], 100)
 
     def test_every_invitation_write_requires_transport_idempotency(self):
         for capability_id in (
