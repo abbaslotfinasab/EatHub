@@ -156,7 +156,7 @@ def build_invitation_capability_registry(*, lifecycle: InvitationLifecycle | Non
         try:
             page = _payload.get("page", 1)
             page_size = _payload.get("page_size", 50)
-            rows, has_more = service.list_my_pending(
+            rows, has_more = service.list_my_pending_page(
                 user_id=_actor_id(context), page=page, page_size=page_size
             )
             return {

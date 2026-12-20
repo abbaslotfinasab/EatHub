@@ -101,7 +101,25 @@ class InvitationLifecycle:
                 status=InvitationStatus.PENDING,
             )
 
-    def list_my_pending(
+    def list_my_pending(self, *, user_id: int) -> tuple[Invitation, ...]:
+        """Return all pending invitations for legacy application callers.
+
+        New transport adapters should use list_my_pending_page to keep responses
+        bounded and expose pagination metadata.
+        """
+        now = timezone.now()
+        return tuple(
+            Invitation.objects.select_related("business", "role")
+            .filter(
+                invited_user_id=user_id,
+                status=InvitationStatus.PENDING,
+                expires_at__gt=now,
+                business__is_active=True,
+            )
+            .order_by("created_at", "pk")
+        )
+
+    def list_my_pending_page(
         self, *, user_id: int, page: int = 1, page_size: int = 100
     ) -> tuple[tuple[Invitation, ...], bool]:
         """Return one bounded inbox page and whether another page exists."""

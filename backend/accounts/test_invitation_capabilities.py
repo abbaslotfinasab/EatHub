@@ -21,7 +21,7 @@ class FakeInvitationLifecycle:
         self.calls = []
         self.list_has_more = False
 
-    def list_my_pending(self, *, user_id, page=1, page_size=50):
+    def list_my_pending_page(self, *, user_id, page=1, page_size=50):
         self.calls.append(("list", user_id, page, page_size))
         return ((SimpleNamespace(
             pk=7, business_id=3, business=SimpleNamespace(name="Cafe"),
