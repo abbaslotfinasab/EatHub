@@ -119,6 +119,16 @@ if apps.is_installed("mcp_oauth_server"):
     
         def test_view_rejects_user_without_dedicated_permission(self):
             request = self.make_request(allowed=False)
+            self.assertFalse(self.model_admin.has_module_permission(request))
+            self.assertFalse(self.model_admin.has_view_permission(request))
+            self.assertFalse(self.model_admin.has_change_permission(request))
+            for model, admin_class in (
+                (OAuthSigningKeyAuditEvent, OAuthSigningKeyAuditEventAdmin),
+                (OAuthSigningKeyRotationAuditEvent, OAuthSigningKeyRotationAuditEventAdmin),
+            ):
+                model_admin = admin_class(model, admin_site=admin.site)
+                self.assertFalse(model_admin.has_module_permission(request))
+                self.assertFalse(model_admin.has_view_permission(request))
             with self.assertRaises(PermissionDenied):
                 self.model_admin.root_key_operations(request)
     
