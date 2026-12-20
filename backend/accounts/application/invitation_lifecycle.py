@@ -101,9 +101,22 @@ class InvitationLifecycle:
                 status=InvitationStatus.PENDING,
             )
 
-    def list_my_pending(self, *, user_id: int) -> tuple[Invitation, ...]:
+    def list_my_pending(
+        self, *, user_id: int, page: int = 1, page_size: int = 100
+    ) -> tuple[tuple[Invitation, ...], bool]:
+        """Return one bounded inbox page and whether another page exists."""
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            raise ValueError("page must be a positive integer")
+        if (
+            isinstance(page_size, bool)
+            or not isinstance(page_size, int)
+            or not 1 <= page_size <= 100
+        ):
+            raise ValueError("page_size must be between 1 and 100")
+
         now = timezone.now()
-        return tuple(
+        offset = (page - 1) * page_size
+        rows = tuple(
             Invitation.objects.select_related("business", "role")
             .filter(
                 invited_user_id=user_id,
@@ -111,8 +124,9 @@ class InvitationLifecycle:
                 expires_at__gt=now,
                 business__is_active=True,
             )
-            .order_by("created_at", "pk")
+            .order_by("created_at", "pk")[offset : offset + page_size + 1]
         )
+        return rows[:page_size], len(rows) > page_size
 
     def accept(self, *, user_id: int, invitation_id: int) -> int:
         expired = False
