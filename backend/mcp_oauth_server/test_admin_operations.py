@@ -86,6 +86,12 @@ class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
         request.session = {}
         return request
 
+    def test_admin_change_form_never_exposes_encrypted_private_key(self):
+        request = self.make_request(allowed=True)
+        form_class = self.model_admin.get_form(request)
+        self.assertNotIn("encrypted_private_key", form_class.base_fields)
+        self.assertNotIn("encrypted_private_key", self.model_admin.get_readonly_fields(request))
+
     def test_dedicated_operator_permission_grants_read_only_model_access(self):
         request = self.make_request(allowed=True)
         self.assertTrue(self.model_admin.has_view_permission(request))
