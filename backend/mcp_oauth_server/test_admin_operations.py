@@ -3,7 +3,8 @@ from unittest.mock import patch
 
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.urls import path
 
 from mcp_oauth_server.admin import (
     OAuthSigningKeyAdmin,
@@ -11,6 +12,9 @@ from mcp_oauth_server.admin import (
     OAuthSigningKeyRotationAuditEventAdmin,
     RootKeyOperationForm,
 )
+urlpatterns = [path("admin/", admin.site.urls)]
+
+
 from mcp_oauth_server.models import (
     OAuthSigningKey,
     OAuthSigningKeyAuditEvent,
@@ -56,6 +60,7 @@ class RootKeyOperationFormTests(SimpleTestCase):
         self.assertIn("confirmation", form.errors)
 
 
+@override_settings(ROOT_URLCONF="mcp_oauth_server.test_admin_operations")
 class OAuthSigningKeyAdminOperationTests(SimpleTestCase):
     def setUp(self):
         self.factory = RequestFactory()
