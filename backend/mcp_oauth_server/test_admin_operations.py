@@ -12,14 +12,14 @@ from mcp_oauth_server.admin import (
     OAuthSigningKeyRotationAuditEventAdmin,
     RootKeyOperationForm,
 )
-urlpatterns = [path("admin/", admin.site.urls)]
-
-
 from mcp_oauth_server.models import (
     OAuthSigningKey,
     OAuthSigningKeyAuditEvent,
     OAuthSigningKeyRotationAuditEvent,
 )
+
+
+urlpatterns = [path("admin/", admin.site.urls)]
 
 
 class RootKeyOperationFormTests(SimpleTestCase):
