@@ -32,9 +32,9 @@ class OwnerBusinessProfilePermissionMigrationTests(TestCase):
             code="CUSTOM",
             is_system=False,
         )
-        permission = Permission.objects.create(
+        permission, _ = Permission.objects.get_or_create(
             code="business.profile.update",
-            name="Update Business Profile",
+            defaults={"name": "Update Business Profile"},
         )
         RolePermission.objects.create(role=manager, permission=permission)
         RolePermission.objects.create(role=custom, permission=permission)
