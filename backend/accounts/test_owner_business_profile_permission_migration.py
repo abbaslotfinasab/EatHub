@@ -11,7 +11,7 @@ from accounts.models import Business, Permission, Role, RolePermission
 class OwnerBusinessProfilePermissionMigrationTests(TestCase):
     def test_permission_is_granted_only_to_system_owner_roles(self):
         migration = importlib.import_module(
-            "accounts.migrations.0019_owner_business_profile_permission"
+            "accounts.migrations.0021_owner_business_profile_permission"
         )
         business = Business.objects.create(name="Migration Cafe", slug="migration-cafe")
         owner = Role.objects.create(
