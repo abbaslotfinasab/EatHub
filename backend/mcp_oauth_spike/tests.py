@@ -81,7 +81,11 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             MCP_OAUTH_ALLOW_LEGACY_SETTINGS_CLIENTS=True,
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
-                "public-client-123": ("eathub:mcp:read",),
+                "public-client-123": (
+                    "eathub:mcp:read",
+                    "business:create",
+                    "business:profile:update",
+                ),
             },
         )
         self._override.enable()
