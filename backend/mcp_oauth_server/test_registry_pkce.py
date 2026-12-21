@@ -67,7 +67,7 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             environment=OAuthClient.Environment.DEVELOPMENT,
             redirect_uris=[cls.redirect_uri],
             resource_audiences=["https://mcp.eathub.example"],
-            allowed_scopes=["eathub:mcp:read", "business:create"],
+            allowed_scopes=["eathub:mcp:read", "business:create", "employees:role:update"],
         )
         cls.oauth_client = activate_client(
             actor=cls.operator,
