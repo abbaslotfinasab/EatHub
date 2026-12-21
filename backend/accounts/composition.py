@@ -12,6 +12,7 @@ from accounts.application.get_me_read_model import GetMeReadModel
 from accounts.application.get_business_profile import GetBusinessProfile
 from accounts.application.list_login_memberships import ListLoginMemberships
 from accounts.application.list_invitable_roles import ListInvitableRoles
+from accounts.application.list_business_employees import ListBusinessEmployees
 from accounts.application.login_user import LoginUser
 from accounts.application.invitation_lifecycle import InvitationLifecycle
 from accounts.application.select_business import SelectBusiness
@@ -27,6 +28,7 @@ from accounts.infrastructure.django.business_profile_read_repository import Djan
 from accounts.infrastructure.django.login_token_issuer import DjangoLoginTokenIssuer
 from accounts.infrastructure.django.membership_read_repository import DjangoMembershipReadRepository
 from accounts.infrastructure.django.invitable_role_read_repository import DjangoInvitableRoleReadRepository
+from accounts.infrastructure.django.business_employee_read_repository import DjangoBusinessEmployeeReadRepository
 from accounts.infrastructure.django.password_change_repository import DjangoPasswordChangeRepository
 from accounts.infrastructure.django.user_authentication_repository import DjangoUserAuthenticationRepository
 from accounts.infrastructure.django.user_avatar_storage import DjangoUserAvatarStorage
@@ -115,4 +117,12 @@ def list_invitable_roles() -> ListInvitableRoles:
     return ListInvitableRoles(
         tenant_context_resolver=tenant_context_resolver(),
         repository=DjangoInvitableRoleReadRepository(),
+    )
+
+
+
+def list_business_employees() -> ListBusinessEmployees:
+    return ListBusinessEmployees(
+        tenant_context_resolver=tenant_context_resolver(),
+        repository=DjangoBusinessEmployeeReadRepository(),
     )
