@@ -233,6 +233,20 @@ class RFC9068MemberTokenConstructionTests(TestCase):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
+    def test_member_issuer_rejects_granular_scope_not_provisioned_for_client(self):
+        from django.test import override_settings
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.token["scope"] = "business:create"
+        with override_settings(
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={
+                "public-client-123": ("eathub:mcp:read",),
+            }
+        ):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
     def test_member_issuer_rejects_guest_write_unknown_empty_and_multiple_scopes(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
