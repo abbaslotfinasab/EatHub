@@ -85,6 +85,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
                     "eathub:mcp:read",
                     "business:create",
                     "business:profile:update",
+                    "employees:role:update",
                 ),
             },
         )
