@@ -37,20 +37,16 @@ class UpdateEmployeeRole:
                 raise EmployeeRoleChangeUnavailable()
 
             # Lock actor and target in a stable order after the business lock.
-            locked = {
-                row.pk: row
-                for row in Membership.objects.select_for_update(of=("self",))
+            actor_membership = (
+                Membership.objects.select_for_update(of=("self",))
                 .filter(
                     business_id=business.pk,
-                    user_id__in=(actor_id,),
+                    user_id=actor_id,
                     is_active=True,
+                    user__is_active=True,
                 )
-                .order_by("pk")
-            }
-            actor_membership = locked.get(
-                Membership.objects.filter(
-                    business_id=business.pk, user_id=actor_id, is_active=True
-                ).values_list("pk", flat=True).first()
+                .select_related("role")
+                .first()
             )
             if actor_membership is None or actor_membership.role.code != RoleCode.OWNER:
                 raise EmployeeRoleChangeDenied()
@@ -83,7 +79,6 @@ class UpdateEmployeeRole:
                     is_active=True,
                     user__is_active=True,
                     role__code=RoleCode.OWNER,
-                    role__is_system=True,
                 ).count()
                 if active_owners <= 1:
                     raise EmployeeRoleChangeConflict("The last active business owner cannot be demoted.")
