@@ -22,7 +22,12 @@ class DjangoBusinessEmployeeReadRepositoryTests(TestCase):
         )
 
     def _user(self, email, name):
-        return User.objects.create_user(email=email, password="test-password", name=name)
+        return User.objects.create_user(
+            email=email,
+            password="test-password",
+            name=name,
+            number=f"employee-test-{email.split('@')[0]}",
+        )
 
     def test_lists_only_active_members_for_selected_active_business(self):
         user = self._user("sam@example.test", "Sam")
