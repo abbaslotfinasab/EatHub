@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from accounts.application.list_invitable_roles import InvitableRolesAccessDenied
+from accounts.application.list_invitable_roles import (
+    InvitableRolesAccessDenied,
+    MAX_PAGE_SIZE,
+)
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType,
@@ -23,17 +26,23 @@ INPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "properties": {},
+    "properties": {
+        "page": {"type": "integer", "minimum": 1, "maximum": 100000},
+        "page_size": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE_SIZE},
+    },
 }
 OUTPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["roles"],
+    "required": ["roles", "page", "page_size", "has_more"],
     "properties": {
+        "page": {"type": "integer", "minimum": 1, "maximum": 100000},
+        "page_size": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE_SIZE},
+        "has_more": {"type": "boolean"},
         "roles": {
             "type": "array",
-            "maxItems": 100,
+            "maxItems": MAX_PAGE_SIZE,
             "items": {
                 "type": "object",
                 "additionalProperties": False,
@@ -53,7 +62,7 @@ def build_invitable_roles_capability_registry(*, service=None) -> CapabilityRegi
     """Build the capability over the canonical Accounts application use case."""
     application_service = service
 
-    def list_roles(_payload: Mapping[str, Any], context) -> Mapping[str, Any]:
+    def list_roles(payload: Mapping[str, Any], context) -> Mapping[str, Any]:
         actor_id = context.actor.actor_id
         business_id = context.tenant.business_id
         if not isinstance(actor_id, str) or not actor_id.isdecimal() or int(actor_id) < 1:
@@ -67,15 +76,27 @@ def build_invitable_roles_capability_registry(*, service=None) -> CapabilityRegi
                 "A verified business context is required.",
             )
 
+        page = payload.get("page", 1)
+        page_size = payload.get("page_size", 50)
+        if (
+            type(page) is not int
+            or not 1 <= page <= 100000
+            or type(page_size) is not int
+            or not 1 <= page_size <= MAX_PAGE_SIZE
+        ):
+            raise CapabilityError("VALIDATION_ERROR", "The requested role page is invalid.")
+
         nonlocal application_service
         if application_service is None:
             from accounts.composition import list_invitable_roles
 
             application_service = list_invitable_roles()
         try:
-            roles = application_service.execute(
+            roles, has_more = application_service.execute(
                 actor_id=int(actor_id),
                 business_id=int(business_id),
+                page=page,
+                page_size=page_size,
             )
         except InvitableRolesAccessDenied as exc:
             raise CapabilityError(
@@ -83,10 +104,13 @@ def build_invitable_roles_capability_registry(*, service=None) -> CapabilityRegi
                 "Only an authorized business Owner can view assignable staff roles.",
             ) from exc
         return {
+            "page": page,
+            "page_size": page_size,
+            "has_more": has_more,
             "roles": [
                 {"role_id": role.role_id, "name": role.name, "code": role.code}
                 for role in roles
-            ]
+            ],
         }
 
     registry = CapabilityRegistry()
