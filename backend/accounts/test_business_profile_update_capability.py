@@ -40,7 +40,6 @@ def context(*, permissions=frozenset({RBAC_PERMISSION}), business_id="73"):
         disclosure_purpose=DISCLOSURE_PURPOSE,
         request_id="request-1",
         correlation_id="correlation-1",
-        idempotency_key="profile-update-test-key",
     )
 
 

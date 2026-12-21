@@ -1,0 +1,86 @@
+"""Production-shaped OAuth/MCP composition for account-scoped business discovery.
+
+This factory composes a read capability but does not mount routes, enable flags,
+promote OAuth dependencies, apply migrations or deploy traffic.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Callable
+
+from capabilities.schema_validation import SchemaValidator
+from mcp_runtime.config import McpRuntimeConfig
+from mcp_runtime.principal_context import McpPrincipalContextResolver
+from mcp_runtime.token_validation_contract import OAuthScopePolicy, OAuthScopeRequirement
+
+BUSINESS_MEMBERSHIPS_PUBLICATION_ALLOWLIST = {
+    "businesses.list_mine": ("businesses.list_mine", "1.0.0"),
+}
+
+
+def build_business_memberships_oauth_scope_policy() -> OAuthScopePolicy:
+    return OAuthScopePolicy((
+        OAuthScopeRequirement(
+            capability_id="businesses.list_mine",
+            required_scopes=frozenset({"eathub:mcp:read"}),
+        ),
+    ))
+
+
+def build_business_memberships_production_mcp_sdk_asgi_app(
+    *,
+    runtime_config: McpRuntimeConfig,
+    validators_by_issuer: Mapping[str, Any],
+    guest_issuers: frozenset[str],
+    principal_resolver: McpPrincipalContextResolver,
+    schema_validator: SchemaValidator,
+    dot_activity_checker: Any | None = None,
+    session_lookup: Any | None = None,
+    server_factory: Callable[[Any], Any] | None = None,
+):
+    """Build the account-only membership query from verified principal inputs."""
+    if (
+        not isinstance(runtime_config, McpRuntimeConfig)
+        or runtime_config.enabled is not True
+        or runtime_config.disclosure_purpose != "account_business_discovery"
+    ):
+        raise ValueError(
+            "An enabled runtime config with account_business_discovery purpose is required."
+        )
+
+    from django.conf import settings
+
+    if getattr(settings, "CAPABILITY_RATE_LIMIT_REDIS_URL", None) != runtime_config.rate_limit_redis_url:
+        raise ValueError("The Django Redis rate-limit URL must exactly match the validated MCP runtime configuration.")
+    policies = getattr(settings, "CAPABILITY_RATE_LIMIT_POLICIES", None)
+    if not isinstance(policies, Mapping) or "account_business_discovery" not in policies:
+        raise ValueError("An explicit account_business_discovery rate-limit policy is required.")
+
+    from accounts.capabilities.business_memberships import (
+        build_business_memberships_capability_registry,
+    )
+    from capabilities.django_composition import build_django_capability_dispatcher
+    from mcp_runtime.production_composition import build_production_mcp_sdk_asgi_app
+
+    registry = build_business_memberships_capability_registry()
+    dispatcher = build_django_capability_dispatcher(
+        registry=registry,
+        validator=schema_validator,
+    )
+    if dispatcher.registry is not registry:
+        raise ValueError("The production Dispatcher must use the exact business memberships registry.")
+
+    return build_production_mcp_sdk_asgi_app(
+        runtime_config=runtime_config,
+        validators_by_issuer=validators_by_issuer,
+        guest_issuers=guest_issuers,
+        principal_resolver=principal_resolver,
+        registry=registry,
+        dispatcher=dispatcher,
+        schema_validator=schema_validator,
+        oauth_scope_policy=build_business_memberships_oauth_scope_policy(),
+        publication_allowlist=BUSINESS_MEMBERSHIPS_PUBLICATION_ALLOWLIST,
+        dot_activity_checker=dot_activity_checker,
+        session_lookup=session_lookup,
+        server_factory=server_factory,
+    )
