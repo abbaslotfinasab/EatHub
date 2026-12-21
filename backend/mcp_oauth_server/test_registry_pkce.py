@@ -67,7 +67,7 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             environment=OAuthClient.Environment.DEVELOPMENT,
             redirect_uris=[cls.redirect_uri],
             resource_audiences=["https://mcp.eathub.example"],
-            allowed_scopes=["eathub:mcp:read"],
+            allowed_scopes=["eathub:mcp:read", "business:create"],
         )
         cls.oauth_client = activate_client(
             actor=cls.operator,
@@ -110,7 +110,7 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
         challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
         return verifier, challenge
 
-    def _authorize_and_exchange(self):
+    def _authorize_and_exchange(self, *, scope="eathub:mcp:read"):
         from urllib.parse import parse_qs, urlparse
 
         verifier, challenge = self._pkce_pair()
@@ -118,7 +118,7 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             "response_type": "code",
             "client_id": self.oauth_client.client_id,
             "redirect_uri": self.redirect_uri,
-            "scope": "eathub:mcp:read",
+            "scope": scope,
             "state": "registry-backed-state",
             "code_challenge": challenge,
             "code_challenge_method": "S256",
@@ -202,6 +202,63 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
             issuer="https://auth.eathub.example/o",
         )
         self.assertEqual(rotated_claims["client_id"], self.oauth_client.client_id)
+
+    def test_registry_can_issue_and_refresh_granular_business_create_scope(self):
+        import jwt
+
+        verifier, challenge = self._pkce_pair()
+        params = {
+            "response_type": "code",
+            "client_id": self.oauth_client.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "business:create",
+            "state": "business-create-state",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://mcp.eathub.example",
+        }
+        consent = self.client.get("/o/authorize/", params)
+        self.assertEqual(consent.status_code, 200)
+        approved = self.client.post("/o/authorize/", {**params, "allow": "Authorize"})
+        self.assertEqual(approved.status_code, 302, approved.content.decode("utf-8", errors="replace"))
+        from urllib.parse import parse_qs, urlparse
+        code = parse_qs(urlparse(approved["Location"]).query)["code"][0]
+        exchanged = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": self.redirect_uri,
+                "client_id": self.oauth_client.client_id,
+                "code_verifier": verifier,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(exchanged.status_code, 200, exchanged.content.decode("utf-8", errors="replace"))
+        payload = exchanged.json()
+        claims = jwt.decode(
+            payload["access_token"], self.public_pem, algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(claims["scope"], "business:create")
+
+        rotated = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": payload["refresh_token"],
+                "client_id": self.oauth_client.client_id,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(rotated.status_code, 200, rotated.content.decode("utf-8", errors="replace"))
+        rotated_claims = jwt.decode(
+            rotated.json()["access_token"], self.public_pem, algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(rotated_claims["scope"], "business:create")
 
     def test_replayed_rotated_refresh_token_is_rejected_and_revokes_family(self):
         from oauth2_provider.models import AccessToken
