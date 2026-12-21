@@ -9,6 +9,8 @@ from accounts.application.tenant_context import (
 from accounts.enums import RoleCode
 from core.enums import PermissionCode
 
+MAX_PAGE_SIZE = 100
+
 
 class InvitableRolesAccessDenied(Exception):
     """The authenticated member cannot manage staff invitations."""
@@ -27,8 +29,16 @@ class ListInvitableRoles:
         self._repository = repository
 
     def execute(
-        self, *, actor_id: int, business_id: int
+        self, *, actor_id: int, business_id: int, page: int = 1, page_size: int = 50
     ):
+        if (
+            type(page) is not int
+            or page < 1
+            or type(page_size) is not int
+            or not 1 <= page_size <= MAX_PAGE_SIZE
+        ):
+            raise ValueError("Invalid invitable role pagination.")
+
         try:
             tenant = self._tenant_context_resolver.resolve(
                 user_id=actor_id,
@@ -41,4 +51,10 @@ class ListInvitableRoles:
             or PermissionCode.EMPLOYEES_CREATE.value not in tenant.permissions
         ):
             raise InvitableRolesAccessDenied()
-        return self._repository.list_invitable_roles(business_id=tenant.business_id)
+
+        rows = self._repository.list_invitable_roles(
+            business_id=tenant.business_id,
+            limit=page_size + 1,
+            offset=(page - 1) * page_size,
+        )
+        return rows[:page_size], len(rows) > page_size
