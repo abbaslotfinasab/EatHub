@@ -26,8 +26,8 @@ class FakeMembershipReadRepository:
             return self.membership
         return None
 
-    def list_active_memberships(self, *, user_id, limit):
-        return self.memberships[:limit]
+    def list_active_memberships(self, *, user_id, limit, offset=0):
+        return self.memberships[offset:offset + limit]
 
     def list_role_permission_codes(self, *, role_id):
         return self.permission_codes if role_id == 8 else ()
@@ -59,6 +59,7 @@ class TenantContextResolverUnitTests(TestCase):
 
     def test_compatibility_membership_reads_are_delegated_to_repository(self):
         self.assertEqual(self.resolver.list_active_memberships(user_id=5, limit=2), [self.repository.membership])
+        self.assertEqual(self.resolver.list_active_memberships(user_id=5, limit=2, offset=1), [])
         self.assertIs(
             self.resolver.get_active_membership(user_id=5, business_id=12),
             self.repository.membership,
