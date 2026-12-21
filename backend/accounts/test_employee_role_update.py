@@ -1,0 +1,119 @@
+from django.test import TestCase
+
+from accounts.application.update_employee_role import (
+    EmployeeRoleChangeConflict,
+    EmployeeRoleChangeDenied,
+    EmployeeRoleChangeUnavailable,
+    UpdateEmployeeRole,
+)
+from accounts.enums import RoleCode
+from accounts.models import Business, Membership, Permission, Role, RolePermission, User
+from core.enums import PermissionCode
+
+
+class UpdateEmployeeRoleTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="role-owner@example.test", password="test-password",
+            name="Owner", number="991001",
+        )
+        self.employee = User.objects.create_user(
+            email="role-employee@example.test", password="test-password",
+            name="Employee", number="991002",
+        )
+        self.business = Business.objects.create(name="Role Test", slug="role-test")
+        self.owner_role = Role.objects.create(
+            business=self.business, name="Owner", code=RoleCode.OWNER, is_system=True,
+        )
+        self.cashier_role = Role.objects.create(
+            business=self.business, name="Cashier", code=RoleCode.CASHIER, is_system=True,
+        )
+        self.manager_role = Role.objects.create(
+            business=self.business, name="Manager", code=RoleCode.MANAGER, is_system=True,
+        )
+        self.owner_membership = Membership.objects.create(
+            user=self.owner, business=self.business, role=self.owner_role, is_active=True,
+        )
+        self.employee_membership = Membership.objects.create(
+            user=self.employee, business=self.business, role=self.cashier_role, is_active=True,
+        )
+        self.permission = Permission.objects.create(
+            name="Manage Employee Roles", code=PermissionCode.EMPLOYEES_MANAGE,
+        )
+        RolePermission.objects.create(role=self.owner_role, permission=self.permission)
+        self.service = UpdateEmployeeRole()
+
+    def change(self, *, actor=None, target=None, role=None):
+        return self.service.execute(
+            actor_id=(actor or self.owner).pk,
+            business_id=self.business.pk,
+            membership_id=(target or self.employee_membership).pk,
+            role_id=(role or self.manager_role).pk,
+        )
+
+    def test_owner_can_change_active_employee_role(self):
+        returned_id = self.change()
+        self.employee_membership.refresh_from_db()
+        self.assertEqual(returned_id, self.employee_membership.pk)
+        self.assertEqual(self.employee_membership.role_id, self.manager_role.pk)
+
+    def test_non_owner_is_denied_even_if_role_has_permission(self):
+        manager = User.objects.create_user(
+            email="role-manager@example.test", password="test-password",
+            name="Manager", number="991003",
+        )
+        manager_membership = Membership.objects.create(
+            user=manager, business=self.business, role=self.manager_role, is_active=True,
+        )
+        RolePermission.objects.create(role=self.manager_role, permission=self.permission)
+        with self.assertRaises(EmployeeRoleChangeDenied):
+            self.change(actor=manager)
+        manager_membership.refresh_from_db()
+        self.assertEqual(manager_membership.role_id, self.manager_role.pk)
+
+    def test_missing_owner_permission_is_denied(self):
+        RolePermission.objects.filter(role=self.owner_role, permission=self.permission).delete()
+        with self.assertRaises(EmployeeRoleChangeDenied):
+            self.change()
+
+    def test_owner_role_cannot_be_assigned_through_employee_change(self):
+        with self.assertRaises(EmployeeRoleChangeUnavailable):
+            self.change(role=self.owner_role)
+        self.employee_membership.refresh_from_db()
+        self.assertEqual(self.employee_membership.role_id, self.cashier_role.pk)
+
+    def test_last_active_owner_cannot_be_demoted(self):
+        with self.assertRaises(EmployeeRoleChangeConflict):
+            self.change(target=self.owner_membership)
+        self.owner_membership.refresh_from_db()
+        self.assertEqual(self.owner_membership.role_id, self.owner_role.pk)
+
+    def test_owner_can_be_demoted_only_when_another_active_owner_remains(self):
+        second_owner = User.objects.create_user(
+            email="role-owner-two@example.test", password="test-password",
+            name="Owner Two", number="991004",
+        )
+        Membership.objects.create(
+            user=second_owner, business=self.business, role=self.owner_role, is_active=True,
+        )
+        self.change(target=self.owner_membership)
+        self.owner_membership.refresh_from_db()
+        self.assertEqual(self.owner_membership.role_id, self.manager_role.pk)
+
+    def test_inactive_employee_is_unavailable(self):
+        self.employee_membership.is_active = False
+        self.employee_membership.save(update_fields=("is_active",))
+        with self.assertRaises(EmployeeRoleChangeUnavailable):
+            self.change()
+
+    def test_role_from_another_business_is_unavailable(self):
+        other = Business.objects.create(name="Other Role Test", slug="other-role-test")
+        foreign_role = Role.objects.create(
+            business=other, name="Foreign Cashier", code=RoleCode.CASHIER, is_system=True,
+        )
+        with self.assertRaises(EmployeeRoleChangeUnavailable):
+            self.change(role=foreign_role)
+
+    def test_same_role_is_a_conflict(self):
+        with self.assertRaises(EmployeeRoleChangeConflict):
+            self.change(role=self.cashier_role)
