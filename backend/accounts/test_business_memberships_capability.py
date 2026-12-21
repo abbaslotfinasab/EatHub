@@ -107,7 +107,8 @@ class BusinessMembershipsCapabilityTests(TestCase):
             "user_id": 41, "limit": 11, "offset": 10
         }])
         self.assertEqual(result["businesses"][0]["business_id"], 11)
-        self.assertFalse(result["has_more"])
+        # The fixture contains 101 rows, so page 2 still has more than 10 remaining.
+        self.assertTrue(result["has_more"])
         self.validator.validate(result, OUTPUT_SCHEMA)
 
     def test_page_bounds_are_enforced(self):
