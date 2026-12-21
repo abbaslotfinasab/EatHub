@@ -7,13 +7,13 @@ class DjangoInvitableRoleReadRepository:
     """Read only roles that may be assigned through the invitation lifecycle."""
 
     def list_invitable_roles(
-        self, *, business_id: int
+        self, *, business_id: int, limit: int, offset: int
     ) -> tuple[InvitableRoleReadModel, ...]:
         rows = (
             Role.objects.filter(business_id=business_id)
             .exclude(code=RoleCode.OWNER)
             .order_by("name", "code", "pk")
-            .values_list("pk", "name", "code")
+            .values_list("pk", "name", "code")[offset : offset + limit]
         )
         return tuple(
             InvitableRoleReadModel(role_id=role_id, name=name, code=code)
