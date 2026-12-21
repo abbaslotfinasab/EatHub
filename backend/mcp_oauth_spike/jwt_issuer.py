@@ -24,6 +24,7 @@ MEMBER_ALLOWED_SCOPES = frozenset({
     "eathub:mcp:read",
     "business:create",
     "business:profile:update",
+    "employees:role:update",
 })
 
 
