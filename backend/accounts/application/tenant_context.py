@@ -61,11 +61,12 @@ class TenantContextResolver:
         )
 
     def list_active_memberships(
-        self, *, user_id: int, limit: int
+        self, *, user_id: int, limit: int, offset: int = 0
     ) -> tuple[MembershipTenantSummary, ...]:
         return self._membership_repository.list_active_memberships(
             user_id=user_id,
             limit=limit,
+            offset=offset,
         )
 
     def get_active_membership(

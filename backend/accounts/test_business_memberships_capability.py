@@ -52,7 +52,8 @@ class BusinessMembershipsCapabilityTests(TestCase):
         self.calls = []
         self.resolver = SimpleNamespace(
             list_active_memberships=lambda **kwargs: (
-                self.calls.append(kwargs) or tuple(self.rows[:kwargs["limit"]])
+                self.calls.append(kwargs)
+                or tuple(self.rows[kwargs["offset"]:kwargs["offset"] + kwargs["limit"]])
             )
         )
         self.definition = build_business_memberships_capability_registry(
@@ -77,9 +78,12 @@ class BusinessMembershipsCapabilityTests(TestCase):
         )
 
     def test_handler_uses_authenticated_account_and_bounded_server_query(self):
-        result = self.definition.handler({}, context())
-        self.assertEqual(self.calls, [{"user_id": 41, "limit": MAX_BUSINESSES + 1}])
+        result = self.definition.handler({"page": 1, "page_size": MAX_BUSINESSES}, context())
+        self.assertEqual(self.calls, [{
+            "user_id": 41, "limit": MAX_BUSINESSES + 1, "offset": 0
+        }])
         self.assertEqual(len(result["businesses"]), MAX_BUSINESSES)
+        self.assertEqual((result["page"], result["page_size"]), (1, MAX_BUSINESSES))
         self.assertTrue(result["has_more"])
         self.assertEqual(result["businesses"][0], {
             "business_id": 1,
@@ -96,6 +100,20 @@ class BusinessMembershipsCapabilityTests(TestCase):
         ):
             with self.subTest(payload=payload), self.assertRaises(CapabilityError):
                 self.validator.validate(payload, INPUT_SCHEMA)
+
+    def test_second_page_uses_server_bounded_offset(self):
+        result = self.definition.handler({"page": 2, "page_size": 10}, context())
+        self.assertEqual(self.calls, [{
+            "user_id": 41, "limit": 11, "offset": 10
+        }])
+        self.assertEqual(result["businesses"][0]["business_id"], 11)
+        self.assertFalse(result["has_more"])
+        self.validator.validate(result, OUTPUT_SCHEMA)
+
+    def test_page_bounds_are_enforced(self):
+        for payload in ({"page": 0}, {"page": 100001}, {"page_size": 101}):
+            with self.subTest(payload=payload), self.assertRaises(CapabilityError):
+                self.definition.handler(payload, context())
 
     def test_invalid_authenticated_actor_is_rejected(self):
         with self.assertRaises(CapabilityError) as raised:

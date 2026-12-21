@@ -23,13 +23,19 @@ INPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
+    "properties": {
+        "page": {"type": "integer", "minimum": 1, "maximum": 100000},
+        "page_size": {"type": "integer", "minimum": 1, "maximum": MAX_BUSINESSES},
+    },
 }
 OUTPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
-    "required": ["businesses", "has_more"],
+    "required": ["businesses", "page", "page_size", "has_more"],
     "additionalProperties": False,
     "properties": {
+        "page": {"type": "integer", "minimum": 1, "maximum": 100000},
+        "page_size": {"type": "integer", "minimum": 1, "maximum": MAX_BUSINESSES},
         "businesses": {
             "type": "array",
             "maxItems": MAX_BUSINESSES,
@@ -53,7 +59,7 @@ def build_business_memberships_capability_registry(*, resolver=None) -> Capabili
     """Build a bounded account-only query over active server-side memberships."""
     service = resolver
 
-    def list_mine(_payload: Mapping[str, Any], context) -> Mapping[str, Any]:
+    def list_mine(payload: Mapping[str, Any], context) -> Mapping[str, Any]:
         actor_id = context.actor.actor_id
         if not isinstance(actor_id, str) or not actor_id.isdecimal() or int(actor_id) < 1:
             raise CapabilityError(
@@ -67,13 +73,24 @@ def build_business_memberships_capability_registry(*, resolver=None) -> Capabili
 
             service = tenant_context_resolver()
 
-        # Ask for one extra row so truncation is explicit without unbounded output.
+        page = payload.get("page", 1)
+        page_size = payload.get("page_size", 50)
+        if (
+            type(page) is not int or not 1 <= page <= 100000
+            or type(page_size) is not int or not 1 <= page_size <= MAX_BUSINESSES
+        ):
+            raise CapabilityError("VALIDATION_ERROR", "The requested business page is invalid.")
+
+        # Fetch one extra row to determine has_more without unbounded output.
         rows = service.list_active_memberships(
             user_id=int(actor_id),
-            limit=MAX_BUSINESSES + 1,
+            limit=page_size + 1,
+            offset=(page - 1) * page_size,
         )
-        visible = rows[:MAX_BUSINESSES]
+        visible = rows[:page_size]
         return {
+            "page": page,
+            "page_size": page_size,
             "businesses": [
                 {
                     "business_id": row.business_id,
@@ -82,7 +99,7 @@ def build_business_memberships_capability_registry(*, resolver=None) -> Capabili
                 }
                 for row in visible
             ],
-            "has_more": len(rows) > MAX_BUSINESSES,
+            "has_more": len(rows) > page_size,
         }
 
     registry = CapabilityRegistry()

@@ -49,7 +49,7 @@ class DjangoMembershipReadRepository:
         return self._to_tenant_summary(membership)
 
     def list_active_memberships(
-        self, *, user_id: int, limit: int
+        self, *, user_id: int, limit: int, offset: int = 0
     ) -> tuple[MembershipTenantSummary, ...]:
         memberships = (
             Membership.objects.select_related("business", "role")
@@ -58,7 +58,7 @@ class DjangoMembershipReadRepository:
                 is_active=True,
                 business__is_active=True,
             )
-            .order_by("id")[:limit]
+            .order_by("id")[offset:offset + limit]
         )
         return tuple(self._to_tenant_summary(membership) for membership in memberships)
 

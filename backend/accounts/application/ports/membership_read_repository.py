@@ -14,7 +14,7 @@ class MembershipReadRepository(Protocol):
         ...
 
     def list_active_memberships(
-        self, *, user_id: int, limit: int
+        self, *, user_id: int, limit: int, offset: int = 0
     ) -> tuple[MembershipTenantSummary, ...]:
         ...
 
