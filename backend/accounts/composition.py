@@ -13,6 +13,7 @@ from accounts.application.get_business_profile import GetBusinessProfile
 from accounts.application.list_login_memberships import ListLoginMemberships
 from accounts.application.list_invitable_roles import ListInvitableRoles
 from accounts.application.list_business_employees import ListBusinessEmployees
+from accounts.application.update_employee_role import UpdateEmployeeRole
 from accounts.application.login_user import LoginUser
 from accounts.application.invitation_lifecycle import InvitationLifecycle
 from accounts.application.select_business import SelectBusiness
@@ -126,3 +127,7 @@ def list_business_employees() -> ListBusinessEmployees:
         tenant_context_resolver=tenant_context_resolver(),
         repository=DjangoBusinessEmployeeReadRepository(),
     )
+
+
+def update_employee_role() -> UpdateEmployeeRole:
+    return UpdateEmployeeRole()
