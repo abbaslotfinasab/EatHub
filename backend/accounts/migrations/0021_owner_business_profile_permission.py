@@ -14,9 +14,9 @@ def grant_owner_only(apps, schema_editor):
         code=PERMISSION_CODE,
         defaults={"name": "Update Business Profile"},
     )
-    roles = Role.objects.using(database).filter(is_system=True)
-    owner_roles = roles.filter(code="OWNER")
-    non_owner_roles = roles.exclude(code="OWNER")
+    owner_roles = Role.objects.using(database).filter(is_system=True, code="OWNER")
+    # The new permission must never survive on manager, staff, or custom roles.
+    non_owner_roles = Role.objects.using(database).exclude(is_system=True, code="OWNER")
 
     for role in owner_roles.iterator():
         RolePermission.objects.using(database).get_or_create(
