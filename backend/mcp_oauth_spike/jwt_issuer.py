@@ -20,7 +20,11 @@ from mcp_oauth_server.signing import (
 )
 
 
-MEMBER_ALLOWED_SCOPES = frozenset({"eathub:mcp:read"})
+MEMBER_ALLOWED_SCOPES = frozenset({
+    "eathub:mcp:read",
+    "business:create",
+    "business:profile:update",
+})
 
 
 def _https_uri(value, label):
@@ -131,9 +135,9 @@ def issue_member_access_token(token, request, *, now=None):
     if (
         not isinstance(scope, str)
         or len(scope.split()) != 1
-        or frozenset(scope.split()) != MEMBER_ALLOWED_SCOPES
+        or scope not in MEMBER_ALLOWED_SCOPES
     ):
-        raise FatalClientError("The approved OAuth scope set is not permitted for a member.")
+        raise FatalClientError("The requested member OAuth scope is not permitted.")
 
     from mcp_oauth_spike.scopes import EatHubClientScopes
     currently_allowed_scopes = frozenset(
