@@ -30,10 +30,12 @@ DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 _SUPPORTED_EXECUTION_CAPABILITIES = {
     ("orders.update_status", "1.0.0"),
     ("businesses.update_profile", "1.0.0"),
+    ("employees.update_role", "1.0.0"),
 }
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
+_EMPLOYEE_ROLE_FIELDS = {"membership_id", "role_id"}
 _BUSINESS_PROFILE_FIELDS = {
     "name": (str, 255),
     "number": (str, 20),
@@ -74,6 +76,13 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"order_id": order_id, "status": status}
 
+    if capability_id == "employees.update_role":
+        if set(payload) != _EMPLOYEE_ROLE_FIELDS:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        if any(type(payload.get(field)) is not int or payload[field] < 1 for field in _EMPLOYEE_ROLE_FIELDS):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"membership_id": payload["membership_id"], "role_id": payload["role_id"]}
+
     # Business profile writes are partial updates. Only these text fields are
     # persisted; file/storage operations and identity/tenant selectors are
     # deliberately excluded from the confirmation contract.
@@ -99,6 +108,12 @@ def _operation_summary(capability_id: str, payload: dict) -> dict:
             "title": "Update order status",
             "order_id": payload["order_id"],
             "target_status": payload["status"],
+        }
+    if capability_id == "employees.update_role":
+        return {
+            "title": "Change employee role",
+            "membership_id": payload["membership_id"],
+            "target_role_id": payload["role_id"],
         }
     return {
         "title": "Update business profile",
