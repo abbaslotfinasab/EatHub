@@ -58,19 +58,24 @@ def _trusted_context(*, request, challenge):
 
 
 def _build_confirmation_dispatcher():
-    """Compose the canonical dispatcher for the first explicitly supported write.
-
-    The order-status capability is a separate dependency branch/PR and must be
-    present in the integration stack before this path is enabled.
-    """
+    """Compose only the explicitly reviewed, confirmation-capable writes."""
     from capabilities.django_composition import build_django_capability_dispatcher
+    from capabilities.registry import CapabilityRegistry
+    from accounts.capabilities.business_profile_update import (
+        build_business_profile_update_capability_registry,
+    )
     from products.capabilities.orders_update_status import (
         build_restaurant_member_order_status_update_registry,
     )
 
-    return build_django_capability_dispatcher(
-        registry=build_restaurant_member_order_status_update_registry(),
-    )
+    registry = CapabilityRegistry()
+    for source in (
+        build_restaurant_member_order_status_update_registry(),
+        build_business_profile_update_capability_registry(),
+    ):
+        for definition in source.definitions():
+            registry.register(definition)
+    return build_django_capability_dispatcher(registry=registry)
 
 
 _COMPLETED_ORDER_STATUSES = frozenset({
@@ -79,8 +84,64 @@ _COMPLETED_ORDER_STATUSES = frozenset({
 })
 
 
+def _completed_business_profile_result(*, challenge, actor, tenant):
+    """Read only the already-committed, allowlisted business-profile result."""
+    payload = challenge.execution_payload
+    if (
+        challenge.capability_id != "businesses.update_profile"
+        or challenge.capability_version != "1.0.0"
+        or challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or not isinstance(payload, dict)
+        or not payload
+        or not set(payload).issubset({"name", "number", "address"})
+        or any(
+            not isinstance(value, str)
+            or len(value) > {"name": 255, "number": 20, "address": 2000}[field]
+            or (field == "name" and not value.strip())
+            for field, value in payload.items()
+        )
+        or not isinstance(challenge.idempotency_key, str)
+        or not challenge.idempotency_key
+    ):
+        return None
+    expected_key_digest = hashlib.sha256(
+        challenge.idempotency_key.encode("utf-8")
+    ).hexdigest()
+    if (
+        challenge.idempotency_digest != expected_key_digest
+        or challenge.input_digest != payload_digest(payload)
+    ):
+        return None
+    scope = (
+        f"{challenge.capability_id}@{challenge.capability_version}:"
+        f"{actor.actor_id}:{tenant.business_id}:no-session"
+    )
+    record = IdempotencyRecord.objects.filter(
+        scope=scope,
+        key=challenge.idempotency_key,
+    ).first()
+    if (
+        record is None
+        or record.completed_at is None
+        or record.fingerprint != challenge.input_digest
+        or not isinstance(record.result, dict)
+        or set(record.result) != {"business_id", "updated"}
+        or type(record.result.get("business_id")) is not int
+        or record.result["business_id"] != int(tenant.business_id)
+        or record.result.get("updated") is not True
+    ):
+        return None
+    return {"business_id": record.result["business_id"], "updated": True}
+
+
 def _completed_execution_result(*, challenge, actor, tenant):
     """Read the already-committed result; never creates or replays execution."""
+    if challenge.capability_id == "businesses.update_profile":
+        return _completed_business_profile_result(
+            challenge=challenge,
+            actor=actor,
+            tenant=tenant,
+        )
     if (
         challenge.capability_id != "orders.update_status"
         or challenge.capability_version != "1.0.0"
@@ -176,9 +237,15 @@ class ConfirmationChallengeAPIView(APIView):
                 authenticated_actor=actor,
                 tenant=tenant,
             )
+            supported_purposes = {
+                ("orders.update_status", "1.0.0"): "restaurant_order_management",
+                ("businesses.update_profile", "1.0.0"): "business_profile_management",
+            }
+            disclosure_purpose = supported_purposes.get(
+                (approved.capability_id, approved.capability_version)
+            )
             if (
-                approved.capability_id != "orders.update_status"
-                or approved.capability_version != "1.0.0"
+                disclosure_purpose is None
                 or not isinstance(approved.execution_payload, dict)
                 or not approved.idempotency_key
             ):
@@ -191,7 +258,7 @@ class ConfirmationChallengeAPIView(APIView):
                 actor=actor,
                 tenant=tenant,
                 channel="mcp_confirmation",
-                disclosure_purpose="restaurant_order_management",
+                disclosure_purpose=disclosure_purpose,
                 request_id=uuid.uuid4().hex,
                 correlation_id=uuid.uuid4().hex,
                 idempotency_key=approved.idempotency_key,
