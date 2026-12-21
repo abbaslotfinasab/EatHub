@@ -79,6 +79,7 @@ class UpdateEmployeeRole:
                     is_active=True,
                     user__is_active=True,
                     role__code=RoleCode.OWNER,
+                    role__business_id=business.pk,
                 ).count()
                 if active_owners <= 1:
                     raise EmployeeRoleChangeConflict("The last active business owner cannot be demoted.")
