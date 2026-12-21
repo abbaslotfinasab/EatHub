@@ -43,9 +43,9 @@ class FakeListInvitableRoles:
         self.calls = []
         self.rows = (SimpleNamespace(role_id=3, name="Cashier", code="CASHIER"),)
 
-    def execute(self, *, actor_id, business_id):
-        self.calls.append((actor_id, business_id))
-        return self.rows
+    def execute(self, *, actor_id, business_id, page=1, page_size=50):
+        self.calls.append((actor_id, business_id, page, page_size))
+        return self.rows, False
 
 
 class InvitableRolesCapabilityTests(TestCase):
@@ -65,9 +65,12 @@ class InvitableRolesCapabilityTests(TestCase):
 
     def test_uses_only_trusted_actor_and_tenant_context(self):
         result = self.definition.handler({}, make_context())
-        self.assertEqual(self.service.calls, [(7, 12)])
+        self.assertEqual(self.service.calls, [(7, 12, 1, 50)])
         self.assertEqual(result, {
-            "roles": [{"role_id": 3, "name": "Cashier", "code": "CASHIER"}]
+            "page": 1,
+            "page_size": 50,
+            "has_more": False,
+            "roles": [{"role_id": 3, "name": "Cashier", "code": "CASHIER"}],
         })
         self.validator.validate(result, OUTPUT_SCHEMA)
 
@@ -84,7 +87,7 @@ class InvitableRolesCapabilityTests(TestCase):
 
     def test_application_owner_denial_is_mapped_safely(self):
         class Denied:
-            def execute(self, *, actor_id, business_id):
+            def execute(self, *, actor_id, business_id, page=1, page_size=50):
                 raise InvitableRolesAccessDenied()
 
         definition = build_invitable_roles_capability_registry(
