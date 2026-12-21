@@ -260,6 +260,63 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
         )
         self.assertEqual(rotated_claims["scope"], "business:create")
 
+    def test_registry_can_issue_and_refresh_employee_role_update_scope(self):
+        import jwt
+
+        verifier, challenge = self._pkce_pair()
+        params = {
+            "response_type": "code",
+            "client_id": self.oauth_client.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "employees:role:update",
+            "state": "employee-role-update-state",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://mcp.eathub.example",
+        }
+        consent = self.client.get("/o/authorize/", params)
+        self.assertEqual(consent.status_code, 200)
+        approved = self.client.post("/o/authorize/", {**params, "allow": "Authorize"})
+        self.assertEqual(approved.status_code, 302, approved.content.decode("utf-8", errors="replace"))
+        from urllib.parse import parse_qs, urlparse
+        code = parse_qs(urlparse(approved["Location"]).query)["code"][0]
+        exchanged = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": self.redirect_uri,
+                "client_id": self.oauth_client.client_id,
+                "code_verifier": verifier,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(exchanged.status_code, 200, exchanged.content.decode("utf-8", errors="replace"))
+        payload = exchanged.json()
+        claims = jwt.decode(
+            payload["access_token"], self.public_pem, algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(claims["scope"], "employees:role:update")
+
+        rotated = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": payload["refresh_token"],
+                "client_id": self.oauth_client.client_id,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(rotated.status_code, 200, rotated.content.decode("utf-8", errors="replace"))
+        rotated_claims = jwt.decode(
+            rotated.json()["access_token"], self.public_pem, algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(rotated_claims["scope"], "employees:role:update")
+
     def test_replayed_rotated_refresh_token_is_rejected_and_revokes_family(self):
         from oauth2_provider.models import AccessToken
 
