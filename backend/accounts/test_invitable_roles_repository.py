@@ -35,7 +35,7 @@ class DjangoInvitableRoleReadRepositoryTests(TestCase):
         )
 
         rows = DjangoInvitableRoleReadRepository().list_invitable_roles(
-            business_id=self.business.pk
+            business_id=self.business.pk, limit=101, offset=0
         )
 
         self.assertEqual(
@@ -46,7 +46,19 @@ class DjangoInvitableRoleReadRepositoryTests(TestCase):
     def test_empty_business_returns_empty_tuple(self):
         self.assertEqual(
             DjangoInvitableRoleReadRepository().list_invitable_roles(
-                business_id=self.business.pk
+                business_id=self.business.pk, limit=101, offset=0
             ),
             (),
         )
+
+    def test_repository_respects_offset_and_limit(self):
+        for index in range(5):
+            Role.objects.create(
+                business=self.business,
+                name=f"Role {index}",
+                code=f"ROLE_{index}",
+            )
+        rows = DjangoInvitableRoleReadRepository().list_invitable_roles(
+            business_id=self.business.pk, limit=2, offset=2
+        )
+        self.assertEqual([row.name for row in rows], ["Role 2", "Role 3"])
