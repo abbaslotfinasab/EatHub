@@ -26,7 +26,7 @@ class DjangoBusinessEmployeeReadRepositoryTests(TestCase):
             email=email,
             password="test-password",
             name=name,
-            number=f"employee-test-{email.split('@')[0]}",
+            number=f"emp-{email.split('@')[0]}",
         )
 
     def test_lists_only_active_members_for_selected_active_business(self):
