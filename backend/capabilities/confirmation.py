@@ -29,10 +29,16 @@ from capabilities.types import (
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 _SUPPORTED_EXECUTION_CAPABILITIES = {
     ("orders.update_status", "1.0.0"),
+    ("businesses.update_profile", "1.0.0"),
 }
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
+_BUSINESS_PROFILE_FIELDS = {
+    "name": (str, 255),
+    "number": (str, 20),
+    "address": (str, 2000),
+}
 
 
 def _digest(value: str) -> str:
@@ -51,28 +57,53 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             "CONFIRMATION_EXECUTION_UNSUPPORTED",
             "This capability cannot be resumed through confirmation yet.",
         )
-    if not isinstance(payload, dict) or set(payload) != {"order_id", "status"}:
+    if not isinstance(payload, dict):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
-    order_id = payload.get("order_id")
-    status = payload.get("status")
-    if (
-        type(order_id) is not int
-        or order_id < 1
-        or not isinstance(status, str)
-        or status not in _ORDER_STATUSES
-    ):
+
+    if capability_id == "orders.update_status":
+        if set(payload) != {"order_id", "status"}:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        order_id = payload.get("order_id")
+        status = payload.get("status")
+        if (
+            type(order_id) is not int
+            or order_id < 1
+            or not isinstance(status, str)
+            or status not in _ORDER_STATUSES
+        ):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"order_id": order_id, "status": status}
+
+    # Business profile writes are partial updates. Only these text fields are
+    # persisted; file/storage operations and identity/tenant selectors are
+    # deliberately excluded from the confirmation contract.
+    if not payload or not set(payload).issubset(_BUSINESS_PROFILE_FIELDS):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
-    return {"order_id": order_id, "status": status}
+    canonical = {}
+    for field, value in payload.items():
+        expected_type, max_length = _BUSINESS_PROFILE_FIELDS[field]
+        if (
+            type(value) is not expected_type
+            or len(value) > max_length
+            or (field == "name" and not value.strip())
+        ):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        canonical[field] = value
+    return canonical
 
 
-def _operation_summary(payload: dict) -> dict:
+def _operation_summary(capability_id: str, payload: dict) -> dict:
     # Constructed entirely by EatHub from the canonical allowlisted payload.
+    if capability_id == "orders.update_status":
+        return {
+            "title": "Update order status",
+            "order_id": payload["order_id"],
+            "target_status": payload["status"],
+        }
     return {
-        "title": "Update order status",
-        "order_id": payload["order_id"],
-        "target_status": payload["status"],
+        "title": "Update business profile",
+        "changes": dict(payload),
     }
-
 
 class ConfirmationEvidenceService:
     """Issue, approve and consume exact-operation challenges in PostgreSQL."""
@@ -121,7 +152,7 @@ class ConfirmationEvidenceService:
                 business_id=tenant.business_id,
                 table_session_id=tenant.table_session_id,
                 idempotency_digest="0" * 64,
-                operation_summary=_operation_summary(canonical_payload),
+                operation_summary=_operation_summary(capability_id, canonical_payload),
                 execution_payload=canonical_payload,
                 expires_at=timezone.now() + self._ttl,
             )
