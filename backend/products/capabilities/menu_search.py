@@ -107,7 +107,7 @@ def build_guest_menu_search_capability(*, repository=None) -> CapabilityDefiniti
         tenant_mode=TenantMode.TABLE_SESSION,
         effect=Effect.READ,
         risk=Risk.LOW,
-        allowed_disclosure_purposes=frozenset({"customer_menu_browsing"}),
+        allowed_disclosure_purposes=frozenset({"customer_menu_browsing", "customer_cart_management"}),
         rate_limit_class="guest_menu_search",
         availability=Availability.IMPLEMENTED,
     )
