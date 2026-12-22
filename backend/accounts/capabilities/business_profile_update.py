@@ -1,4 +1,4 @@
-"""Confirmed owner-only MCP capability for updating business profile text fields."""
+"""Confirmed owner-only MCP capability for updating business profile fields."""
 from __future__ import annotations
 
 from typing import Any, Mapping
