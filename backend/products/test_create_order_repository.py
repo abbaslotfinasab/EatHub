@@ -1,6 +1,7 @@
 from decimal import Decimal
 from uuid import uuid4
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from rest_framework.exceptions import ValidationError
@@ -165,7 +166,7 @@ class DjangoCreateOrderRepositoryTests(TestCase):
         )
         order = Order.objects.get(pk=order_id)
         order.currency_code = "USD"
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(DjangoValidationError):
             order.save(update_fields=["currency_code"])
 
         if connection.vendor == "postgresql":
