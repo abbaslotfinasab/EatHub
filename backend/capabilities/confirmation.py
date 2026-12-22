@@ -184,7 +184,7 @@ class ConfirmationEvidenceService:
             ).first()
             if (
                 membership is None
-                or membership.role.business_id != tenant.business_id
+                or str(membership.role.business_id) != str(tenant.business_id)
                 or target_role is None
                 or target_role.code == "OWNER"
             ):
