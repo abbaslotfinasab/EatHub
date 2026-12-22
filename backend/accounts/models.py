@@ -89,6 +89,10 @@ class Business(BaseModel):
         blank=True
     )
 
+    # Empty means the legacy business has not configured a checkout currency.
+    # Quote/checkout code must reject an empty value rather than infer a default.
+    currency_code = models.CharField(max_length=3, blank=True, default="")
+
     is_active = models.BooleanField(
         default=True
     )
