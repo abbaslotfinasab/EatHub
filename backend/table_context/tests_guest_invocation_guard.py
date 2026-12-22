@@ -268,7 +268,8 @@ class GuestInvocationGuardRaceTests(TransactionTestCase):
             request_id="linked-customer-request",
             correlation_id="linked-customer-correlation",
         )
+        guard = DjangoGuestTableSessionInvocationGuard()
         self.assertEqual(
-            self.guard.execute(context=context, operation=lambda: {"ok": True}),
+            guard.execute(context=context, operation=lambda: {"ok": True}),
             {"ok": True},
         )
