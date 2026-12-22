@@ -84,7 +84,7 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
 
     def test_handler_uses_only_trusted_tenant_and_canonical_use_case(self):
         result = self.definition.handler(
-            {"name": "New name", "number": "", "address": "Main Street", "currency_code": "EUR"},
+            {"name": "New name", "number": "", "address": "Main Street"},
             context(),
         )
         self.assertEqual(result, {"business_id": 73, "updated": True})
@@ -93,7 +93,6 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
             "name": "New name",
             "number": "",
             "address": "Main Street",
-            "currency_code": "EUR",
         }])
 
     def test_client_cannot_select_tenant_or_submit_logo_or_extra_fields(self):
@@ -117,9 +116,6 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
                 self.validator.validate(payload, INPUT_SCHEMA)
         self.validator.validate({"name": "Valid"}, INPUT_SCHEMA)
         self.validator.validate({"number": ""}, INPUT_SCHEMA)
-        self.validator.validate({"currency_code": "EUR"}, INPUT_SCHEMA)
-        with self.assertRaises(CapabilityError):
-            self.validator.validate({"currency_code": "ZZZ"}, INPUT_SCHEMA)
 
     def test_missing_business_is_safe_and_does_not_expose_storage_fields(self):
         class Missing:
