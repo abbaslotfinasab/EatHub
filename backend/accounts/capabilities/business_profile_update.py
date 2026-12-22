@@ -31,6 +31,7 @@ INPUT_SCHEMA = {
         "name": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": ".*\\S.*"},
         "number": {"type": "string", "maxLength": 20},
         "address": {"type": "string", "maxLength": 2000},
+        "currency_code": {"type": "string", "enum": sorted(CURRENCY_MINOR_UNITS)},
     },
 }
 OUTPUT_SCHEMA = {
