@@ -9,6 +9,7 @@ from core.models import ActivityLog
 from products.application.create_order_data import CreateOrderData, CreateOrderItemData
 from products.infrastructure.django.create_order_repository import DjangoCreateOrderRepository
 from products.models import Menu, MenuItem, Order, OrderItem, OrderStatusHistory
+from products.services.order_service import OrderService
 
 
 class DjangoCreateOrderRepositoryTests(TestCase):
@@ -49,6 +50,7 @@ class DjangoCreateOrderRepositoryTests(TestCase):
         item = OrderItem.objects.get(order=order)
 
         self.assertEqual(order.subtotal, Decimal("25.00"))
+        self.assertIsNone(order.currency_code)
         self.assertEqual(order.total_amount, Decimal("25.00"))
         self.assertEqual(item.menu_item_name, "Dish")
         self.assertEqual(item.unit_price, Decimal("12.50"))
@@ -100,3 +102,55 @@ class DjangoCreateOrderRepositoryTests(TestCase):
                 data=self.data(menu_item_id=foreign_item.pk),
             )
         self.assertFalse(Order.objects.filter(business=self.business).exists())
+
+
+    def test_order_currency_is_snapshotted_from_business(self):
+        self.business.currency_code = "EUR"
+        self.business.save(update_fields=["currency_code"])
+
+        order_id = self.repository.create_order(
+            business_id=self.business.pk, actor_id=self.actor.pk, data=self.data()
+        )
+
+        self.assertEqual(Order.objects.get(pk=order_id).currency_code, "EUR")
+
+    def test_zero_and_three_minor_unit_currencies_are_rejected(self):
+        for currency_code in ("JPY", "BHD"):
+            with self.subTest(currency_code=currency_code):
+                self.business.currency_code = currency_code
+                self.business.save(update_fields=["currency_code"])
+                with self.assertRaises(ValidationError):
+                    self.repository.create_order(
+                        business_id=self.business.pk, actor_id=self.actor.pk, data=self.data()
+                    )
+                self.assertFalse(Order.objects.filter(business=self.business).exists())
+
+    def test_legacy_order_service_also_snapshots_currency_and_rejects_unsupported_precision(self):
+        self.business.currency_code = "EUR"
+        self.business.save(update_fields=["currency_code"])
+        validated_data = {
+            "customer": None,
+            "table": 4,
+            "order_type": Order.OrderType.TAKEAWAY,
+            "notes": "Legacy path",
+            "items": [{"menu_item_id": self.menu_item.pk, "quantity": 2}],
+        }
+        created = OrderService._create_order_transaction(
+            business=self.business,
+            validated_data=validated_data,
+            user=self.actor,
+            idempotency_key=uuid4(),
+            payload_fingerprint="legacy-test-fingerprint",
+        )
+        self.assertEqual(created.currency_code, "EUR")
+
+        self.business.currency_code = "JPY"
+        self.business.save(update_fields=["currency_code"])
+        with self.assertRaises(ValidationError):
+            OrderService._create_order_transaction(
+                business=self.business,
+                validated_data=validated_data,
+                user=self.actor,
+                idempotency_key=uuid4(),
+                payload_fingerprint="legacy-test-fingerprint-2",
+            )
