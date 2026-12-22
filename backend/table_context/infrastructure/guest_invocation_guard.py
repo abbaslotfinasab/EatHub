@@ -1,9 +1,8 @@
-"""Lock and revalidate customer TableSession state for bounded DB-only handlers.
+"""Lock and revalidate guest TableSession state for bounded DB-only handlers.
 
-The guard covers guest/customer reads and explicitly opted-in, transactional
-database-only writes. Never run network calls, LLM calls, POS/payment
-integrations, or queue publishing inside the callback. External effects require
-an outbox and a separately reviewed post-commit flow.
+This guard is intentionally narrow: it is for anonymous table-session reads.
+Do not run network calls, LLM calls, POS/payment integrations, or queue publishing
+inside the callback. External effects require an outbox and post-commit flow.
 """
 from __future__ import annotations
 
@@ -28,23 +27,15 @@ class DjangoGuestTableSessionInvocationGuard:
     """Hold canonical Business → Table → QR → Session locks through a handler."""
 
     def execute(self, *, context: ExecutionContext, operation: Callable[[], T]) -> T:
-        if context.actor.actor_type not in {
-            ActorType.ANONYMOUS_CUSTOMER, ActorType.CUSTOMER,
-        }:
-            raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
+        if context.actor.actor_type != ActorType.ANONYMOUS_CUSTOMER:
+            return operation()
 
         business_id = self._positive_id(context.tenant.business_id)
         session_id = self._positive_id(context.tenant.table_session_id)
-        actor_id = context.actor.actor_id
         if (
             business_id is None
             or session_id is None
-            or not isinstance(actor_id, str)
-            or not actor_id
-            or (
-                context.actor.actor_type == ActorType.ANONYMOUS_CUSTOMER
-                and actor_id != f"table-session:{session_id}"
-            )
+            or context.actor.actor_id != f"table-session:{session_id}"
         ):
             raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
 

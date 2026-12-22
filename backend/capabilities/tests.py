@@ -190,11 +190,32 @@ class CapabilityRuntimeTests(SimpleTestCase):
         )
         self.assert_code("TENANT_CONTEXT_INVALID", lambda: self.invoke(context=customer))
         valid = ExecutionContext(
-            actor=customer.actor, tenant=TenantContext(business_id="b-1", table_session_id="table-session-1"),
+            actor=customer.actor, tenant=TenantContext(business_id="7", table_session_id="41"),
             channel="chatgpt", disclosure_purpose="customer_restaurant_discovery", request_id="request-2", correlation_id="correlation-2",
+        )
+
+        class Guard:
+            def __init__(self):
+                self.contexts = []
+
+            def execute(self, *, context, operation):
+                self.contexts.append(context)
+                return operation()
+
+        guard = Guard()
+        self.dispatcher = CapabilityDispatcher(
+            registry=self.registry,
+            validator=JsonSchema202012Validator(),
+            policy=CapabilityPolicy(),
+            audit_sink=self.audit,
+            rate_limiter=self.rate_limiter,
+            idempotency_store=self.idempotency,
+            atomic_unit_of_work=FakeAtomicUnitOfWork(),
+            guest_invocation_guard=guard,
         )
         result = self.invoke(context=valid)
         self.assertEqual(result.data["message"], "hello guest")
+        self.assertEqual(guard.contexts, [valid])
 
     def test_guest_table_session_dispatch_requires_lifecycle_guard(self):
         self.register(

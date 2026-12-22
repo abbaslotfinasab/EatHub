@@ -20,7 +20,6 @@ from table_context.services import (
     revoke_qr_credential,
     revoke_table_session,
 )
-from capabilities.types import ActorContext, ActorType
 
 
 def make_context(business_id, session_id):
@@ -67,38 +66,6 @@ class GuestInvocationGuardTests(TestCase):
             operation=lambda: {"ok": True},
         )
         self.assertEqual(result, {"ok": True})
-
-    def test_customer_actor_is_also_bound_to_active_table_session(self):
-        from dataclasses import replace
-
-        context = replace(
-            self.context,
-            actor=ActorContext(
-                actor_type=ActorType.CUSTOMER,
-                actor_id="customer:17",
-                permissions=frozenset(),
-            ),
-        )
-        self.assertEqual(
-            self.guard.execute(context=context, operation=lambda: {"ok": True}),
-            {"ok": True},
-        )
-
-    def test_non_customer_actor_is_rejected_before_callback(self):
-        from dataclasses import replace
-
-        context = replace(
-            self.context,
-            actor=ActorContext(
-                actor_type=ActorType.RESTAURANT_MEMBER,
-                actor_id="member:17",
-                permissions=frozenset(),
-            ),
-        )
-        called = []
-        with self.assertRaises(GuestTableSessionInvocationDenied):
-            self.guard.execute(context=context, operation=lambda: called.append(True))
-        self.assertEqual(called, [])
 
     def test_revoked_session_is_rejected_before_callback(self):
         revoke_table_session(
