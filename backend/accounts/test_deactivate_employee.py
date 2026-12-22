@@ -50,6 +50,7 @@ class DeactivateEmployeeTests(TestCase):
             business_id=self.business.pk,
             membership_id=(target or self.employee_membership).pk,
             expected_active=expected_active,
+            expected_current_role_id=(target or self.employee_membership).role_id,
         )
 
     def test_owner_can_deactivate_active_employee_membership(self):
@@ -155,6 +156,7 @@ class ConcurrentEmployeeDeactivationTests(TransactionTestCase):
                     business_id=self.business.pk,
                     membership_id=target_id,
                     expected_active=True,
+                    expected_current_role_id=self.owner_role.pk,
                 )
                 return "success"
             except (EmployeeDeactivationDenied, EmployeeDeactivationConflict, EmployeeDeactivationUnavailable):
