@@ -1,10 +1,9 @@
-"""Confirmed owner-only MCP capability for updating business profile fields."""
+"""Confirmed owner-only MCP capability for updating business profile text fields."""
 from __future__ import annotations
 
 from typing import Any, Mapping
 
 from accounts.application.update_business_profile import BusinessProfileNotFoundError
-from accounts.currencies import CURRENCY_MINOR_UNITS
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType,
@@ -31,7 +30,6 @@ INPUT_SCHEMA = {
         "name": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": ".*\\S.*"},
         "number": {"type": "string", "maxLength": 20},
         "address": {"type": "string", "maxLength": 2000},
-        "currency_code": {"type": "string", "enum": sorted(CURRENCY_MINOR_UNITS)},
     },
 }
 OUTPUT_SCHEMA = {
@@ -93,8 +91,8 @@ def build_business_profile_update_capability_registry(*, use_case=None) -> Capab
         version=VERSION,
         summary="Update the selected business profile",
         description=(
-            "Propose an update to the selected business name, phone number, "
-            "address or ISO 4217 currency. EatHub requires explicit confirmation before "
+            "Propose a text-only update to the selected business name, phone "
+            "number or address. EatHub requires explicit confirmation before "
             "the change is applied. Business identity is taken only from the "
             "authenticated tenant context; logo and file operations are not supported."
         ),
