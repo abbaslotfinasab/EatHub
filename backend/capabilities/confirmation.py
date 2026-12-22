@@ -15,6 +15,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.currencies import CURRENCY_MINOR_UNITS
 from capabilities.models import ConfirmationChallenge
 from capabilities.types import (
     ActorContext,
