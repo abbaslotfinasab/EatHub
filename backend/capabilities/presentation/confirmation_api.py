@@ -152,15 +152,18 @@ def _completed_execution_result(*, challenge, actor, tenant):
             challenge.capability_version != "1.0.0"
             or challenge.status != ConfirmationChallenge.Status.CONSUMED
             or not isinstance(payload, dict)
-            or set(payload) != {"membership_id", "role_id"}
-            or any(type(payload.get(field)) is not int or payload[field] < 1 for field in ("membership_id", "role_id"))
+            or set(payload) != {"membership_id", "role_id", "_expected_current_role_id"}
+            or any(type(payload.get(field)) is not int or payload[field] < 1 for field in ("membership_id", "role_id", "_expected_current_role_id"))
             or not isinstance(challenge.idempotency_key, str)
             or not challenge.idempotency_key
         ):
             return None
         if (
             challenge.idempotency_digest != hashlib.sha256(challenge.idempotency_key.encode("utf-8")).hexdigest()
-            or challenge.input_digest != payload_digest(payload)
+            or challenge.input_digest != payload_digest({
+                "membership_id": payload["membership_id"],
+                "role_id": payload["role_id"],
+            })
         ):
             return None
         scope = f"{challenge.capability_id}@{challenge.capability_version}:{actor.actor_id}:{tenant.business_id}:no-session"
