@@ -37,10 +37,11 @@ class UpdateEmployeeRoleTests(TestCase):
         self.employee_membership = Membership.objects.create(
             user=self.employee, business=self.business, role=self.cashier_role, is_active=True,
         )
-        self.permission = Permission.objects.create(
-            name="Manage Employee Roles", code=PermissionCode.EMPLOYEES_MANAGE,
+        self.permission, _ = Permission.objects.get_or_create(
+            code=PermissionCode.EMPLOYEES_MANAGE,
+            defaults={"name": "Manage Employee Roles"},
         )
-        RolePermission.objects.create(role=self.owner_role, permission=self.permission)
+        RolePermission.objects.get_or_create(role=self.owner_role, permission=self.permission)
         self.service = UpdateEmployeeRole()
 
     def change(self, *, actor=None, target=None, role=None):
