@@ -107,6 +107,7 @@ class BusinessProfileConfirmationExecutionTests(TestCase):
             "business_id": 73,
             "name": "New EatHub Name",
             "address": "New Street",
+            "currency_code": "EUR",
         }])
         self.challenge.refresh_from_db()
         self.assertEqual(self.challenge.status, ConfirmationChallenge.Status.CONSUMED)
