@@ -5,6 +5,9 @@ from products.models import CustomerTransaction, OrderRefund, OrderPaymentEvent
 from products.models import CustomerAccount, OrderItem, Order, MenuItem, OrderStatusHistory
 from django.db import IntegrityError, transaction
 from decimal import Decimal
+
+from accounts.currencies import currency_minor_units
+from accounts.models import Business
 import hashlib
 import json
 
@@ -92,6 +95,13 @@ class OrderService:
     def _create_order_transaction(
         *, business, validated_data, user, idempotency_key, payload_fingerprint
     ):
+        business = Business.objects.select_for_update(of=("self",)).filter(pk=business.pk).first()
+        if business is None:
+            raise ValidationError("Business does not exist.")
+        currency_code = business.currency_code or None
+        if currency_code is not None and currency_minor_units(currency_code) != 2:
+            raise ValidationError("Orders currently support only currencies with two minor units.")
+
         items_data = list(validated_data["items"])
         customer = validated_data.get("customer")
         if customer and customer.business_id != business.id:
@@ -122,6 +132,7 @@ class OrderService:
 
         order = Order.objects.create(
             business=business,
+            currency_code=currency_code,
             customer=customer,
             table=validated_data.get("table"),
             order_type=validated_data["order_type"],
