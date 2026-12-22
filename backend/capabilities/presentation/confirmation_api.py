@@ -81,6 +81,7 @@ def _build_confirmation_dispatcher():
     for source in (
         build_restaurant_member_order_status_update_registry(),
         build_business_profile_update_capability_registry(),
+        build_business_currency_update_capability_registry(),
         build_employee_role_update_capability_registry(),
         build_employee_deactivation_capability_registry(),
     ):
