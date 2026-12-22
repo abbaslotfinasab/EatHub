@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.test import SimpleTestCase, TestCase
 
 from accounts.models import Business, Membership, Role, User
@@ -87,6 +88,20 @@ class EmployeeDeactivationConfirmationDisplayTests(TestCase):
             "membership_id": self.membership.pk,
             "current_role_name": "Cashier",
         })
+        evidence_service = ConfirmationEvidenceService()
+        evidence_service.approve(locator=_, authenticated_actor=actor, tenant=tenant)
+        with transaction.atomic():
+            evidence = evidence_service.consume_for_execution(
+                locator=_,
+                actor=actor,
+                tenant=tenant,
+                capability_id="employees.deactivate",
+                version="1.0.0",
+                input_digest=challenge.input_digest,
+                idempotency_key=challenge.idempotency_key,
+            )
+        self.assertTrue(evidence.expected_membership_active)
+        self.assertEqual(evidence.expected_current_role_id, self.employee_role.pk)
 
     def test_issue_rejects_self_deactivation_and_cross_tenant_target(self):
         actor = ActorContext(actor_type=ActorType.RESTAURANT_MEMBER, actor_id=str(self.owner.pk))
