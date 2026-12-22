@@ -57,7 +57,7 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
     def test_oauth_server_publishes_only_reviewed_granular_member_scopes(self):
         self.assertEqual(
             set(settings.OAUTH2_PROVIDER["SCOPES"]),
-            {"eathub:mcp:read", "business:create", "business:profile:update", "employees:role:update"},
+            {"eathub:mcp:read", "business:create", "business:profile:update", "employees:role:update", "employees:deactivate"},
         )
         self.assertNotIn("eathub:menu:search", settings.OAUTH2_PROVIDER["SCOPES"])
         self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
@@ -86,6 +86,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
                     "business:create",
                     "business:profile:update",
                     "employees:role:update",
+                    "employees:deactivate",
                 ),
             },
         )
@@ -270,7 +271,7 @@ class RFC9068MemberTokenConstructionTests(TestCase):
         from unittest.mock import patch
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
-        for scope in ("eathub:mcp:read", "business:create", "business:profile:update", "employees:role:update"):
+        for scope in ("eathub:mcp:read", "business:create", "business:profile:update", "employees:role:update", "employees:deactivate"):
             with self.subTest(scope=scope):
                 self.token["scope"] = scope
                 with (
