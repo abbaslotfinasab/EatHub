@@ -93,6 +93,7 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
             "name": "New name",
             "number": "",
             "address": "Main Street",
+            "currency_code": "EUR",
         }])
 
     def test_client_cannot_select_tenant_or_submit_logo_or_extra_fields(self):
