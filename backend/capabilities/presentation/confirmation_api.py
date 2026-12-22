@@ -327,6 +327,7 @@ class ConfirmationChallengeAPIView(APIView):
             supported_purposes = {
                 ("orders.update_status", "1.0.0"): "restaurant_order_management",
                 ("businesses.update_profile", "1.0.0"): "business_profile_management",
+                ("businesses.update_currency", "1.0.0"): "business_profile_management",
                 ("employees.update_role", "1.0.0"): "business_staff_management",
                 ("employees.deactivate", "1.0.0"): "business_staff_management",
             }
