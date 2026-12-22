@@ -1,7 +1,9 @@
 from unittest import TestCase
 from unittest.mock import Mock
 
-from accounts.application.business_profile_update_result import BusinessProfileUpdatePersistenceResult
+from accounts.application.business_profile_update_result import (
+    BusinessProfileUpdatePersistenceResult,
+)
 from accounts.application.update_business_profile import UpdateBusinessProfile
 
 
