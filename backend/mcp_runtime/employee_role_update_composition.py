@@ -1,4 +1,4 @@
-"""Production-shaped OAuth/MCP composition for confirmed employee management mutations.
+"""Production-shaped OAuth/MCP composition for confirmed employee role updates.
 
 This factory does not mount routes, enable flags, promote dependencies,
 apply migrations or deploy traffic.
@@ -16,25 +16,12 @@ from mcp_runtime.token_validation_contract import OAuthScopePolicy, OAuthScopeRe
 EMPLOYEE_ROLE_UPDATE_PUBLICATION_ALLOWLIST = {
     "employees.update_role": ("employees.update_role", "1.0.0"),
 }
-EMPLOYEE_DEACTIVATION_PUBLICATION_ALLOWLIST = {
-    "employees.deactivate": ("employees.deactivate", "1.0.0"),
-}
-
 
 def build_employee_role_update_oauth_scope_policy() -> OAuthScopePolicy:
     return OAuthScopePolicy((
         OAuthScopeRequirement(
             capability_id="employees.update_role",
             required_scopes=frozenset({"employees:role:update"}),
-        ),
-    ))
-
-
-def build_employee_deactivation_oauth_scope_policy() -> OAuthScopePolicy:
-    return OAuthScopePolicy((
-        OAuthScopeRequirement(
-            capability_id="employees.deactivate",
-            required_scopes=frozenset({"employees:deactivate"}),
         ),
     ))
 
