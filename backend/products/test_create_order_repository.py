@@ -1,6 +1,7 @@
 from decimal import Decimal
 from uuid import uuid4
 
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from rest_framework.exceptions import ValidationError
 
@@ -154,3 +155,20 @@ class DjangoCreateOrderRepositoryTests(TestCase):
                 idempotency_key=uuid4(),
                 payload_fingerprint="legacy-test-fingerprint-2",
             )
+
+
+    def test_order_currency_snapshot_cannot_be_changed_after_creation(self):
+        self.business.currency_code = "EUR"
+        self.business.save(update_fields=["currency_code"])
+        order_id = self.repository.create_order(
+            business_id=self.business.pk, actor_id=self.actor.pk, data=self.data()
+        )
+        order = Order.objects.get(pk=order_id)
+        order.currency_code = "USD"
+        with self.assertRaises(ValidationError):
+            order.save(update_fields=["currency_code"])
+
+        if connection.vendor == "postgresql":
+            with self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    Order.objects.filter(pk=order_id).update(currency_code="USD")
