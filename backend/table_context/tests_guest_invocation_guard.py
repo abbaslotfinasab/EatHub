@@ -249,3 +249,26 @@ class GuestInvocationGuardRaceTests(TransactionTestCase):
         )
         self.business.refresh_from_db()
         self.assertFalse(self.business.is_active)
+
+
+    def test_linked_customer_uses_the_same_locked_table_session_guard(self):
+        from capabilities.types import ActorContext, ActorType, ExecutionContext, TenantContext
+
+        context = ExecutionContext(
+            actor=ActorContext(
+                actor_type=ActorType.CUSTOMER,
+                actor_id="authenticated-customer-123",
+            ),
+            tenant=TenantContext(
+                business_id=str(self.business.pk),
+                table_session_id=str(self.session.pk),
+            ),
+            channel="chatgpt",
+            disclosure_purpose="customer_restaurant_discovery",
+            request_id="linked-customer-request",
+            correlation_id="linked-customer-correlation",
+        )
+        self.assertEqual(
+            self.guard.execute(context=context, operation=lambda: {"ok": True}),
+            {"ok": True},
+        )
