@@ -1,4 +1,9 @@
-from django.test import TestCase
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest import skipUnless
+
+from django.db import close_old_connections, connection
+from django.test import TestCase, TransactionTestCase
 
 from accounts.application.update_employee_role import (
     EmployeeRoleChangeConflict,
@@ -136,3 +141,70 @@ class UpdateEmployeeRoleTests(TestCase):
     def test_same_role_is_a_conflict(self):
         with self.assertRaises(EmployeeRoleChangeConflict):
             self.change(role=self.cashier_role)
+
+
+@skipUnless(connection.vendor == "postgresql", "PostgreSQL row-locking semantics are required")
+class ConcurrentEmployeeRoleConfirmationTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="concurrent-owner@example.test", password="test-password",
+            name="Owner", number="993001",
+        )
+        self.employee = User.objects.create_user(
+            email="concurrent-employee@example.test", password="test-password",
+            name="Employee", number="993002",
+        )
+        self.business = Business.objects.create(name="Concurrent Role Test", slug="concurrent-role-test")
+        self.owner_role = Role.objects.create(
+            business=self.business, name="Owner", code=RoleCode.OWNER, is_system=True,
+        )
+        self.cashier_role = Role.objects.create(
+            business=self.business, name="Cashier", code=RoleCode.CASHIER, is_system=True,
+        )
+        self.manager_role = Role.objects.create(
+            business=self.business, name="Manager", code=RoleCode.MANAGER, is_system=True,
+        )
+        self.supervisor_role = Role.objects.create(
+            business=self.business, name="Supervisor", code="SUPERVISOR", is_system=False,
+        )
+        Membership.objects.create(
+            user=self.owner, business=self.business, role=self.owner_role, is_active=True,
+        )
+        self.employee_membership = Membership.objects.create(
+            user=self.employee, business=self.business, role=self.cashier_role, is_active=True,
+        )
+        permission, _ = Permission.objects.get_or_create(
+            code=PermissionCode.EMPLOYEES_MANAGE,
+            defaults={"name": "Manage Employee Roles"},
+        )
+        RolePermission.objects.get_or_create(role=self.owner_role, permission=permission)
+
+    def test_only_one_of_two_concurrent_confirmations_for_same_old_role_can_execute(self):
+        barrier = Barrier(2)
+        expected_role_id = self.cashier_role.pk
+
+        def attempt(role_id):
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                UpdateEmployeeRole().execute(
+                    actor_id=self.owner.pk,
+                    business_id=self.business.pk,
+                    membership_id=self.employee_membership.pk,
+                    role_id=role_id,
+                    expected_current_role_id=expected_role_id,
+                )
+                return "success"
+            except EmployeeRoleChangeConflict:
+                return "stale"
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt, (self.manager_role.pk, self.supervisor_role.pk)))
+
+        self.assertCountEqual(outcomes, ["success", "stale"])
+        self.employee_membership.refresh_from_db()
+        self.assertIn(self.employee_membership.role_id, (self.manager_role.pk, self.supervisor_role.pk))
