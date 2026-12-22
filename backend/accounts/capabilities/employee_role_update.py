@@ -65,6 +65,7 @@ def build_employee_role_update_capability_registry(*, use_case=None) -> Capabili
                 business_id=int(business_id),
                 membership_id=payload["membership_id"],
                 role_id=payload["role_id"],
+                expected_current_role_id=context.confirmation.expected_current_role_id,
             )
         except EmployeeRoleChangeDenied as exc:
             raise CapabilityError("PERMISSION_DENIED", "Only an authorized business owner can change employee roles.") from exc
