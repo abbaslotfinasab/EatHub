@@ -54,6 +54,15 @@ def build_employee_role_update_capability_registry(*, use_case=None) -> Capabili
             raise CapabilityError("TENANT_CONTEXT_INVALID", "A verified restaurant membership is required.")
         if RBAC_PERMISSION not in context.actor.permissions:
             raise CapabilityError("PERMISSION_DENIED", "Only an authorized business owner can change employee roles.")
+        if (
+            context.confirmation is None
+            or type(context.confirmation.expected_current_role_id) is not int
+            or context.confirmation.expected_current_role_id < 1
+        ):
+            raise CapabilityError(
+                "CONFIRMATION_BINDING_MISMATCH",
+                "A valid confirmation of the employee's current role is required.",
+            )
 
         nonlocal service
         if service is None:
