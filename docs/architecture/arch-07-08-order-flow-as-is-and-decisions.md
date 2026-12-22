@@ -100,18 +100,31 @@ A submitted order is initially UNPAID. Restaurant acceptance and in-person payme
 ### D-10 — Events are transactionally recorded
 Order commit and durable order-submitted event intent share one database transaction when implemented. ARCH-07.16 owns outbox dispatch, retries and notification delivery. No pre-commit best-effort webhook.
 
-## 5. Open decisions — do not silently guess
+## 5. Approved currency decision
 
-1. Currency: choose a supported currency policy for each business/order and document its minor-unit exponent. Decimal(…, 2) does not establish a currency.
-2. Quote lifetime: select a bounded configurable TTL after product/restaurant workflow review. No arbitrary duration is approved here.
-3. Draft lifetime: define expiry/cleanup and whether one TableSession may have multiple active drafts.
-4. Tax/discount semantics: verify current calculation and business configuration before deciding inclusive/exclusive tax and discount allocation.
-5. Phone verification: immutable contact snapshot is required; whether OTP is mandatory is separate. Entered phone is not proof of account ownership.
-6. Cross-channel handoff: only through trusted ARCH-07.07 mechanism; account linking remains governed by ARCH-07.06.
-7. Cancellation: define customer cancellation cutoffs and restaurant override permissions against current lifecycle and inventory reservation behavior.
-8. Consent UX: each provider must supply explicit user confirmation. Model summary of intent is not consent evidence.
+### D-11 — Currency is configured independently per restaurant
 
-## 6. Non-goals and rollout gates
+The product decision is approved: each Business owns its own currency configuration. EatHub has no global checkout currency and must not infer currency from locale, phone number, IP address, table QR location or an AI/model suggestion.
+
+- Store an explicit ISO 4217 currency code on the Business (for example `EUR`, `USD` or `IRR`). The configuration is optional for existing businesses during the compatibility phase; an unset value is not a usable currency.
+- Quote creation and checkout fail closed when the selected Business has no configured currency or the code is not in EatHub's supported ISO 4217 registry. There is no implicit default or automatic conversion.
+- The server-owned currency registry defines the currency's minor-unit exponent and supported arithmetic/rounding rules. A three-letter uppercase regex alone is not proof that a code is a valid, supported ISO 4217 currency.
+- Price inputs and quote totals must be representable at the configured currency precision. Existing `Decimal(..., decimal_places=2)` menu/order fields must be audited before supporting currencies with zero or three minor-unit digits; do not silently round or truncate.
+- Persist the resolved currency code (and, where required for reproducibility, the minor-unit exponent/registry version) as an immutable snapshot on every quote and order. A later Business currency change affects only newly created quotes; it must not rewrite existing quotes or historical orders.
+- Currency changes are owner-authorized, audited configuration mutations. A change must not occur while an active quote can be submitted under the old currency unless that quote remains valid against its frozen currency snapshot and the submit contract explicitly supports it.
+
+## 6. Open decisions — do not silently guess
+
+1. Quote lifetime: select a bounded configurable TTL after product/restaurant workflow review. No arbitrary duration is approved here.
+2. Draft lifetime: define expiry/cleanup and whether one TableSession may have multiple active drafts.
+3. Tax/discount semantics: verify current calculation and business configuration before deciding inclusive/exclusive tax and discount allocation.
+4. Phone verification: immutable contact snapshot is required; whether OTP is mandatory is separate. Entered phone is not proof of account ownership.
+5. Cross-channel handoff: only through trusted ARCH-07.07 mechanism; account linking remains governed by ARCH-07.06.
+6. Cancellation: define customer cancellation cutoffs and restaurant override permissions against current lifecycle and inventory reservation behavior.
+7. Consent UX: each provider must supply explicit user confirmation. Model summary of intent is not consent evidence.
+
+
+## 7. Non-goals and rollout gates
 
 This design does not implement models, migrations, endpoints, registry activation, provider adapters, frontend, online payment, POS integration, production configuration or deployment.
 
