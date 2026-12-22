@@ -25,7 +25,7 @@ class BusinessProfileConfirmationEvidenceTests(TestCase):
         )
 
     def test_profile_update_persists_only_allowlisted_text_payload_and_safe_summary(self):
-        payload = {"name": "EatHub Cafe", "number": "123", "address": "Main Street"}
+        payload = {"name": "EatHub Cafe", "number": "123", "address": "Main Street", "currency_code": "EUR"}
         _locator, challenge = self.issue(payload)
         self.assertEqual(challenge.execution_payload, payload)
         self.assertEqual(challenge.operation_summary, {
