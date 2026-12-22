@@ -54,16 +54,21 @@ class BusinessQuerySet(models.QuerySet):
 
     def update(self, **kwargs):
         if "is_active" in kwargs:
-            from django.core.exceptions import ValidationError
             raise ValidationError(
                 "Business.is_active must be changed through the lifecycle service."
             )
         if "currency_code" in kwargs:
-            from django.core.exceptions import ValidationError
             raise ValidationError(
                 "Business.currency_code must be changed through the authorized profile application service."
             )
         return super().update(**kwargs)
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        if "currency_code" in fields:
+            raise ValidationError(
+                "Business.currency_code must be changed through the authorized profile application service."
+            )
+        return super().bulk_update(objs, fields, batch_size=batch_size)
 
 
 class Business(BaseModel):
