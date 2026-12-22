@@ -60,7 +60,7 @@ class DeactivateEmployee:
                 actor_membership.role.business_id != business.pk
                 or actor_membership.role.is_system is not True
                 or not RolePermission.objects.filter(
-                role_id=actor_membership.role_id,
+                    role_id=actor_membership.role_id,
                     permission__code=PermissionCode.EMPLOYEES_MANAGE,
                 ).exists()
             ):
