@@ -17,6 +17,7 @@ import jwt
 
 
 GUEST_MENU_SCOPE = "eathub:menu:search"
+GUEST_CART_WRITE_SCOPE = "eathub:cart:write"
 DEFAULT_MAX_LIFETIME_SECONDS = 900
 MAX_ALLOWED_LIFETIME_SECONDS = 900
 
@@ -62,8 +63,11 @@ class GuestAccessTokenClaims:
             raise ValueError("Guest token requires a canonical TableSession ID.")
         if self.subject != f"guest-table-session:{self.table_session_id}":
             raise ValueError("Guest token subject must be derived from its TableSession.")
-        if self.scopes != frozenset({GUEST_MENU_SCOPE}):
-            raise ValueError("Guest token scopes must be restricted to menu search.")
+        if self.scopes not in (
+            frozenset({GUEST_MENU_SCOPE}),
+            frozenset({GUEST_MENU_SCOPE, GUEST_CART_WRITE_SCOPE}),
+        ):
+            raise ValueError("Guest token scopes must be limited to menu search and optional cart write.")
         for value in (self.issued_at, self.expires_at):
             if (
                 not isinstance(value, datetime)
@@ -115,6 +119,7 @@ def build_guest_access_token_claims(
     client_id: str,
     now: datetime | None = None,
     max_lifetime_seconds: int = DEFAULT_MAX_LIFETIME_SECONDS,
+    include_cart_write_scope: bool = False,
 ) -> GuestAccessTokenClaims:
     """Build constrained guest claims from a consumed, server-derived binding.
 
@@ -165,6 +170,12 @@ def build_guest_access_token_claims(
     if expires_at <= issued_at:
         raise GuestTokenIssuanceError("Guest token lifetime is empty.")
 
+    if not isinstance(include_cart_write_scope, bool):
+        raise GuestTokenIssuanceError("Guest cart-write scope selection must be an explicit boolean.")
+    scopes = {GUEST_MENU_SCOPE}
+    if include_cart_write_scope:
+        scopes.add(GUEST_CART_WRITE_SCOPE)
+
     canonical_id = str(session_id)
     return GuestAccessTokenClaims(
         issuer=issuer,
@@ -176,7 +187,7 @@ def build_guest_access_token_claims(
         issued_at=issued_at,
         expires_at=expires_at,
         token_id=str(uuid4()),
-        scopes=frozenset({GUEST_MENU_SCOPE}),
+        scopes=frozenset(scopes),
     )
 
 
