@@ -52,10 +52,12 @@ class BusinessQuerySet(models.QuerySet):
     """Prevent ordinary ORM writes from bypassing Business lifecycle services."""
 
     def update(self, **kwargs):
-        if "is_active" in kwargs:
+        protected = {"is_active", "currency_code"}.intersection(kwargs)
+        if protected:
             from django.core.exceptions import ValidationError
+            field = sorted(protected)[0]
             raise ValidationError(
-                "Business.is_active must be changed through the lifecycle service."
+                f"Business.{field} must be changed through its authorized application service."
             )
         return super().update(**kwargs)
 
