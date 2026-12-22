@@ -63,7 +63,21 @@ class DjangoConfirmationExecutor:
                     "A verified actor is required for confirmed execution.",
                 )
 
-            digest = payload_digest(input_data)
+            dispatch_input = dict(input_data)
+            if capability_id == "employees.update_role":
+                expected_keys = {"membership_id", "role_id", "_expected_current_role_id"}
+                expected_role_id = dispatch_input.get("_expected_current_role_id")
+                if (
+                    set(dispatch_input) != expected_keys
+                    or type(expected_role_id) is not int
+                    or expected_role_id < 1
+                ):
+                    raise CapabilityError(
+                        "CONFIRMATION_BINDING_MISMATCH",
+                        "The stored employee role precondition is invalid.",
+                    )
+                dispatch_input.pop("_expected_current_role_id")
+            digest = payload_digest(dispatch_input)
             with transaction.atomic():
                 # This row lock serializes initial execution and retries using
                 # the same challenge. A waiter sees CONSUMED only after the
@@ -94,7 +108,7 @@ class DjangoConfirmationExecutor:
                     replay = dispatcher._replay_completed_for_consumed_challenge(
                         capability_id=capability_id,
                         version=version,
-                        input_data=input_data,
+                        input_data=dispatch_input,
                         context=context,
                     )
                     if replay is None:
@@ -118,7 +132,7 @@ class DjangoConfirmationExecutor:
                 return dispatcher.invoke(
                     capability_id=capability_id,
                     version=version,
-                    input_data=input_data,
+                    input_data=dispatch_input,
                     context=confirmed_context,
                 )
         except Exception as error:
