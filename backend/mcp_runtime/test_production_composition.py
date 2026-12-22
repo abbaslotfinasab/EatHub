@@ -198,3 +198,106 @@ class RestaurantOrderStatusProductionCompositionTests(unittest.TestCase):
         self.assertEqual(kwargs["publication_allowlist"], {
             "orders.update_status": ("orders.update_status", "1.0.0")
         })
+
+
+class CustomerCartProductionCompositionTests(unittest.TestCase):
+    def _cart_config(self, *, purpose="customer_cart_management"):
+        return McpRuntimeConfig(
+            enabled=True,
+            path="/mcp/v1",
+            issuer="https://guest-auth.example.test",
+            audience="https://api.example.test/mcp",
+            allowed_client_ids=frozenset({"guest-client-1"}),
+            disclosure_purpose=purpose,
+            rate_limit_redis_url="rediss://redis.example.test:6379/0",
+        )
+
+    @override_settings(
+        CAPABILITY_RATE_LIMIT_REDIS_URL="rediss://redis.example.test:6379/0",
+        CAPABILITY_RATE_LIMIT_POLICIES={
+            "guest_menu_search": {"capacity": 30, "refill_per_second": 1},
+            "guest_cart_write": {"capacity": 8, "refill_per_second": 0.2},
+        },
+    )
+    def test_customer_cart_factory_wires_registry_dispatcher_and_fixed_allowlist(self):
+        registry = Mock(spec=CapabilityRegistry)
+        dispatcher = Mock(spec=CapabilityDispatcher)
+        dispatcher.registry = registry
+        principal_resolver = Mock(spec=McpPrincipalContextResolver)
+        schema_validator = Mock(validate=Mock())
+        scope_policy = OAuthScopePolicy(())
+        sentinel_app = object()
+        with (
+            patch("products.capabilities.cart_draft.build_customer_table_session_capability_registry", return_value=registry) as build_registry,
+            patch("capabilities.django_composition.build_django_capability_dispatcher", return_value=dispatcher) as build_dispatcher,
+            patch.object(composition, "build_production_mcp_sdk_asgi_app", return_value=sentinel_app) as build_root,
+        ):
+            result = composition.build_customer_cart_production_mcp_sdk_asgi_app(
+                runtime_config=self._cart_config(),
+                validators_by_issuer={"https://guest-auth.example.test": object()},
+                guest_issuers=frozenset({"https://guest-auth.example.test"}),
+                principal_resolver=principal_resolver,
+                schema_validator=schema_validator,
+                oauth_scope_policy=scope_policy,
+            )
+        self.assertIs(result, sentinel_app)
+        build_registry.assert_called_once_with()
+        build_dispatcher.assert_called_once_with(registry=registry, validator=schema_validator)
+        kwargs = build_root.call_args.kwargs
+        self.assertIs(kwargs["registry"], registry)
+        self.assertIs(kwargs["dispatcher"], dispatcher)
+        self.assertEqual(kwargs["publication_allowlist"], composition.CUSTOMER_CART_PUBLICATION_ALLOWLIST)
+        self.assertEqual(
+            kwargs["publication_allowlist"],
+            {
+                "menu.search_items": ("menu.search_items", "1.0.0"),
+                "cart.create_draft": ("cart.create_draft", "1.0.0"),
+                "cart.update": ("cart.update", "1.0.0"),
+            },
+        )
+
+    @override_settings(
+        CAPABILITY_RATE_LIMIT_REDIS_URL="rediss://redis.example.test:6379/0",
+        CAPABILITY_RATE_LIMIT_POLICIES={
+            "guest_menu_search": {"capacity": 30, "refill_per_second": 1},
+        },
+    )
+    def test_customer_cart_factory_fails_closed_without_cart_write_rate_limit(self):
+        with self.assertRaisesRegex(ValueError, "guest_menu_search and guest_cart_write"):
+            composition.build_customer_cart_production_mcp_sdk_asgi_app(
+                runtime_config=self._cart_config(),
+                validators_by_issuer={"https://guest-auth.example.test": object()},
+                guest_issuers=frozenset({"https://guest-auth.example.test"}),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy(()),
+            )
+
+    def test_customer_cart_factory_rejects_wrong_disclosure_purpose(self):
+        with self.assertRaisesRegex(ValueError, "customer_cart_management"):
+            composition.build_customer_cart_production_mcp_sdk_asgi_app(
+                runtime_config=self._cart_config(purpose="customer_menu_browsing"),
+                validators_by_issuer={"https://guest-auth.example.test": object()},
+                guest_issuers=frozenset({"https://guest-auth.example.test"}),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy(()),
+            )
+
+    @override_settings(
+        CAPABILITY_RATE_LIMIT_REDIS_URL="redis://different.example.test:6379/0",
+        CAPABILITY_RATE_LIMIT_POLICIES={
+            "guest_menu_search": {"capacity": 30, "refill_per_second": 1},
+            "guest_cart_write": {"capacity": 8, "refill_per_second": 0.2},
+        },
+    )
+    def test_customer_cart_factory_rejects_redis_url_mismatch(self):
+        with self.assertRaisesRegex(ValueError, "exactly match"):
+            composition.build_customer_cart_production_mcp_sdk_asgi_app(
+                runtime_config=self._cart_config(),
+                validators_by_issuer={"https://guest-auth.example.test": object()},
+                guest_issuers=frozenset({"https://guest-auth.example.test"}),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy(()),
+            )
