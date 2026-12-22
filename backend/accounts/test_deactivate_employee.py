@@ -96,6 +96,25 @@ class DeactivateEmployeeTests(TestCase):
         second_membership.refresh_from_db()
         self.assertFalse(second_membership.is_active)
 
+    def test_role_changed_after_confirmation_is_rejected(self):
+        manager_role = Role.objects.create(
+            business=self.business, name="Manager", code=RoleCode.MANAGER, is_system=True,
+        )
+        expected_role_id = self.employee_membership.role_id
+        self.employee_membership.role = manager_role
+        self.employee_membership.save(update_fields=("role",))
+        with self.assertRaises(EmployeeDeactivationConflict):
+            self.service.execute(
+                actor_id=self.owner.pk,
+                business_id=self.business.pk,
+                membership_id=self.employee_membership.pk,
+                expected_active=True,
+                expected_current_role_id=expected_role_id,
+            )
+        self.employee_membership.refresh_from_db()
+        self.assertTrue(self.employee_membership.is_active)
+        self.assertEqual(self.employee_membership.role_id, manager_role.pk)
+
     def test_inactive_employee_is_unavailable(self):
         self.employee_membership.is_active = False
         self.employee_membership.save(update_fields=("is_active",))
