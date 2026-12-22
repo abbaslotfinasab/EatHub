@@ -200,6 +200,7 @@ class ConfirmationEvidenceService:
                     "The selected employee is unavailable for deactivation in this business.",
                 )
             expected_membership_active = membership.is_active
+            expected_current_role_id = membership.role_id
             display_context = {
                 "employee_name": membership.user.name,
                 "current_role_name": membership.role.name,
@@ -248,6 +249,7 @@ class ConfirmationEvidenceService:
             stored_execution_payload["_expected_current_role_id"] = expected_current_role_id
         elif capability_id == "employees.deactivate":
             stored_execution_payload["_expected_membership_active"] = expected_membership_active
+            stored_execution_payload["_expected_current_role_id"] = expected_current_role_id
 
         locator = secrets.token_urlsafe(32)
         with transaction.atomic():
@@ -470,7 +472,11 @@ class ConfirmationEvidenceService:
         elif capability_id == "employees.deactivate":
             payload = challenge.execution_payload
             expected_membership_active = payload.get("_expected_membership_active") if isinstance(payload, dict) else None
-            if type(expected_membership_active) is not bool or expected_membership_active is not True:
+            expected_current_role_id = payload.get("_expected_current_role_id") if isinstance(payload, dict) else None
+            if (
+                type(expected_membership_active) is not bool or expected_membership_active is not True
+                or type(expected_current_role_id) is not int or expected_current_role_id < 1
+            ):
                 raise CapabilityError(
                     "CONFIRMATION_BINDING_MISMATCH",
                     "The confirmed employee membership state is invalid.",
