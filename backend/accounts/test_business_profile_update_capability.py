@@ -116,6 +116,9 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
                 self.validator.validate(payload, INPUT_SCHEMA)
         self.validator.validate({"name": "Valid"}, INPUT_SCHEMA)
         self.validator.validate({"number": ""}, INPUT_SCHEMA)
+        self.validator.validate({"currency_code": "EUR"}, INPUT_SCHEMA)
+        with self.assertRaises(CapabilityError):
+            self.validator.validate({"currency_code": "ZZZ"}, INPUT_SCHEMA)
 
     def test_missing_business_is_safe_and_does_not_expose_storage_fields(self):
         class Missing:
