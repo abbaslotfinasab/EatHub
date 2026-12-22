@@ -130,6 +130,13 @@ class Business(BaseModel):
         if not self.slug:
             self.slug = self.generate_unique_slug(self, self.name)
 
+        if self.currency_code:
+            from accounts.currencies import validate_currency_code
+            try:
+                validate_currency_code(self.currency_code)
+            except ValueError as exc:
+                raise ValidationError({"currency_code": str(exc)}) from exc
+
         if self.pk and not self._state.adding:
             persisted_active = (
                 type(self).objects.filter(pk=self.pk)
