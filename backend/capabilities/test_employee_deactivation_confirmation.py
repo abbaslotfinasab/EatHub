@@ -79,6 +79,7 @@ class EmployeeDeactivationConfirmationDisplayTests(TestCase):
         )
         self.assertEqual(challenge.execution_payload, {
             **payload, "_expected_membership_active": True,
+            "_expected_current_role_id": self.employee_role.pk,
         })
         self.assertEqual(challenge.operation_summary, {
             "title": "Deactivate employee membership",
