@@ -43,6 +43,7 @@ _BUSINESS_PROFILE_FIELDS = {
     "name": (str, 255),
     "number": (str, 20),
     "address": (str, 2000),
+    "currency_code": (str, 3),
 }
 
 
