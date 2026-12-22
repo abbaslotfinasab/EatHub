@@ -54,6 +54,8 @@ def build_employee_deactivation_capability_registry(*, use_case=None) -> Capabil
         if (
             context.confirmation is None
             or context.confirmation.expected_membership_active is not True
+            or type(context.confirmation.expected_current_role_id) is not int
+            or context.confirmation.expected_current_role_id < 1
         ):
             raise CapabilityError(
                 "CONFIRMATION_BINDING_MISMATCH",
