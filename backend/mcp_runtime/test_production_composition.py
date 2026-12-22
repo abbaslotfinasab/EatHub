@@ -248,7 +248,7 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
         dispatcher.registry = registry
         principal_resolver = Mock(spec=McpPrincipalContextResolver)
         schema_validator = Mock(validate=Mock())
-        scope_policy = OAuthScopePolicy(())
+        scope_policy = self._cart_scope_policy()
         sentinel_app = object()
         with (
             patch("products.capabilities.cart_draft.build_customer_table_session_capability_registry", return_value=registry) as build_registry,
