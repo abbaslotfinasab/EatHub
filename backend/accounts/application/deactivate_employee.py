@@ -56,10 +56,14 @@ class DeactivateEmployee:
             )
             if actor_membership is None or actor_membership.role.code != RoleCode.OWNER:
                 raise EmployeeDeactivationDenied()
-            if actor_membership.role.business_id != business.pk or not RolePermission.objects.filter(
+            if (
+                actor_membership.role.business_id != business.pk
+                or actor_membership.role.is_system is not True
+                or not RolePermission.objects.filter(
                 role_id=actor_membership.role_id,
-                permission__code=PermissionCode.EMPLOYEES_MANAGE,
-            ).exists():
+                    permission__code=PermissionCode.EMPLOYEES_MANAGE,
+                ).exists()
+            ):
                 raise EmployeeDeactivationDenied()
 
             if membership_id == actor_membership.pk:
@@ -71,7 +75,7 @@ class DeactivateEmployee:
                 is_active=True,
                 user__is_active=True,
             ).select_related("role").first()
-            if target is None:
+            if target is None or target.role.business_id != business.pk:
                 raise EmployeeDeactivationUnavailable()
             if target.is_active is not expected_active or not expected_active or target.role_id != expected_current_role_id:
                 raise EmployeeDeactivationConflict(
@@ -84,6 +88,7 @@ class DeactivateEmployee:
                     is_active=True,
                     user__is_active=True,
                     role__code=RoleCode.OWNER,
+                    role__is_system=True,
                     role__business_id=business.pk,
                 ).count()
                 if active_owners <= 1:
