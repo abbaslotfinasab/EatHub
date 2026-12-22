@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from accounts.application.update_business_profile import BusinessProfileNotFoundError
+from accounts.currencies import CURRENCY_MINOR_UNITS
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType,
