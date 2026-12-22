@@ -101,8 +101,9 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
     return canonical
 
 
-def _operation_summary(capability_id: str, payload: dict) -> dict:
-    # Constructed entirely by EatHub from the canonical allowlisted payload.
+def _operation_summary(capability_id: str, payload: dict, *, display_context: dict | None = None) -> dict:
+    # Constructed entirely by EatHub from the canonical allowlisted payload
+    # and, for employee role changes, tenant-scoped labels resolved by the server.
     if capability_id == "orders.update_status":
         return {
             "title": "Update order status",
@@ -110,9 +111,13 @@ def _operation_summary(capability_id: str, payload: dict) -> dict:
             "target_status": payload["status"],
         }
     if capability_id == "employees.update_role":
+        context = display_context if isinstance(display_context, dict) else {}
         return {
             "title": "Change employee role",
+            "employee_name": context.get("employee_name", "Employee"),
             "membership_id": payload["membership_id"],
+            "current_role_name": context.get("current_role_name", "Current role"),
+            "target_role_name": context.get("target_role_name", "Selected role"),
             "target_role_id": payload["role_id"],
         }
     return {
@@ -156,6 +161,43 @@ class ConfirmationEvidenceService:
         if not isinstance(input_digest, str) or input_digest != canonical_digest:
             raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
 
+        display_context = None
+        if capability_id == "employees.update_role":
+            # Never trust model-supplied labels. Resolve the employee and target
+            # role from the authenticated tenant so the approval screen names
+            # the exact person and role represented by the persisted IDs.
+            from accounts.models import Membership, Role
+
+            membership = (
+                Membership.objects.select_related("user", "role")
+                .filter(
+                    pk=canonical_payload["membership_id"],
+                    business_id=tenant.business_id,
+                    is_active=True,
+                    user__is_active=True,
+                )
+                .first()
+            )
+            target_role = Role.objects.filter(
+                pk=canonical_payload["role_id"],
+                business_id=tenant.business_id,
+            ).first()
+            if (
+                membership is None
+                or membership.role.business_id != tenant.business_id
+                or target_role is None
+                or target_role.code == "OWNER"
+            ):
+                raise CapabilityError(
+                    "CONFIRMATION_TARGET_UNAVAILABLE",
+                    "The selected employee or role is unavailable in this business.",
+                )
+            display_context = {
+                "employee_name": membership.user.name,
+                "current_role_name": membership.role.name,
+                "target_role_name": target_role.name,
+            }
+
         locator = secrets.token_urlsafe(32)
         with transaction.atomic():
             challenge = ConfirmationChallenge.objects.create(
@@ -167,7 +209,7 @@ class ConfirmationEvidenceService:
                 business_id=tenant.business_id,
                 table_session_id=tenant.table_session_id,
                 idempotency_digest="0" * 64,
-                operation_summary=_operation_summary(capability_id, canonical_payload),
+                operation_summary=_operation_summary(capability_id, canonical_payload, display_context=display_context),
                 execution_payload=canonical_payload,
                 expires_at=timezone.now() + self._ttl,
             )
