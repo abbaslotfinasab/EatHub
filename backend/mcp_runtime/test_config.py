@@ -59,6 +59,14 @@ class McpRuntimeConfigTests(SimpleTestCase):
         )
         self.assertEqual(config.disclosure_purpose, "restaurant_order_management")
 
+    def test_customer_cart_management_purpose_is_supported(self):
+        config = load_mcp_runtime_config(
+            self._enabled_env(
+                EATHUB_MCP_DISCLOSURE_PURPOSE="customer_cart_management"
+            )
+        )
+        self.assertEqual(config.disclosure_purpose, "customer_cart_management")
+
     def test_unknown_disclosure_purpose_is_rejected(self):
         with self.assertRaises(ImproperlyConfigured):
             load_mcp_runtime_config(
