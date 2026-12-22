@@ -107,6 +107,7 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             type(value) is not expected_type
             or len(value) > max_length
             or (field == "name" and not value.strip())
+            or (field == "currency_code" and value not in CURRENCY_MINOR_UNITS)
         ):
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         canonical[field] = value
