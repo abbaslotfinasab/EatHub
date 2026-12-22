@@ -9,7 +9,7 @@ from capabilities.ports import AuditSink, IdempotencyStore, RateLimiter, audit_e
 from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from capabilities.types import (
-    ActorType, CapabilityError, Effect, IdempotencyMode, TenantMode, ExecutionContext, payload_digest,
+    ActorType, CapabilityError, Effect, GuestWriteMode, IdempotencyMode, TenantMode, ExecutionContext, payload_digest,
 )
 
 
@@ -233,12 +233,14 @@ class CapabilityDispatcher:
 
                 if (
                     definition.tenant_mode == TenantMode.TABLE_SESSION
-                    and context.actor.actor_type == ActorType.ANONYMOUS_CUSTOMER
+                    and context.actor.actor_type in {
+                        ActorType.ANONYMOUS_CUSTOMER, ActorType.CUSTOMER,
+                    }
                 ):
-                    # Guest table-session execution must be a bounded read under
-                    # lifecycle locks. Writes need a separate transactional
-                    # command/outbox design and are deliberately not enabled.
-                    if definition.effect != Effect.READ:
+                    if (
+                        definition.effect == Effect.WRITE
+                        and definition.guest_write_mode != GuestWriteMode.DATABASE_ONLY
+                    ):
                         raise CapabilityError(
                             "GUEST_WRITE_NOT_SUPPORTED",
                             "Guest write capabilities are not available.",
