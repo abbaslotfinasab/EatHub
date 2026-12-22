@@ -64,6 +64,21 @@ class DjangoConfirmationExecutor:
                 )
 
             dispatch_input = dict(input_data)
+            if capability_id == "employees.deactivate":
+                expected_keys = {"membership_id", "_expected_membership_active"}
+                expected_active = dispatch_input.get("_expected_membership_active")
+                if (
+                    set(dispatch_input) != expected_keys
+                    or type(dispatch_input.get("membership_id")) is not int
+                    or dispatch_input["membership_id"] < 1
+                    or type(expected_active) is not bool
+                    or expected_active is not True
+                ):
+                    raise CapabilityError(
+                        "CONFIRMATION_BINDING_MISMATCH",
+                        "The stored employee membership precondition is invalid.",
+                    )
+                dispatch_input.pop("_expected_membership_active")
             if capability_id == "employees.update_role":
                 expected_keys = {"membership_id", "role_id", "_expected_current_role_id"}
                 expected_role_id = dispatch_input.get("_expected_current_role_id")
