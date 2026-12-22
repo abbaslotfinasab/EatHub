@@ -40,6 +40,11 @@ class UpdateBusinessProfile:
             changes["number"] = number
         if address is not _UNSET:
             changes["address"] = address
+        if currency_code is not _UNSET:
+            try:
+                changes["currency_code"] = validate_currency_code(currency_code)
+            except UnsupportedCurrencyError as exc:
+                raise ValueError(str(exc)) from exc
         if logo_path is not _UNSET:
             changes["logo_path"] = logo_path
 
