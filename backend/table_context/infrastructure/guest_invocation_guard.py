@@ -1,8 +1,9 @@
 """Lock and revalidate guest TableSession state for bounded DB-only handlers.
 
-This guard is intentionally narrow: it is for anonymous table-session reads.
-Do not run network calls, LLM calls, POS/payment integrations, or queue publishing
-inside the callback. External effects require an outbox and post-commit flow.
+This guard is intentionally narrow: it protects bounded TableSession reads and
+explicitly opted-in database-only writes for anonymous or linked customers. Do not
+run network calls, LLM calls, POS/payment integrations, or queue publishing inside
+the callback. External effects require an outbox and post-commit flow.
 """
 from __future__ import annotations
 
@@ -27,16 +28,22 @@ class DjangoGuestTableSessionInvocationGuard:
     """Hold canonical Business → Table → QR → Session locks through a handler."""
 
     def execute(self, *, context: ExecutionContext, operation: Callable[[], T]) -> T:
-        if context.actor.actor_type != ActorType.ANONYMOUS_CUSTOMER:
-            return operation()
+        actor_type = context.actor.actor_type
+        if actor_type not in {ActorType.ANONYMOUS_CUSTOMER, ActorType.CUSTOMER}:
+            raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
 
         business_id = self._positive_id(context.tenant.business_id)
         session_id = self._positive_id(context.tenant.table_session_id)
-        if (
-            business_id is None
-            or session_id is None
-            or context.actor.actor_id != f"table-session:{session_id}"
-        ):
+        actor_id = context.actor.actor_id
+        actor_binding_valid = (
+            actor_type == ActorType.ANONYMOUS_CUSTOMER
+            and actor_id == f"table-session:{session_id}"
+        ) or (
+            actor_type == ActorType.CUSTOMER
+            and isinstance(actor_id, str)
+            and bool(actor_id.strip())
+        )
+        if business_id is None or session_id is None or not actor_binding_valid:
             raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
 
         with transaction.atomic():
