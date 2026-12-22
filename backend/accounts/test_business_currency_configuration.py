@@ -38,6 +38,11 @@ class BusinessCurrencyConfigurationTests(TestCase):
         with self.assertRaises(ValidationError):
             Business.objects.filter(pk=business.pk).update(currency_code="EUR")
 
+    def test_database_constraint_rejects_unsupported_bulk_insert(self):
+        business = Business(name="Invalid Currency", slug="invalid-currency", currency_code="ZZZ")
+        with self.assertRaises(Exception):
+            Business.objects.bulk_create([business])
+
     def test_registry_is_explicit_and_contains_only_three_letter_codes(self):
         self.assertTrue(CURRENCY_MINOR_UNITS)
         self.assertTrue(all(len(code) == 3 and code.isupper() for code in CURRENCY_MINOR_UNITS))
