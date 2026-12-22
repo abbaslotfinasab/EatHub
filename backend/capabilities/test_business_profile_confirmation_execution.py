@@ -54,7 +54,7 @@ class BusinessProfileConfirmationExecutionTests(TestCase):
             permissions=frozenset({RBAC_PERMISSION}),
         )
         self.tenant = TenantContext(business_id="73")
-        self.payload = {"name": "New EatHub Name", "address": "New Street", "currency_code": "EUR"}
+        self.payload = {"name": "New EatHub Name", "address": "New Street"}
         self.locator, self.challenge = self.evidence.issue(
             capability_id="businesses.update_profile",
             version=VERSION,
@@ -107,7 +107,6 @@ class BusinessProfileConfirmationExecutionTests(TestCase):
             "business_id": 73,
             "name": "New EatHub Name",
             "address": "New Street",
-            "currency_code": "EUR",
         }])
         self.challenge.refresh_from_db()
         self.assertEqual(self.challenge.status, ConfirmationChallenge.Status.CONSUMED)
