@@ -16,7 +16,7 @@ class DjangoBusinessProfileUpdateRepository:
 
         previous_logo_path = business.logo.name if business.logo else None
         update_fields: list[str] = []
-        for field in ("name", "number", "address"):
+        for field in ("name", "number", "address", "currency_code"):
             if field in changes:
                 setattr(business, field, changes[field])
                 update_fields.append(field)
