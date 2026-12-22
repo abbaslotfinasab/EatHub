@@ -78,6 +78,24 @@ class DeactivateEmployeeTests(TestCase):
         with self.assertRaises(EmployeeDeactivationDenied):
             self.deactivate()
 
+    def test_custom_role_with_owner_code_is_not_authoritative(self):
+        self.owner_role.is_system = False
+        self.owner_role.save(update_fields=("is_system",))
+        with self.assertRaises(EmployeeDeactivationDenied):
+            self.deactivate()
+        self.employee_membership.refresh_from_db()
+        self.assertTrue(self.employee_membership.is_active)
+
+    def test_target_membership_with_foreign_current_role_is_unavailable(self):
+        other = Business.objects.create(name="Foreign Role Business", slug="foreign-role-business")
+        foreign_role = Role.objects.create(
+            business=other, name="Foreign Cashier", code=RoleCode.CASHIER, is_system=True,
+        )
+        self.employee_membership.role = foreign_role
+        self.employee_membership.save(update_fields=("role",))
+        with self.assertRaises(EmployeeDeactivationUnavailable):
+            self.deactivate()
+
     def test_owner_cannot_deactivate_themselves(self):
         with self.assertRaises(EmployeeDeactivationDenied):
             self.deactivate(target=self.owner_membership)
