@@ -39,6 +39,12 @@ class BusinessCurrencyConfigurationTests(TestCase):
         with self.assertRaises(ValidationError):
             Business.objects.filter(pk=business.pk).update(currency_code="EUR")
 
+    def test_queryset_bulk_update_cannot_bypass_authorized_currency_service(self):
+        business = self.make_business()
+        business.currency_code = "EUR"
+        with self.assertRaises(ValidationError):
+            Business.objects.bulk_update([business], ["currency_code"])
+
     def test_database_constraint_rejects_unsupported_bulk_insert(self):
         business = Business(name="Invalid Currency", slug="invalid-currency", currency_code="ZZZ")
         with self.assertRaises(IntegrityError), transaction.atomic():
