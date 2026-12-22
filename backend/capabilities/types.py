@@ -80,6 +80,7 @@ class OperationEvidence:
     table_session_id: str | None = None
     verified_by_actor_id: str | None = None
     expected_current_role_id: int | None = None
+    expected_membership_active: bool | None = None
 
     def matches(self, *, capability_id: str, version: str, input_digest: str,
                 actor: ActorContext, tenant: TenantContext) -> bool:
