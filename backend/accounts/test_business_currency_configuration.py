@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.test import TestCase
 
 from accounts.currencies import (
@@ -40,7 +41,7 @@ class BusinessCurrencyConfigurationTests(TestCase):
 
     def test_database_constraint_rejects_unsupported_bulk_insert(self):
         business = Business(name="Invalid Currency", slug="invalid-currency", currency_code="ZZZ")
-        with self.assertRaises(Exception):
+        with self.assertRaises(IntegrityError):
             Business.objects.bulk_create([business])
 
     def test_registry_is_explicit_and_contains_only_three_letter_codes(self):
