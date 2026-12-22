@@ -7,6 +7,8 @@ import json
 from django.db import IntegrityError, transaction
 from rest_framework.exceptions import ValidationError
 
+from accounts.currencies import currency_minor_units
+from accounts.models import Business
 from core.models import ActivityLog
 from products.application.create_order_data import CreateOrderData
 from products.models import Customer, MenuItem, Order, OrderItem, OrderStatusHistory
@@ -64,6 +66,13 @@ class DjangoCreateOrderRepository:
     @transaction.atomic
     def _create_transaction(*, business_id: int, actor_id: int | None,
                             data: CreateOrderData, fingerprint: str) -> int:
+        business = Business.objects.select_for_update(of=("self",)).filter(pk=business_id).first()
+        if business is None:
+            raise ValidationError("Business does not exist.")
+        currency_code = business.currency_code or None
+        if currency_code is not None and currency_minor_units(currency_code) != 2:
+            raise ValidationError("Orders currently support only currencies with two minor units.")
+
         customer = None
         if data.customer_id is not None:
             customer = Customer.objects.filter(
@@ -93,7 +102,7 @@ class DjangoCreateOrderRepository:
                 raise ValidationError({"items": "One or more selected menu items are unavailable."})
 
         order = Order.objects.create(
-            business_id=business_id, customer=customer, table=data.table,
+            business_id=business_id, currency_code=currency_code, customer=customer, table=data.table,
             order_type=data.order_type, notes=data.notes, status=Order.Status.PENDING,
             subtotal=Decimal("0"), discount=data.discount or Decimal("0"),
             tax=data.tax or Decimal("0"), total_amount=Decimal("0"),
