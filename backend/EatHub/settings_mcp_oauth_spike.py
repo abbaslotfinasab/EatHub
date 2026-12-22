@@ -19,6 +19,7 @@ OAUTH2_PROVIDER = {
         "business:create": "Create a business owned by the authenticated account.",
         "business:profile:update": "Update the authenticated tenant's business profile.",
         "employees:role:update": "Change employee roles in the authenticated business after confirmation.",
+        "employees:deactivate": "Deactivate an employee membership after explicit confirmation.",
     },
     "SCOPES_BACKEND_CLASS": "mcp_oauth_spike.scopes.EatHubClientScopes",
     "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
