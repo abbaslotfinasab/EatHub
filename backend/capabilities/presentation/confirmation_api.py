@@ -64,6 +64,9 @@ def _build_confirmation_dispatcher():
     from accounts.capabilities.business_profile_update import (
         build_business_profile_update_capability_registry,
     )
+    from accounts.capabilities.business_currency_update import (
+        build_business_currency_update_capability_registry,
+    )
     from accounts.capabilities.employee_role_update import (
         build_employee_role_update_capability_registry,
     )
