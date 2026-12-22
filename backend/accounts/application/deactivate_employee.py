@@ -27,11 +27,11 @@ class DeactivateEmployee:
 
     def execute(
         self, *, actor_id: int, business_id: int, membership_id: int,
-        expected_active: bool,
+        expected_active: bool, expected_current_role_id: int,
     ) -> int:
         if any(
             type(value) is not int or value < 1
-            for value in (actor_id, business_id, membership_id)
+            for value in (actor_id, business_id, membership_id, expected_current_role_id)
         ) or type(expected_active) is not bool:
             raise ValueError("Invalid employee deactivation arguments.")
 
@@ -73,9 +73,9 @@ class DeactivateEmployee:
             ).select_related("role").first()
             if target is None:
                 raise EmployeeDeactivationUnavailable()
-            if target.is_active is not expected_active or not expected_active:
+            if target.is_active is not expected_active or not expected_active or target.role_id != expected_current_role_id:
                 raise EmployeeDeactivationConflict(
-                    "The employee membership changed after confirmation; request a new confirmation."
+                    "The employee membership or role changed after confirmation; request a new confirmation."
                 )
 
             if target.role.code == RoleCode.OWNER:
