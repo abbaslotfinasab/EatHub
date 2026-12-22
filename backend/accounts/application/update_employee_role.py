@@ -25,8 +25,14 @@ class EmployeeRoleChangeConflict(EmployeeRoleChangeError):
 class UpdateEmployeeRole:
     """Change one active member's role under a serialized business transaction."""
 
-    def execute(self, *, actor_id: int, business_id: int, membership_id: int, role_id: int) -> int:
-        if any(type(value) is not int or value < 1 for value in (actor_id, business_id, membership_id, role_id)):
+    def execute(
+        self, *, actor_id: int, business_id: int, membership_id: int,
+        role_id: int, expected_current_role_id: int,
+    ) -> int:
+        if any(
+            type(value) is not int or value < 1
+            for value in (actor_id, business_id, membership_id, role_id, expected_current_role_id)
+        ):
             raise ValueError("Invalid employee role change identifiers.")
 
         with transaction.atomic():
@@ -70,6 +76,10 @@ class UpdateEmployeeRole:
             ).first()
             if role is None or role.code == RoleCode.OWNER:
                 raise EmployeeRoleChangeUnavailable()
+            if target.role_id != expected_current_role_id:
+                raise EmployeeRoleChangeConflict(
+                    "The employee's role changed after confirmation; request a new confirmation."
+                )
             if target.role_id == role.pk:
                 raise EmployeeRoleChangeConflict("The employee already has this role.")
 
