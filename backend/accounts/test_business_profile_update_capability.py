@@ -84,7 +84,7 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
 
     def test_handler_uses_only_trusted_tenant_and_canonical_use_case(self):
         result = self.definition.handler(
-            {"name": "New name", "number": "", "address": "Main Street"},
+            {"name": "New name", "number": "", "address": "Main Street", "currency_code": "EUR"},
             context(),
         )
         self.assertEqual(result, {"business_id": 73, "updated": True})
