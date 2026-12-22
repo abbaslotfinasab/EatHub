@@ -94,6 +94,11 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"membership_id": payload["membership_id"], "role_id": payload["role_id"]}
 
+    if capability_id == "businesses.update_currency":
+        if set(payload) != {"currency_code"} or payload.get("currency_code") not in CURRENCY_MINOR_UNITS:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"currency_code": payload["currency_code"]}
+
     # Business profile writes are partial updates. Only these text fields are
     # persisted; file/storage operations and identity/tenant selectors are
     # deliberately excluded from the confirmation contract.
