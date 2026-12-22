@@ -208,6 +208,7 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
             OAuthScopeRequirement("cart.create_draft", frozenset({GUEST_CART_WRITE_SCOPE})),
             OAuthScopeRequirement("cart.update", frozenset({GUEST_CART_WRITE_SCOPE})),
         ))
+
     def _cart_config(self, *, purpose="customer_cart_management"):
         return McpRuntimeConfig(
             enabled=True,
@@ -218,7 +219,6 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
             disclosure_purpose=purpose,
             rate_limit_redis_url="rediss://redis.example.test:6379/0",
         )
-
 
     def test_customer_cart_factory_fails_closed_without_explicit_write_scope_policy(self):
         with self.assertRaisesRegex(ValueError, "guest cart-write OAuth scope"):
@@ -235,7 +235,8 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
                     ),
                 )),
             )
-\n    @override_settings(
+
+    @override_settings(
         CAPABILITY_RATE_LIMIT_REDIS_URL="rediss://redis.example.test:6379/0",
         CAPABILITY_RATE_LIMIT_POLICIES={
             "guest_menu_search": {"capacity": 30, "refill_per_second": 1},
