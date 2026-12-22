@@ -30,6 +30,7 @@ class UpdateBusinessProfile:
         name: str | object = _UNSET,
         number: str | object = _UNSET,
         address: str | object = _UNSET,
+        currency_code: str | object = _UNSET,
         logo_path: str | None | object = _UNSET,
     ) -> None:
         changes: dict[str, object] = {}
