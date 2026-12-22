@@ -25,6 +25,7 @@ MEMBER_ALLOWED_SCOPES = frozenset({
     "business:create",
     "business:profile:update",
     "employees:role:update",
+    "employees:deactivate",
 })
 
 
