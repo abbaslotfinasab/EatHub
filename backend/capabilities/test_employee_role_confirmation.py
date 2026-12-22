@@ -57,3 +57,87 @@ class EmployeeRoleConfirmationContractTests(SimpleTestCase):
         self.assertEqual(summary["target_role_name"], "Manager")
         self.assertEqual(summary["membership_id"], 81)
         self.assertEqual(summary["target_role_id"], 9)
+
+
+from accounts.models import Business, Membership, Role, User
+from capabilities.confirmation import ConfirmationEvidenceService
+from capabilities.types import ActorContext, ActorType, TenantContext, payload_digest
+from django.test import TestCase
+
+
+class EmployeeRoleConfirmationDisplayTests(TestCase):
+    def setUp(self):
+        self.business = Business.objects.create(name="Display Test", slug="display-test")
+        self.employee = User.objects.create_user(
+            email="display-employee@example.test",
+            password="test-password",
+            name="Ava",
+            number="992001",
+        )
+        self.current_role = Role.objects.create(
+            business=self.business, name="Cashier", code="CASHIER", is_system=True,
+        )
+        self.target_role = Role.objects.create(
+            business=self.business, name="Manager", code="MANAGER", is_system=True,
+        )
+        self.membership = Membership.objects.create(
+            user=self.employee,
+            business=self.business,
+            role=self.current_role,
+            is_active=True,
+        )
+        self.actor = ActorContext(
+            actor_type=ActorType.RESTAURANT_MEMBER,
+            actor_id="992999",
+        )
+        self.tenant = TenantContext(business_id=str(self.business.pk))
+
+    def test_issue_resolves_employee_and_role_labels_from_selected_tenant(self):
+        payload = {
+            "membership_id": self.membership.pk,
+            "role_id": self.target_role.pk,
+        }
+        _, challenge = ConfirmationEvidenceService().issue(
+            capability_id="employees.update_role",
+            version="1.0.0",
+            input_digest=payload_digest(payload),
+            execution_payload=payload,
+            actor=self.actor,
+            tenant=self.tenant,
+        )
+        self.assertEqual(challenge.operation_summary, {
+            "title": "Change employee role",
+            "employee_name": "Ava",
+            "membership_id": self.membership.pk,
+            "current_role_name": "Cashier",
+            "target_role_name": "Manager",
+            "target_role_id": self.target_role.pk,
+        })
+
+    def test_issue_rejects_membership_from_another_tenant(self):
+        other_business = Business.objects.create(
+            name="Other Business", slug="other-business",
+        )
+        other_role = Role.objects.create(
+            business=other_business, name="Cashier", code="CASHIER", is_system=True,
+        )
+        other_member = Membership.objects.create(
+            user=self.employee,
+            business=other_business,
+            role=other_role,
+            is_active=True,
+        )
+        payload = {
+            "membership_id": other_member.pk,
+            "role_id": self.target_role.pk,
+        }
+        from capabilities.types import CapabilityError
+        with self.assertRaises(CapabilityError):
+            ConfirmationEvidenceService().issue(
+                capability_id="employees.update_role",
+                version="1.0.0",
+                input_digest=payload_digest(payload),
+                execution_payload=payload,
+                actor=self.actor,
+                tenant=self.tenant,
+            )
