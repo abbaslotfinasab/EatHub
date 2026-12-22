@@ -15,7 +15,6 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.currencies import CURRENCY_MINOR_UNITS
 from capabilities.models import ConfirmationChallenge
 from capabilities.types import (
     ActorContext,
@@ -43,7 +42,6 @@ _BUSINESS_PROFILE_FIELDS = {
     "name": (str, 255),
     "number": (str, 20),
     "address": (str, 2000),
-    "currency_code": (str, 3),
 }
 
 
@@ -95,9 +93,9 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"membership_id": payload["membership_id"], "role_id": payload["role_id"]}
 
-    # Business profile writes are partial updates. Only allowlisted profile
-    # fields are persisted; file/storage operations and identity/tenant selectors
-    # are deliberately excluded from the confirmation contract.
+    # Business profile writes are partial updates. Only these text fields are
+    # persisted; file/storage operations and identity/tenant selectors are
+    # deliberately excluded from the confirmation contract.
     if not payload or not set(payload).issubset(_BUSINESS_PROFILE_FIELDS):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
     canonical = {}
@@ -107,7 +105,6 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             type(value) is not expected_type
             or len(value) > max_length
             or (field == "name" and not value.strip())
-            or (field == "currency_code" and value not in CURRENCY_MINOR_UNITS)
         ):
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         canonical[field] = value
