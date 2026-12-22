@@ -1,7 +1,11 @@
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from accounts.currencies import CURRENCY_MINOR_UNITS, UnsupportedCurrencyError, currency_minor_units
+from accounts.currencies import (
+    CURRENCY_MINOR_UNITS,
+    UnsupportedCurrencyError,
+    currency_minor_units,
+)
 from accounts.models import Business
 
 
