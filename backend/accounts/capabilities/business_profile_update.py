@@ -94,7 +94,7 @@ def build_business_profile_update_capability_registry(*, use_case=None) -> Capab
         summary="Update the selected business profile",
         description=(
             "Propose a text-only update to the selected business name, phone "
-            "number or address. EatHub requires explicit confirmation before "
+            "number, address or ISO 4217 currency. EatHub requires explicit confirmation before "
             "the change is applied. Business identity is taken only from the "
             "authenticated tenant context; logo and file operations are not supported."
         ),
