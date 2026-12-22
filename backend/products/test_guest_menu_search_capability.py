@@ -93,6 +93,12 @@ class GuestMenuSearchCapabilityTests(TestCase):
             row["id"] for row in second_page["items"]
         ))
 
+    def test_menu_search_is_allowed_during_customer_cart_management_flow(self):
+        self.assertIn(
+            "customer_cart_management",
+            self.capability.allowed_disclosure_purposes,
+        )
+
     def test_handler_fails_closed_without_trusted_tenant(self):
         context = ExecutionContext(
             actor=self.context.actor,
