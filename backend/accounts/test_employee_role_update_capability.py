@@ -12,7 +12,7 @@ from accounts.capabilities.employee_role_update import (
 from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.types import (
     ActorContext, ActorType, CapabilityError, ConfirmationMode, Effect,
-    ExecutionContext, IdempotencyMode, Risk, TenantContext, TenantMode,
+    ExecutionContext, IdempotencyMode, OperationEvidence, Risk, TenantContext, TenantMode,
 )
 
 
@@ -35,6 +35,14 @@ class EmployeeRoleUpdateCapabilityTests(TestCase):
             request_id="request-role-1",
             correlation_id="correlation-role-1",
             idempotency_key="confirmation:1:opaque",
+            confirmation=OperationEvidence(
+                capability_id="employees.update_role",
+                version=VERSION,
+                input_digest="0" * 64,
+                actor_id="42",
+                business_id="73",
+                expected_current_role_id=4,
+            ),
         )
         self.validator = JsonSchema202012Validator()
 
@@ -52,7 +60,8 @@ class EmployeeRoleUpdateCapabilityTests(TestCase):
         )
         self.assertEqual(result, {"membership_id": 81, "updated": True})
         self.service.execute.assert_called_once_with(
-            actor_id=42, business_id=73, membership_id=81, role_id=9
+            actor_id=42, business_id=73, membership_id=81, role_id=9,
+            expected_current_role_id=4,
         )
 
     def test_requires_live_owner_permission(self):
