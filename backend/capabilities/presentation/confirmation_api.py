@@ -146,6 +146,53 @@ def _completed_business_profile_result(*, challenge, actor, tenant):
     return {"business_id": record.result["business_id"], "updated": True}
 
 
+
+def _completed_business_currency_result(*, challenge, actor, tenant):
+    """Read only the already-committed result for an exact currency mutation."""
+    from accounts.currencies import CURRENCY_MINOR_UNITS
+
+    payload = challenge.execution_payload
+    if (
+        challenge.capability_id != "businesses.update_currency"
+        or challenge.capability_version != "1.0.0"
+        or challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or not isinstance(payload, dict)
+        or set(payload) != {"currency_code"}
+        or payload.get("currency_code") not in CURRENCY_MINOR_UNITS
+        or not isinstance(challenge.idempotency_key, str)
+        or not challenge.idempotency_key
+    ):
+        return None
+    expected_key_digest = hashlib.sha256(
+        challenge.idempotency_key.encode("utf-8")
+    ).hexdigest()
+    if (
+        challenge.idempotency_digest != expected_key_digest
+        or challenge.input_digest != payload_digest(payload)
+    ):
+        return None
+    scope = (
+        f"{challenge.capability_id}@{challenge.capability_version}:"
+        f"{actor.actor_id}:{tenant.business_id}:no-session"
+    )
+    record = IdempotencyRecord.objects.filter(
+        scope=scope,
+        key=challenge.idempotency_key,
+    ).first()
+    if (
+        record is None
+        or record.completed_at is None
+        or record.fingerprint != challenge.input_digest
+        or not isinstance(record.result, dict)
+        or set(record.result) != {"business_id", "updated"}
+        or type(record.result.get("business_id")) is not int
+        or record.result["business_id"] != int(tenant.business_id)
+        or record.result.get("updated") is not True
+    ):
+        return None
+    return {"business_id": record.result["business_id"], "updated": True}
+
+
 def _completed_execution_result(*, challenge, actor, tenant):
     """Read the already-committed result; never creates or replays execution."""
     if challenge.capability_id == "businesses.update_currency":
