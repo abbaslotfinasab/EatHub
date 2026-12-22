@@ -8,7 +8,7 @@ from capabilities.registry import CapabilityRegistry
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime import production_composition as composition
 from mcp_runtime.principal_context import McpPrincipalContextResolver
-from mcp_runtime.token_validation_contract import OAuthScopePolicy
+from mcp_runtime.token_validation_contract import OAuthScopePolicy, OAuthScopeRequirement
 
 
 def _dependencies():
@@ -201,6 +201,13 @@ class RestaurantOrderStatusProductionCompositionTests(unittest.TestCase):
 
 
 class CustomerCartProductionCompositionTests(unittest.TestCase):
+    def _cart_scope_policy(self):
+        from mcp_runtime.guest_issuance import GUEST_CART_WRITE_SCOPE, GUEST_MENU_SCOPE
+        return OAuthScopePolicy((
+            OAuthScopeRequirement("menu.search_items", frozenset({GUEST_MENU_SCOPE})),
+            OAuthScopeRequirement("cart.create_draft", frozenset({GUEST_CART_WRITE_SCOPE})),
+            OAuthScopeRequirement("cart.update", frozenset({GUEST_CART_WRITE_SCOPE})),
+        ))
     def _cart_config(self, *, purpose="customer_cart_management"):
         return McpRuntimeConfig(
             enabled=True,
@@ -212,7 +219,23 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
             rate_limit_redis_url="rediss://redis.example.test:6379/0",
         )
 
-    @override_settings(
+
+    def test_customer_cart_factory_fails_closed_without_explicit_write_scope_policy(self):
+        with self.assertRaisesRegex(ValueError, "guest cart-write OAuth scope"):
+            composition.build_customer_cart_production_mcp_sdk_asgi_app(
+                runtime_config=self._cart_config(),
+                validators_by_issuer={"https://guest-auth.example.test": object()},
+                guest_issuers=frozenset({"https://guest-auth.example.test"}),
+                principal_resolver=Mock(spec=McpPrincipalContextResolver),
+                schema_validator=Mock(validate=Mock()),
+                oauth_scope_policy=OAuthScopePolicy((
+                    OAuthScopeRequirement(
+                        "menu.search_items",
+                        frozenset({"eathub:menu:search"}),
+                    ),
+                )),
+            )
+\n    @override_settings(
         CAPABILITY_RATE_LIMIT_REDIS_URL="rediss://redis.example.test:6379/0",
         CAPABILITY_RATE_LIMIT_POLICIES={
             "guest_menu_search": {"capacity": 30, "refill_per_second": 1},
@@ -270,7 +293,7 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=Mock(spec=McpPrincipalContextResolver),
                 schema_validator=Mock(validate=Mock()),
-                oauth_scope_policy=OAuthScopePolicy(()),
+                oauth_scope_policy=self._cart_scope_policy(),
             )
 
     def test_customer_cart_factory_rejects_wrong_disclosure_purpose(self):
@@ -281,7 +304,7 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=Mock(spec=McpPrincipalContextResolver),
                 schema_validator=Mock(validate=Mock()),
-                oauth_scope_policy=OAuthScopePolicy(()),
+                oauth_scope_policy=self._cart_scope_policy(),
             )
 
     @override_settings(
@@ -299,5 +322,5 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=Mock(spec=McpPrincipalContextResolver),
                 schema_validator=Mock(validate=Mock()),
-                oauth_scope_policy=OAuthScopePolicy(()),
+                oauth_scope_policy=self._cart_scope_policy(),
             )
