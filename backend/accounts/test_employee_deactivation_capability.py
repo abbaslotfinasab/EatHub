@@ -38,6 +38,7 @@ class EmployeeDeactivationCapabilityTests(TestCase):
                 actor_id="42",
                 business_id="73",
                 expected_membership_active=True,
+                expected_current_role_id=4,
             ),
         )
         self.validator = JsonSchema202012Validator()
@@ -55,6 +56,7 @@ class EmployeeDeactivationCapabilityTests(TestCase):
         self.assertEqual(result, {"membership_id": 81, "deactivated": True})
         self.service.execute.assert_called_once_with(
             actor_id=42, business_id=73, membership_id=81, expected_active=True,
+            expected_current_role_id=4,
         )
 
     def test_requires_live_owner_permission_and_confirmation(self):
