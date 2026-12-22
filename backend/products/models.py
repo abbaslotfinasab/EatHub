@@ -1,4 +1,5 @@
 from decimal import Decimal
+import uuid
 
 from django.conf import settings
 
@@ -405,6 +406,40 @@ class OrderInventoryConsumptionLine(models.Model):
     def delete(self, *args, **kwargs):
         raise ValidationError("Posted order consumption history is retained for audit.")
 
+
+
+
+class CartDraft(BaseModel):
+    """Single mutable cart draft owned by one independent TableSession."""
+    class State(models.TextChoices):
+        DRAFT = "draft", "Draft"
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    business = models.ForeignKey(Business, on_delete=models.PROTECT, related_name="cart_drafts")
+    table_session = models.OneToOneField("table_context.TableSession", on_delete=models.PROTECT, related_name="cart_draft")
+    revision = models.PositiveIntegerField(default=1)
+    state = models.CharField(max_length=16, choices=State.choices, default=State.DRAFT)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "products_cart_draft"
+        indexes = [models.Index(fields=("business", "state", "expires_at"), name="cart_draft_bus_state_ix")]
+        constraints = [models.CheckConstraint(condition=models.Q(revision__gte=1), name="cart_draft_revision_ck")]
+
+
+class CartDraftItem(BaseModel):
+    """Current selected item and quantity; mutable drafts never persist client prices."""
+    draft = models.ForeignKey(CartDraft, on_delete=models.CASCADE, related_name="items")
+    menu_item = models.ForeignKey(MenuItem, on_delete=models.PROTECT, related_name="cart_draft_items")
+    quantity = models.PositiveSmallIntegerField()
+
+    class Meta:
+        db_table = "products_cart_draft_item"
+        constraints = [
+            models.UniqueConstraint(fields=("draft", "menu_item"), name="cart_item_draft_menu_uq"),
+            models.CheckConstraint(condition=models.Q(quantity__gte=1, quantity__lte=99), name="cart_item_qty_range_ck"),
+        ]
+        indexes = [models.Index(fields=("draft", "menu_item"), name="cart_item_draft_menu_ix")]
 
 
 # Compatibility re-exports; financial models are owned by the Financial module.
