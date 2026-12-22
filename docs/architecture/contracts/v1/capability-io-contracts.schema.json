@@ -269,25 +269,23 @@
     "cartCreateDraftInput": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "table_session_ref"
-      ],
-      "properties": {
-        "table_session_ref": {
-          "$ref": "#/$defs/opaqueId"
-        }
-      }
+      "properties": {}
     },
     "cartUpdateDraftInput": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "draft_ref",
+        "expected_revision",
         "items"
       ],
       "properties": {
         "draft_ref": {
           "$ref": "#/$defs/opaqueId"
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 1
         },
         "items": {
           "type": "array",
@@ -297,24 +295,18 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "menu_item_ref",
+              "menu_item_id",
               "quantity"
             ],
             "properties": {
-              "menu_item_ref": {
-                "$ref": "#/$defs/opaqueId"
+              "menu_item_id": {
+                "type": "integer",
+                "minimum": 1
               },
               "quantity": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 99
-              },
-              "modifier_refs": {
-                "type": "array",
-                "maxItems": 30,
-                "items": {
-                  "$ref": "#/$defs/opaqueId"
-                }
               }
             }
           }
@@ -592,18 +584,54 @@
       "additionalProperties": false,
       "required": [
         "draft_ref",
-        "status"
+        "revision",
+        "status",
+        "expires_at",
+        "items"
       ],
       "properties": {
         "draft_ref": {
           "$ref": "#/$defs/opaqueId"
         },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
         "status": {
           "const": "DRAFT"
         },
-        "item_count": {
-          "type": "integer",
-          "minimum": 0
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "menu_item_id",
+              "name",
+              "quantity"
+            ],
+            "properties": {
+              "menu_item_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99
+              }
+            }
+          }
         }
       }
     },

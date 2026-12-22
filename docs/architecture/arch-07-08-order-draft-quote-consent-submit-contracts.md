@@ -36,11 +36,11 @@ Names below remain proposed and unavailable until handler, policy, audit, idempo
 **Tenant mode:** table_session  
 **Idempotency:** required
 
-Input: optional client-generated request UUID for retry; optional display locale only if needed for presentation.
+Input: empty object. Retry identity is supplied by the trusted adapter as the invocation idempotency key; no client or model-supplied business, table or TableSession identifier is accepted.
 
-Server resolves business/table/session from trusted context and creates an empty draft owned by that session. No business or table identifier is accepted from model.
+Server resolves business/table/session from trusted context and creates or returns the single mutable draft owned by that session. The draft expires no later than its owning TableSession.
 
-Output: opaque draft reference, monotonic draft revision, state DRAFT, expiry timestamp and safe restaurant/table display context.
+Output: opaque draft reference, monotonic draft revision, state DRAFT, expiry timestamp and current normalized item set. No table-session token or credential is returned.
 
 ### 3.2 cart.update
 
@@ -49,17 +49,18 @@ Output: opaque draft reference, monotonic draft revision, state DRAFT, expiry ti
 **Tenant mode:** table_session  
 **Idempotency:** required
 
-Input: draft reference, expected revision, desired item set or deterministic add/remove/quantity command, public menu item ID, positive bounded quantity and optional bounded preparation note.
+Input: draft reference, expected revision and a complete desired item set. Each item contains the numeric public menu item ID returned by the current `menu.search_items` capability and a positive bounded quantity. The first implementation does not accept modifiers or preparation notes.
 
 Validation:
 - draft belongs to current session/business and remains DRAFT;
 - expected revision matches current revision;
-- menu item belongs to same business, is active/published and currently orderable;
-- quantity is within configured limits;
+- each menu item belongs to the same business, its menu is active and the item is currently available;
+- item IDs are unique and quantity is between 1 and 99;
+- at most 50 distinct items are accepted;
 - no client price, discount, tax, currency, stock count or total is accepted;
 - unknown fields are rejected.
 
-Output: draft reference and new revision, normalized selected names/quantities. It does not promise that read-time price/availability remains valid until quote.
+Output: draft reference, incremented revision, DRAFT state, expiry timestamp and normalized selected item names/quantities. It does not promise that read-time price/availability remains valid until quote.
 
 Modifiers/variants are unsupported until their domain model and pricing policy exist. Do not accept arbitrary free-text price changes.
 
