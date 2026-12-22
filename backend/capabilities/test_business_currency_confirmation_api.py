@@ -2,11 +2,17 @@ from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient, APITestCase
 
 from capabilities.models import ConfirmationChallenge
 from capabilities.presentation.confirmation_api import _completed_business_currency_result
-from capabilities.types import ActorContext, ActorType, TenantContext, payload_digest
+from capabilities.types import (
+    ActorContext,
+    ActorType,
+    TenantContext,
+    payload_digest,
+)
 
 
 class CompletedBusinessCurrencyResultTests(TestCase):
@@ -52,21 +58,13 @@ class CompletedBusinessCurrencyResultTests(TestCase):
 
     def test_rejects_mismatched_or_untrusted_payload_and_result(self):
         self.challenge.execution_payload = {"currency_code": "ZZZ"}
-        self.assertIsNone(_completed_business_currency_result(
-            challenge=self.challenge,
-            actor=self.actor,
-            tenant=self.tenant,
-        ))
-
-
-from types import SimpleNamespace
-from unittest.mock import patch
-
-from django.test import override_settings
-from rest_framework.test import APIClient, APITestCase
-
-from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorContext, ActorType, TenantContext
+        self.assertIsNone(
+            _completed_business_currency_result(
+                challenge=self.challenge,
+                actor=self.actor,
+                tenant=self.tenant,
+            )
+        )
 
 
 @override_settings(ROOT_URLCONF="capabilities.test_confirmation_urls")
@@ -95,17 +93,39 @@ class BusinessCurrencyConfirmationAPIViewTests(APITestCase):
         )
         result = SimpleNamespace(data={"business_id": 73, "updated": True})
         with (
-            patch("capabilities.presentation.confirmation_api._load_challenge", return_value=challenge),
-            patch("capabilities.presentation.confirmation_api._trusted_context", return_value=(actor, tenant)),
-            patch("capabilities.presentation.confirmation_api.ConfirmationEvidenceService.approve", return_value=challenge),
-            patch("capabilities.presentation.confirmation_api._build_confirmation_dispatcher", return_value=object()),
-            patch("capabilities.presentation.confirmation_api.DjangoConfirmationExecutor.execute", return_value=result) as execute,
+            patch(
+                "capabilities.presentation.confirmation_api._load_challenge",
+                return_value=challenge,
+            ),
+            patch(
+                "capabilities.presentation.confirmation_api._trusted_context",
+                return_value=(actor, tenant),
+            ),
+            patch(
+                "capabilities.presentation.confirmation_api.ConfirmationEvidenceService.approve",
+                return_value=challenge,
+            ),
+            patch(
+                "capabilities.presentation.confirmation_api._build_confirmation_dispatcher",
+                return_value=object(),
+            ),
+            patch(
+                "capabilities.presentation.confirmation_api.DjangoConfirmationExecutor.execute",
+                return_value=result,
+            ) as execute,
         ):
-            response = client.post(f"/api/capability-confirmations/{locator}/", {}, format="json")
+            response = client.post(
+                f"/api/capability-confirmations/{locator}/",
+                {},
+                format="json",
+            )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["capability"], "businesses.update_currency")
         self.assertEqual(response.data["result"], {"business_id": 73, "updated": True})
         context = execute.call_args.kwargs["context"]
         self.assertEqual(context.disclosure_purpose, "business_profile_management")
-        self.assertEqual(execute.call_args.kwargs["input_data"], {"currency_code": "EUR"})
+        self.assertEqual(
+            execute.call_args.kwargs["input_data"],
+            {"currency_code": "EUR"},
+        )
