@@ -148,6 +148,12 @@ def _completed_business_profile_result(*, challenge, actor, tenant):
 
 def _completed_execution_result(*, challenge, actor, tenant):
     """Read the already-committed result; never creates or replays execution."""
+    if challenge.capability_id == "businesses.update_currency":
+        return _completed_business_currency_result(
+            challenge=challenge,
+            actor=actor,
+            tenant=tenant,
+        )
     if challenge.capability_id == "businesses.update_profile":
         return _completed_business_profile_result(
             challenge=challenge,
