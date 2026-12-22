@@ -110,6 +110,7 @@ def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
     purpose = env.get("EATHUB_MCP_DISCLOSURE_PURPOSE", "").strip()
     supported_purposes = {
         "customer_menu_browsing",
+        "customer_cart_management",
         "restaurant_order_management",
     }
     if purpose not in supported_purposes:
