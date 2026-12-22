@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from mcp_runtime.guest_issuance import (
     DEFAULT_MAX_LIFETIME_SECONDS,
+    GUEST_CART_WRITE_SCOPE,
     GUEST_MENU_SCOPE,
     GuestTokenIssuanceError,
     build_guest_access_token_claims,
@@ -64,6 +65,14 @@ class GuestTokenClaimsTests(TestCase):
         self.assertFalse(hasattr(claims, "table_id"))
         self.assertFalse(hasattr(claims, "bearer_credential"))
 
+    def test_cart_write_scope_is_explicit_opt_in_and_keeps_menu_scope(self):
+        claims = self.build(include_cart_write_scope=True)
+        self.assertEqual(claims.scopes, frozenset({GUEST_MENU_SCOPE, GUEST_CART_WRITE_SCOPE}))
+
+    def test_cart_write_scope_flag_must_be_boolean(self):
+        with self.assertRaises(GuestTokenIssuanceError):
+            self.build(include_cart_write_scope="true")
+
     def test_token_expiry_is_capped_by_session_expiry(self):
         short_binding = Binding(123, self.now + timedelta(seconds=45))
         claims = self.build(short_binding)
@@ -85,6 +94,7 @@ class GuestTokenClaimsTests(TestCase):
             {"token_id": "x" * 257},
             {"issued_at": datetime(2026, 12, 11, 12, 0)},
             {"scopes": {"eathub:menu:search"}},
+            {"scopes": frozenset({"eathub:menu:search", "eathub:mcp:write"})},
         )
         from dataclasses import replace
 
