@@ -137,7 +137,7 @@ class Order(BaseModel):
     payload_fingerprint = models.CharField(max_length=64, null=True, blank=True)
 
     def save(self, *args, **kwargs):
-        if self.pk:
+        if self.pk and not self._state.adding:
             previous = type(self).objects.only("currency_code").get(pk=self.pk)
             if previous.currency_code != self.currency_code:
                 raise ValidationError("An order currency snapshot is immutable.")
