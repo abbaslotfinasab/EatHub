@@ -1,16 +1,19 @@
 from accounts.application.business_profile_update_result import (
     BusinessProfileUpdatePersistenceResult,
 )
+from django.db import transaction
+
 from accounts.models import Business
 
 
 class DjangoBusinessProfileUpdateRepository:
     """Django ORM adapter for tenant-authorized business profile updates."""
 
+    @transaction.atomic
     def update_profile(
         self, *, business_id: int, changes: dict[str, object]
     ) -> BusinessProfileUpdatePersistenceResult | None:
-        business = Business.objects.filter(pk=business_id).first()
+        business = Business.objects.select_for_update(of=("self",)).filter(pk=business_id).first()
         if business is None:
             return None
 
