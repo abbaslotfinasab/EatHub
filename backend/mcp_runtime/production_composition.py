@@ -217,3 +217,80 @@ def build_restaurant_member_orders_update_status_production_mcp_sdk_asgi_app(
         server_factory=server_factory,
         confirmation_coordinator=confirmation_coordinator,
     )
+
+
+CUSTOMER_CART_PUBLICATION_ALLOWLIST = {
+    "menu.search_items": ("menu.search_items", "1.0.0"),
+    "cart.create_draft": ("cart.create_draft", "1.0.0"),
+    "cart.update": ("cart.update", "1.0.0"),
+}
+
+
+def build_customer_cart_production_mcp_sdk_asgi_app(
+    *,
+    runtime_config: McpRuntimeConfig,
+    validators_by_issuer: Mapping[str, Any],
+    guest_issuers: frozenset[str],
+    principal_resolver: McpPrincipalContextResolver,
+    schema_validator: SchemaValidator,
+    oauth_scope_policy: OAuthScopePolicy,
+    dot_activity_checker: Any | None = None,
+    session_lookup: Any | None = None,
+    server_factory: Callable[[Any], Any] | None = None,
+) -> Any:
+    """Build the guest TableSession menu + cart MCP composition without mounting it.
+
+    Guest access tokens remain read-only by default. Cart mutation is separately
+    gated by the explicit eathub:cart:write OAuth scope and the canonical
+    guest_write_mode / TableSession lifecycle guard in the Dispatcher.
+    """
+    if (
+        not isinstance(runtime_config, McpRuntimeConfig)
+        or runtime_config.enabled is not True
+        or runtime_config.disclosure_purpose != "customer_cart_management"
+    ):
+        raise ValueError(
+            "An enabled runtime config with customer_cart_management purpose is required."
+        )
+
+    from django.conf import settings
+
+    configured_redis_url = getattr(settings, "CAPABILITY_RATE_LIMIT_REDIS_URL", None)
+    if configured_redis_url != runtime_config.rate_limit_redis_url:
+        raise ValueError(
+            "The Django Redis rate-limit URL must exactly match the validated MCP runtime configuration."
+        )
+    policies = getattr(settings, "CAPABILITY_RATE_LIMIT_POLICIES", None)
+    required_rate_classes = {"guest_menu_search", "guest_cart_write"}
+    if not isinstance(policies, Mapping) or not required_rate_classes.issubset(policies):
+        raise ValueError(
+            "Explicit guest_menu_search and guest_cart_write Redis rate-limit policies are required."
+        )
+
+    from capabilities.django_composition import build_django_capability_dispatcher
+    from products.capabilities.cart_draft import build_customer_table_session_capability_registry
+
+    registry = build_customer_table_session_capability_registry()
+    dispatcher = build_django_capability_dispatcher(
+        registry=registry,
+        validator=schema_validator,
+    )
+    if dispatcher.registry is not registry:
+        raise ValueError(
+            "The production Dispatcher must use the exact customer cart capability registry."
+        )
+
+    return build_production_mcp_sdk_asgi_app(
+        runtime_config=runtime_config,
+        validators_by_issuer=validators_by_issuer,
+        guest_issuers=guest_issuers,
+        principal_resolver=principal_resolver,
+        registry=registry,
+        dispatcher=dispatcher,
+        schema_validator=schema_validator,
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=CUSTOMER_CART_PUBLICATION_ALLOWLIST,
+        dot_activity_checker=dot_activity_checker,
+        session_lookup=session_lookup,
+        server_factory=server_factory,
+    )
