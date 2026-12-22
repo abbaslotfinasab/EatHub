@@ -67,6 +67,9 @@ def _build_confirmation_dispatcher():
     from accounts.capabilities.employee_role_update import (
         build_employee_role_update_capability_registry,
     )
+    from accounts.capabilities.employee_deactivation import (
+        build_employee_deactivation_capability_registry,
+    )
     from products.capabilities.orders_update_status import (
         build_restaurant_member_order_status_update_registry,
     )
@@ -76,6 +79,7 @@ def _build_confirmation_dispatcher():
         build_restaurant_member_order_status_update_registry(),
         build_business_profile_update_capability_registry(),
         build_employee_role_update_capability_registry(),
+        build_employee_deactivation_capability_registry(),
     ):
         for definition in source.definitions():
             registry.register(definition)
@@ -146,6 +150,40 @@ def _completed_execution_result(*, challenge, actor, tenant):
             actor=actor,
             tenant=tenant,
         )
+    if challenge.capability_id == "employees.deactivate":
+        payload = challenge.execution_payload
+        if (
+            challenge.capability_version != "1.0.0"
+            or challenge.status != ConfirmationChallenge.Status.CONSUMED
+            or not isinstance(payload, dict)
+            or set(payload) != {"membership_id", "_expected_membership_active"}
+            or type(payload.get("membership_id")) is not int
+            or payload["membership_id"] < 1
+            or type(payload.get("_expected_membership_active")) is not bool
+            or payload["_expected_membership_active"] is not True
+            or not isinstance(challenge.idempotency_key, str)
+            or not challenge.idempotency_key
+        ):
+            return None
+        canonical_payload = {"membership_id": payload["membership_id"]}
+        if (
+            challenge.idempotency_digest != hashlib.sha256(challenge.idempotency_key.encode("utf-8")).hexdigest()
+            or challenge.input_digest != payload_digest(canonical_payload)
+        ):
+            return None
+        scope = f"{challenge.capability_id}@{challenge.capability_version}:{actor.actor_id}:{tenant.business_id}:no-session"
+        record = IdempotencyRecord.objects.filter(scope=scope, key=challenge.idempotency_key).first()
+        if (
+            record is None or record.completed_at is None
+            or record.fingerprint != challenge.input_digest
+            or not isinstance(record.result, dict)
+            or set(record.result) != {"membership_id", "deactivated"}
+            or type(record.result.get("membership_id")) is not int
+            or record.result["membership_id"] != payload["membership_id"]
+            or record.result.get("deactivated") is not True
+        ):
+            return None
+        return {"membership_id": record.result["membership_id"], "deactivated": True}
     if challenge.capability_id == "employees.update_role":
         payload = challenge.execution_payload
         if (
@@ -278,6 +316,7 @@ class ConfirmationChallengeAPIView(APIView):
                 ("orders.update_status", "1.0.0"): "restaurant_order_management",
                 ("businesses.update_profile", "1.0.0"): "business_profile_management",
                 ("employees.update_role", "1.0.0"): "business_staff_management",
+                ("employees.deactivate", "1.0.0"): "business_staff_management",
             }
             disclosure_purpose = supported_purposes.get(
                 (approved.capability_id, approved.capability_version)
