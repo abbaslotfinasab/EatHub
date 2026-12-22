@@ -55,6 +55,11 @@ class Availability(StrEnum):
     DISABLED = "disabled"
 
 
+class GuestWriteMode(StrEnum):
+    DISABLED = "disabled"
+    DATABASE_ONLY = "database_only"
+
+
 @dataclass(frozen=True)
 class ActorContext:
     actor_type: ActorType
