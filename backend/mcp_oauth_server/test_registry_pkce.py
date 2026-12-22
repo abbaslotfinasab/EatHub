@@ -317,6 +317,34 @@ class RegistryBackedAuthorizationCodePKCETests(TestCase):
         )
         self.assertEqual(rotated_claims["scope"], "employees:role:update")
 
+    def test_registry_can_issue_and_refresh_employee_deactivation_scope(self):
+        import jwt
+
+        payload = self._authorize_and_exchange(scope="employees:deactivate")
+        claims = jwt.decode(
+            payload["access_token"], self.public_pem, algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(claims["scope"], "employees:deactivate")
+
+        rotated = self.client.post(
+            "/o/token/",
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": payload["refresh_token"],
+                "client_id": self.oauth_client.client_id,
+                "resource": "https://mcp.eathub.example",
+            },
+        )
+        self.assertEqual(rotated.status_code, 200, rotated.content.decode("utf-8", errors="replace"))
+        rotated_claims = jwt.decode(
+            rotated.json()["access_token"], self.public_pem, algorithms=["RS256"],
+            audience="https://mcp.eathub.example",
+            issuer="https://auth.eathub.example/o",
+        )
+        self.assertEqual(rotated_claims["scope"], "employees:deactivate")
+
     def test_replayed_rotated_refresh_token_is_rejected_and_revokes_family(self):
         from oauth2_provider.models import AccessToken
 
