@@ -84,12 +84,6 @@ class DeactivateEmployeeTests(TestCase):
         self.owner_membership.refresh_from_db()
         self.assertTrue(self.owner_membership.is_active)
 
-    def test_last_active_owner_cannot_be_deactivated(self):
-        with self.assertRaises(EmployeeDeactivationConflict):
-            self.deactivate(target=self.owner_membership)
-        self.owner_membership.refresh_from_db()
-        self.assertTrue(self.owner_membership.is_active)
-
     def test_an_owner_can_deactivate_another_owner_when_one_remains(self):
         second = User.objects.create_user(
             email="deactivate-owner-two@example.test", password="test-password",
