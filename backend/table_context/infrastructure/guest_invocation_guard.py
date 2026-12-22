@@ -27,15 +27,23 @@ class DjangoGuestTableSessionInvocationGuard:
     """Hold canonical Business → Table → QR → Session locks through a handler."""
 
     def execute(self, *, context: ExecutionContext, operation: Callable[[], T]) -> T:
-        if context.actor.actor_type != ActorType.ANONYMOUS_CUSTOMER:
-            return operation()
+        if context.actor.actor_type not in {
+            ActorType.ANONYMOUS_CUSTOMER, ActorType.CUSTOMER,
+        }:
+            raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
 
         business_id = self._positive_id(context.tenant.business_id)
         session_id = self._positive_id(context.tenant.table_session_id)
+        actor_id = context.actor.actor_id
         if (
             business_id is None
             or session_id is None
-            or context.actor.actor_id != f"table-session:{session_id}"
+            or not isinstance(actor_id, str)
+            or not actor_id
+            or (
+                context.actor.actor_type == ActorType.ANONYMOUS_CUSTOMER
+                and actor_id != f"table-session:{session_id}"
+            )
         ):
             raise GuestTableSessionInvocationDenied("The guest table context is unavailable.")
 

@@ -9,7 +9,8 @@ from capabilities.ports import AuditSink, IdempotencyStore, RateLimiter, audit_e
 from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from capabilities.types import (
-    ActorType, CapabilityError, Effect, IdempotencyMode, TenantMode, ExecutionContext, payload_digest,
+    ActorType, CapabilityError, Effect, IdempotencyMode, TenantMode, ExecutionContext,
+    GuestWriteMode, payload_digest,
 )
 
 
@@ -231,17 +232,26 @@ class CapabilityDispatcher:
                     self._validator.validate(output, definition.output_schema)
                     return output
 
-                if (
-                    definition.tenant_mode == TenantMode.TABLE_SESSION
-                    and context.actor.actor_type == ActorType.ANONYMOUS_CUSTOMER
-                ):
-                    # Guest table-session execution must be a bounded read under
-                    # lifecycle locks. Writes need a separate transactional
-                    # command/outbox design and are deliberately not enabled.
-                    if definition.effect != Effect.READ:
+                if definition.tenant_mode == TenantMode.TABLE_SESSION:
+                    if context.actor.actor_type not in {
+                        ActorType.ANONYMOUS_CUSTOMER, ActorType.CUSTOMER,
+                    }:
+                        raise CapabilityError(
+                            "ACTOR_NOT_ALLOWED",
+                            "TableSession capabilities are restricted to customer actors.",
+                        )
+                    # Guest/customer writes are opt-in and limited to bounded,
+                    # synchronous database-only handlers. The outer Django UoW
+                    # keeps the idempotency row, domain writes and audit atomic;
+                    # this guard holds Business → Table → QR → Session locks
+                    # until that transaction commits.
+                    if (
+                        definition.effect == Effect.WRITE
+                        and definition.guest_write_mode != GuestWriteMode.DATABASE_ONLY
+                    ):
                         raise CapabilityError(
                             "GUEST_WRITE_NOT_SUPPORTED",
-                            "Guest write capabilities are not available.",
+                            "This TableSession write is not enabled for transactional execution.",
                         )
                     if self._guest_invocation_guard is None:
                         raise CapabilityError(
