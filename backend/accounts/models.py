@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
+from accounts.currencies import CURRENCY_MINOR_UNITS, validate_currency_code
 from accounts.enums import InvitationStatus
 from accounts.managers import UserManager
 from accounts.utils import generate_english_slug
@@ -107,6 +108,14 @@ class Business(BaseModel):
 
     objects = models.Manager.from_queryset(BusinessQuerySet)()
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(currency_code__in=["", *CURRENCY_MINOR_UNITS.keys()]),
+                name="business_currency_code_supported",
+            ),
+        ]
+
     def __str__(self):
         return self.name
 
@@ -136,7 +145,6 @@ class Business(BaseModel):
             self.slug = self.generate_unique_slug(self, self.name)
 
         if self.currency_code:
-            from accounts.currencies import validate_currency_code
             try:
                 validate_currency_code(self.currency_code)
             except ValueError as exc:
