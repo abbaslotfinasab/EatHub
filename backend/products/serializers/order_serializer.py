@@ -53,6 +53,7 @@ class OrderSerializer(serializers.Serializer):
     customer = CustomerSerializer(allow_null=True)
     table = serializers.IntegerField(required=False, allow_null=True)
     business = BusinessSerializer(read_only=True)
+    currency_code = serializers.CharField(max_length=3, allow_null=True, read_only=True)
     order_type = serializers.CharField()
     status = serializers.CharField()
     inventory_tracking_enabled = serializers.BooleanField(
