@@ -70,6 +70,7 @@ def build_employee_deactivation_capability_registry(*, use_case=None) -> Capabil
                 business_id=int(business_id),
                 membership_id=payload["membership_id"],
                 expected_active=context.confirmation.expected_membership_active,
+                expected_current_role_id=context.confirmation.expected_current_role_id,
             )
         except EmployeeDeactivationDenied as exc:
             raise CapabilityError("PERMISSION_DENIED", "Only an authorized owner may deactivate another employee.") from exc
