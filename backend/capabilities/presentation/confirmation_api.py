@@ -156,11 +156,13 @@ def _completed_execution_result(*, challenge, actor, tenant):
             challenge.capability_version != "1.0.0"
             or challenge.status != ConfirmationChallenge.Status.CONSUMED
             or not isinstance(payload, dict)
-            or set(payload) != {"membership_id", "_expected_membership_active"}
+            or set(payload) != {"membership_id", "_expected_membership_active", "_expected_current_role_id"}
             or type(payload.get("membership_id")) is not int
             or payload["membership_id"] < 1
             or type(payload.get("_expected_membership_active")) is not bool
             or payload["_expected_membership_active"] is not True
+            or type(payload.get("_expected_current_role_id")) is not int
+            or payload["_expected_current_role_id"] < 1
             or not isinstance(challenge.idempotency_key, str)
             or not challenge.idempotency_key
         ):
