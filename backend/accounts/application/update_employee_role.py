@@ -36,7 +36,7 @@ class UpdateEmployeeRole:
             if business is None:
                 raise EmployeeRoleChangeUnavailable()
 
-            # Lock actor and target in a stable order after the business lock.
+            # The business lock serializes same-business membership lifecycle writes; lock the actor before the target.
             actor_membership = (
                 Membership.objects.select_for_update(of=("self",))
                 .filter(
