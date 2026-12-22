@@ -91,6 +91,8 @@ class Order(BaseModel):
         CUSTOMER_ACCOUNT = "customer_account"
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE)
+    # Immutable ISO 4217 snapshot; NULL means the business had no configured currency.
+    currency_code = models.CharField(max_length=3, null=True, blank=True, editable=False)
     # Null means legacy order; otherwise this freezes inventory mode at confirmation.
     inventory_tracking_enabled = models.BooleanField(null=True, blank=True, default=None)
 
@@ -133,6 +135,13 @@ class Order(BaseModel):
     notes = models.TextField(null=True, blank=True)
     idempotency_key = models.UUIDField(null=True, blank=True)
     payload_fingerprint = models.CharField(max_length=64, null=True, blank=True)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.only("currency_code").get(pk=self.pk)
+            if previous.currency_code != self.currency_code:
+                raise ValidationError("An order currency snapshot is immutable.")
+        return super().save(*args, **kwargs)
 
     class Meta:
         constraints = [
