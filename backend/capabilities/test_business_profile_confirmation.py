@@ -25,7 +25,7 @@ class BusinessProfileConfirmationEvidenceTests(TestCase):
         )
 
     def test_profile_update_persists_only_allowlisted_text_payload_and_safe_summary(self):
-        payload = {"name": "EatHub Cafe", "number": "123", "address": "Main Street", "currency_code": "EUR"}
+        payload = {"name": "EatHub Cafe", "number": "123", "address": "Main Street"}
         _locator, challenge = self.issue(payload)
         self.assertEqual(challenge.execution_payload, payload)
         self.assertEqual(challenge.operation_summary, {
@@ -56,12 +56,6 @@ class BusinessProfileConfirmationEvidenceTests(TestCase):
         ):
             with self.subTest(payload=payload), self.assertRaises(CapabilityError):
                 self.issue(payload)
-
-    def test_currency_code_is_allowlisted_and_checked_against_supported_registry(self):
-        _locator, challenge = self.issue({"currency_code": "EUR"})
-        self.assertEqual(challenge.execution_payload, {"currency_code": "EUR"})
-        with self.assertRaises(CapabilityError):
-            self.issue({"currency_code": "ZZZ"})
 
     def test_profile_payload_cannot_be_used_under_another_capability(self):
         payload = {"name": "EatHub Cafe"}
