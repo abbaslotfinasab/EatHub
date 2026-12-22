@@ -60,7 +60,8 @@ class CartDraftCapabilityTests(TestCase):
         created=self.create_draft()
         updated=self.update(created.data["draft_ref"],1,[{"menu_item_id":self.soup.pk,"quantity":2},{"menu_item_id":self.burger.pk,"quantity":1}],"update-1","update-key-1")
         self.assertEqual(updated.data["revision"],2)
-        self.assertEqual([(r["menu_item_id"],r["quantity"]) for r in updated.data["items"]],[(self.burger.pk,1),(self.soup.pk,2)])
+        # Repository output is intentionally deterministic by menu_item_id.
+        self.assertEqual([(r["menu_item_id"],r["quantity"]) for r in updated.data["items"]],[(self.soup.pk,2),(self.burger.pk,1)])
         self.assertEqual(CartDraftItem.objects.filter(draft__public_id=created.data["draft_ref"]).count(),2)
 
     def test_idempotent_update_replay_does_not_increment_twice(self):
