@@ -253,6 +253,26 @@ def build_customer_cart_production_mcp_sdk_asgi_app(
             "An enabled runtime config with customer_cart_management purpose is required."
         )
 
+    from mcp_runtime.guest_issuance import GUEST_CART_WRITE_SCOPE, GUEST_MENU_SCOPE
+    from mcp_runtime.token_validation_contract import OAuthScopeDeniedError
+
+    # A guest cart token must carry the separate opt-in write scope. The scope
+    # policy is checked here so an empty/incomplete policy cannot publish tools.
+    try:
+        oauth_scope_policy.authorize(
+            capability_id="menu.search_items",
+            granted_scopes=frozenset({GUEST_MENU_SCOPE}),
+        )
+        for capability_id in ("cart.create_draft", "cart.update"):
+            oauth_scope_policy.authorize(
+                capability_id=capability_id,
+                granted_scopes=frozenset({GUEST_MENU_SCOPE, GUEST_CART_WRITE_SCOPE}),
+            )
+    except OAuthScopeDeniedError as error:
+        raise ValueError(
+            "Explicit menu-search and guest cart-write OAuth scope policies are required."
+        ) from error
+
     from django.conf import settings
 
     configured_redis_url = getattr(settings, "CAPABILITY_RATE_LIMIT_REDIS_URL", None)
