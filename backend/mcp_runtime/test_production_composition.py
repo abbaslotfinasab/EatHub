@@ -213,7 +213,7 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
         return McpRuntimeConfig(
             enabled=True,
             path="/mcp/v1",
-            issuer="https://guest-auth.example.test",
+            issuer="https://auth.example.test",
             audience="https://api.example.test/mcp",
             allowed_client_ids=frozenset({"guest-client-1"}),
             disclosure_purpose=purpose,
@@ -224,7 +224,10 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "guest cart-write OAuth scope"):
             composition.build_customer_cart_production_mcp_sdk_asgi_app(
                 runtime_config=self._cart_config(),
-                validators_by_issuer={"https://guest-auth.example.test": object()},
+                validators_by_issuer={
+                    "https://auth.example.test": object(),
+                    "https://guest-auth.example.test": object(),
+                },
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=Mock(spec=McpPrincipalContextResolver),
                 schema_validator=Mock(validate=Mock()),
@@ -258,7 +261,10 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
         ):
             result = composition.build_customer_cart_production_mcp_sdk_asgi_app(
                 runtime_config=self._cart_config(),
-                validators_by_issuer={"https://guest-auth.example.test": object()},
+                validators_by_issuer={
+                    "https://auth.example.test": object(),
+                    "https://guest-auth.example.test": object(),
+                },
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=principal_resolver,
                 schema_validator=schema_validator,
@@ -290,7 +296,10 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "guest_menu_search and guest_cart_write"):
             composition.build_customer_cart_production_mcp_sdk_asgi_app(
                 runtime_config=self._cart_config(),
-                validators_by_issuer={"https://guest-auth.example.test": object()},
+                validators_by_issuer={
+                    "https://auth.example.test": object(),
+                    "https://guest-auth.example.test": object(),
+                },
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=Mock(spec=McpPrincipalContextResolver),
                 schema_validator=Mock(validate=Mock()),
@@ -301,7 +310,10 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "customer_cart_management"):
             composition.build_customer_cart_production_mcp_sdk_asgi_app(
                 runtime_config=self._cart_config(purpose="customer_menu_browsing"),
-                validators_by_issuer={"https://guest-auth.example.test": object()},
+                validators_by_issuer={
+                    "https://auth.example.test": object(),
+                    "https://guest-auth.example.test": object(),
+                },
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=Mock(spec=McpPrincipalContextResolver),
                 schema_validator=Mock(validate=Mock()),
@@ -319,7 +331,10 @@ class CustomerCartProductionCompositionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly match"):
             composition.build_customer_cart_production_mcp_sdk_asgi_app(
                 runtime_config=self._cart_config(),
-                validators_by_issuer={"https://guest-auth.example.test": object()},
+                validators_by_issuer={
+                    "https://auth.example.test": object(),
+                    "https://guest-auth.example.test": object(),
+                },
                 guest_issuers=frozenset({"https://guest-auth.example.test"}),
                 principal_resolver=Mock(spec=McpPrincipalContextResolver),
                 schema_validator=Mock(validate=Mock()),
