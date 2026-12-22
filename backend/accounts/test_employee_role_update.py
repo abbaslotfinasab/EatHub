@@ -44,12 +44,18 @@ class UpdateEmployeeRoleTests(TestCase):
         RolePermission.objects.get_or_create(role=self.owner_role, permission=self.permission)
         self.service = UpdateEmployeeRole()
 
-    def change(self, *, actor=None, target=None, role=None):
+    def change(self, *, actor=None, target=None, role=None, expected_current_role_id=None):
+        target_membership = target or self.employee_membership
         return self.service.execute(
             actor_id=(actor or self.owner).pk,
             business_id=self.business.pk,
-            membership_id=(target or self.employee_membership).pk,
+            membership_id=target_membership.pk,
             role_id=(role or self.manager_role).pk,
+            expected_current_role_id=(
+                target_membership.role_id
+                if expected_current_role_id is None
+                else expected_current_role_id
+            ),
         )
 
     def test_owner_can_change_active_employee_role(self):
@@ -114,6 +120,18 @@ class UpdateEmployeeRoleTests(TestCase):
         )
         with self.assertRaises(EmployeeRoleChangeUnavailable):
             self.change(role=foreign_role)
+
+    def test_role_changed_after_confirmation_is_rejected(self):
+        confirmed_role_id = self.employee_membership.role_id
+        self.employee_membership.role = self.manager_role
+        self.employee_membership.save(update_fields=("role",))
+        with self.assertRaises(EmployeeRoleChangeConflict):
+            self.change(
+                role=self.cashier_role,
+                expected_current_role_id=confirmed_role_id,
+            )
+        self.employee_membership.refresh_from_db()
+        self.assertEqual(self.employee_membership.role_id, self.manager_role.pk)
 
     def test_same_role_is_a_conflict(self):
         with self.assertRaises(EmployeeRoleChangeConflict):
