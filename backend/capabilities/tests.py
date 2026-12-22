@@ -8,7 +8,7 @@ from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.types import (
     ActorContext, ActorType, Availability, CapabilityError, ConfirmationMode,
     Effect, ExecutionContext, IdempotencyMode, OperationEvidence, Risk,
-    TenantContext, TenantMode, payload_digest,
+    GuestWriteMode, TenantContext, TenantMode, payload_digest,
 )
 
 
@@ -522,3 +522,69 @@ class CapabilityRuntimeTests(SimpleTestCase):
         })
         self.assertEqual(self.audit.events[-1].correlation_id, "correlation-0001")
         self.assertEqual(self.rate_limiter.calls[-1], ("default", "correlation-0001"))
+
+
+    def test_customer_table_session_write_is_denied_without_explicit_database_only_opt_in(self):
+        self.register(
+            allowed_actor_types=frozenset({ActorType.CUSTOMER}),
+            tenant_mode=TenantMode.TABLE_SESSION,
+            effect=Effect.WRITE,
+            risk=Risk.MEDIUM,
+            idempotency=IdempotencyMode.REQUIRED,
+        )
+        context = ExecutionContext(
+            actor=ActorContext(ActorType.CUSTOMER, actor_id="customer-1"),
+            tenant=TenantContext(business_id="7", table_session_id="41"),
+            channel="chatgpt", disclosure_purpose="customer_restaurant_discovery",
+            request_id="customer-write-denied", correlation_id="customer-write-denied",
+            idempotency_key="customer-write-denied",
+        )
+        self.assert_code("GUEST_WRITE_NOT_SUPPORTED", lambda: self.invoke(context=context))
+        self.assertEqual(self.calls, [])
+
+    def test_database_only_customer_table_session_write_runs_inside_guard(self):
+        class Guard:
+            def __init__(self):
+                self.contexts = []
+
+            def execute(self, *, context, operation):
+                self.contexts.append(context)
+                return operation()
+
+        guard = Guard()
+        self.register(
+            allowed_actor_types=frozenset({ActorType.CUSTOMER}),
+            tenant_mode=TenantMode.TABLE_SESSION,
+            effect=Effect.WRITE,
+            risk=Risk.MEDIUM,
+            idempotency=IdempotencyMode.REQUIRED,
+            guest_write_mode=GuestWriteMode.DATABASE_ONLY,
+        )
+        self.dispatcher = CapabilityDispatcher(
+            registry=self.registry, validator=JsonSchema202012Validator(),
+            policy=CapabilityPolicy(), audit_sink=self.audit,
+            rate_limiter=self.rate_limiter, idempotency_store=self.idempotency,
+            atomic_unit_of_work=FakeAtomicUnitOfWork(), guest_invocation_guard=guard,
+        )
+        context = ExecutionContext(
+            actor=ActorContext(ActorType.CUSTOMER, actor_id="customer-1"),
+            tenant=TenantContext(business_id="7", table_session_id="41"),
+            channel="chatgpt", disclosure_purpose="customer_restaurant_discovery",
+            request_id="customer-write-allowed", correlation_id="customer-write-allowed",
+            idempotency_key="customer-write-allowed",
+        )
+        result = self.invoke(context=context)
+        self.assertEqual(result.data, {"message": "hello guest"})
+        self.assertEqual(guard.contexts, [context])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_database_only_guest_write_registry_contract_is_strict(self):
+        with self.assertRaises(ValueError):
+            self.register(
+                allowed_actor_types=frozenset({ActorType.CUSTOMER}),
+                tenant_mode=TenantMode.PUBLIC,
+                effect=Effect.WRITE,
+                risk=Risk.MEDIUM,
+                idempotency=IdempotencyMode.REQUIRED,
+                guest_write_mode=GuestWriteMode.DATABASE_ONLY,
+            )
