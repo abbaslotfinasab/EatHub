@@ -150,13 +150,14 @@ class GuestTokenSigningTests(TestCase):
             expires_at=self.now + timedelta(hours=2),
         )
 
-    def build(self):
+    def build(self, *, include_cart_write_scope=False):
         return build_guest_access_token_claims(
             self.binding,
             issuer=ISSUER,
             audience=AUDIENCE,
             client_id="chatgpt-guest-client",
             now=self.now,
+            include_cart_write_scope=include_cart_write_scope,
         )
 
     def test_signed_guest_jwt_round_trips_through_runtime_jwks_validator(self):
@@ -178,7 +179,7 @@ class GuestTokenSigningTests(TestCase):
             encoding=serialization.Encoding.PEM,
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
-        claims = self.build()
+        claims = self.build(include_cart_write_scope=True)
         token = sign_guest_access_token(
             claims,
             private_key_pem=private_pem,
@@ -211,7 +212,10 @@ class GuestTokenSigningTests(TestCase):
         self.assertEqual(validated.table_session_id, "123")
         self.assertEqual(validated.subject, "guest-table-session:123")
         self.assertEqual(validated.client_id, "chatgpt-guest-client")
-        self.assertEqual(validated.scopes, frozenset({GUEST_MENU_SCOPE}))
+        self.assertEqual(
+            validated.scopes,
+            frozenset({GUEST_MENU_SCOPE, GUEST_CART_WRITE_SCOPE}),
+        )
         self.assertLessEqual(
             (validated.expires_at - validated.issued_at).total_seconds(),
             DEFAULT_MAX_LIFETIME_SECONDS,
