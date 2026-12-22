@@ -47,13 +47,6 @@ class IdempotencyMode(StrEnum):
     SERVER_DEDUPLICATED = "server_deduplicated"
 
 
-class GuestWriteMode(StrEnum):
-    """Explicit opt-in for bounded database-only writes under a TableSession lock."""
-
-    DISABLED = "disabled"
-    DATABASE_ONLY = "database_only"
-
-
 class Availability(StrEnum):
     PROPOSED = "proposed"
     CONFIRMATION_ONLY = "confirmation_only"

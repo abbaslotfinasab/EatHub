@@ -1,8 +1,9 @@
-"""Lock and revalidate guest TableSession state for bounded DB-only handlers.
+"""Lock and revalidate customer TableSession state for bounded DB-only handlers.
 
-This guard is intentionally narrow: it is for anonymous table-session reads.
-Do not run network calls, LLM calls, POS/payment integrations, or queue publishing
-inside the callback. External effects require an outbox and post-commit flow.
+The guard covers guest/customer reads and explicitly opted-in, transactional
+database-only writes. Never run network calls, LLM calls, POS/payment
+integrations, or queue publishing inside the callback. External effects require
+an outbox and a separately reviewed post-commit flow.
 """
 from __future__ import annotations
 

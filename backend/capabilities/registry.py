@@ -6,7 +6,7 @@ from typing import Any, Callable, Mapping
 from capabilities.types import (
     Availability, CAPABILITY_ID_PATTERN, ConfirmationMode, Effect,
     IdempotencyMode, Risk, SEMVER_PATTERN, TenantMode, ActorType,
-    GuestWriteMode, CapabilityError,
+    CapabilityError,
 )
 
 
@@ -34,8 +34,6 @@ class CapabilityDefinition:
     allowed_disclosure_purposes: frozenset[str] = frozenset()
     rate_limit_class: str = "default"
     availability: Availability = Availability.PROPOSED
-    # Opt-in only for bounded, synchronous, database-only TableSession writes.
-    guest_write_mode: GuestWriteMode = GuestWriteMode.DISABLED
 
     def __post_init__(self):
         if not CAPABILITY_ID_PATTERN.fullmatch(self.capability_id):
@@ -54,21 +52,6 @@ class CapabilityDefinition:
             raise ValueError("A rate-limit class is required.")
         if self.effect == Effect.WRITE and self.idempotency == IdempotencyMode.NOT_APPLICABLE:
             raise ValueError("Write capabilities must declare idempotency semantics.")
-        if self.guest_write_mode == GuestWriteMode.DATABASE_ONLY:
-            guest_actors = frozenset({ActorType.ANONYMOUS_CUSTOMER, ActorType.CUSTOMER})
-            if (
-                self.tenant_mode != TenantMode.TABLE_SESSION
-                or self.effect != Effect.WRITE
-                or self.risk != Risk.MEDIUM
-                or self.confirmation != ConfirmationMode.NONE
-                or self.idempotency != IdempotencyMode.REQUIRED
-                or not self.allowed_actor_types
-                or not self.allowed_actor_types.issubset(guest_actors)
-            ):
-                raise ValueError(
-                    "Database-only guest writes require medium-risk, idempotent, "
-                    "unconfirmed TableSession capabilities for customer actors only."
-                )
 
 
 class CapabilityRegistry:
