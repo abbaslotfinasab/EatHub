@@ -144,6 +144,11 @@ def _operation_summary(capability_id: str, payload: dict, *, display_context: di
             "target_role_name": context.get("target_role_name", "Selected role"),
             "target_role_id": payload["role_id"],
         }
+    if capability_id == "businesses.update_currency":
+        return {
+            "title": "Update restaurant currency",
+            "currency_code": payload["currency_code"],
+        }
     return {
         "title": "Update business profile",
         "changes": dict(payload),
