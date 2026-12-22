@@ -13,7 +13,7 @@ class BusinessProfileNotFoundError(Exception):
 
 
 class UpdateBusinessProfile:
-    """Update a business profile through persistence and storage ports."""
+    """Update a business profile, including its explicitly configured currency."""
 
     def __init__(
         self,
