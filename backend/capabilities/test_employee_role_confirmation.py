@@ -105,6 +105,10 @@ class EmployeeRoleConfirmationDisplayTests(TestCase):
             actor=self.actor,
             tenant=self.tenant,
         )
+        self.assertEqual(challenge.execution_payload, {
+            **payload,
+            "_expected_current_role_id": self.current_role.pk,
+        })
         self.assertEqual(challenge.operation_summary, {
             "title": "Change employee role",
             "employee_name": "Ava",
