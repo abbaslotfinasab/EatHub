@@ -1,5 +1,5 @@
-from accounts.currencies import UnsupportedCurrencyError, validate_currency_code
 from accounts.application.ports.business_logo_storage import BusinessLogoStorage
+from accounts.currencies import UnsupportedCurrencyError, validate_currency_code
 from accounts.application.ports.business_profile_update_repository import (
     BusinessProfileUpdateRepository,
 )
