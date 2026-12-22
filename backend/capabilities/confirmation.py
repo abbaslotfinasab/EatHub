@@ -31,11 +31,13 @@ _SUPPORTED_EXECUTION_CAPABILITIES = {
     ("orders.update_status", "1.0.0"),
     ("businesses.update_profile", "1.0.0"),
     ("employees.update_role", "1.0.0"),
+    ("employees.deactivate", "1.0.0"),
 }
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
 _EMPLOYEE_ROLE_FIELDS = {"membership_id", "role_id"}
+_EMPLOYEE_DEACTIVATION_FIELDS = {"membership_id"}
 _BUSINESS_PROFILE_FIELDS = {
     "name": (str, 255),
     "number": (str, 20),
@@ -76,6 +78,14 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"order_id": order_id, "status": status}
 
+    if capability_id == "employees.deactivate":
+        if set(payload) != _EMPLOYEE_DEACTIVATION_FIELDS:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        membership_id = payload.get("membership_id")
+        if type(membership_id) is not int or membership_id < 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"membership_id": membership_id}
+
     if capability_id == "employees.update_role":
         if set(payload) != _EMPLOYEE_ROLE_FIELDS:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
@@ -109,6 +119,14 @@ def _operation_summary(capability_id: str, payload: dict, *, display_context: di
             "title": "Update order status",
             "order_id": payload["order_id"],
             "target_status": payload["status"],
+        }
+    if capability_id == "employees.deactivate":
+        context = display_context if isinstance(display_context, dict) else {}
+        return {
+            "title": "Deactivate employee membership",
+            "employee_name": context.get("employee_name", "Employee"),
+            "membership_id": payload["membership_id"],
+            "current_role_name": context.get("current_role_name", "Current role"),
         }
     if capability_id == "employees.update_role":
         context = display_context if isinstance(display_context, dict) else {}
@@ -163,7 +181,30 @@ class ConfirmationEvidenceService:
 
         display_context = None
         expected_current_role_id = None
-        if capability_id == "employees.update_role":
+        expected_membership_active = None
+        if capability_id == "employees.deactivate":
+            from accounts.models import Membership
+            membership = (
+                Membership.objects.select_related("user", "role")
+                .filter(
+                    pk=canonical_payload["membership_id"],
+                    business_id=tenant.business_id,
+                    is_active=True,
+                    user__is_active=True,
+                )
+                .first()
+            )
+            if membership is None or str(membership.business_id) != str(tenant.business_id) or str(membership.user_id) == str(actor.actor_id):
+                raise CapabilityError(
+                    "CONFIRMATION_TARGET_UNAVAILABLE",
+                    "The selected employee is unavailable for deactivation in this business.",
+                )
+            expected_membership_active = membership.is_active
+            display_context = {
+                "employee_name": membership.user.name,
+                "current_role_name": membership.role.name,
+            }
+        elif capability_id == "employees.update_role":
             # Never trust model-supplied labels. Resolve the employee and target
             # role from the authenticated tenant so the approval screen names
             # the exact person and role represented by the persisted IDs.
@@ -205,6 +246,8 @@ class ConfirmationEvidenceService:
         stored_execution_payload = dict(canonical_payload)
         if capability_id == "employees.update_role":
             stored_execution_payload["_expected_current_role_id"] = expected_current_role_id
+        elif capability_id == "employees.deactivate":
+            stored_execution_payload["_expected_membership_active"] = expected_membership_active
 
         locator = secrets.token_urlsafe(32)
         with transaction.atomic():
@@ -415,6 +458,7 @@ class ConfirmationEvidenceService:
         challenge.consumed_at = now
         challenge.save(update_fields=("status", "consumed_at"))
         expected_current_role_id = None
+        expected_membership_active = None
         if capability_id == "employees.update_role":
             payload = challenge.execution_payload
             expected_current_role_id = payload.get("_expected_current_role_id") if isinstance(payload, dict) else None
@@ -422,6 +466,14 @@ class ConfirmationEvidenceService:
                 raise CapabilityError(
                     "CONFIRMATION_BINDING_MISMATCH",
                     "The confirmed employee role state is invalid.",
+                )
+        elif capability_id == "employees.deactivate":
+            payload = challenge.execution_payload
+            expected_membership_active = payload.get("_expected_membership_active") if isinstance(payload, dict) else None
+            if type(expected_membership_active) is not bool or expected_membership_active is not True:
+                raise CapabilityError(
+                    "CONFIRMATION_BINDING_MISMATCH",
+                    "The confirmed employee membership state is invalid.",
                 )
         return OperationEvidence(
             capability_id=capability_id,
@@ -432,4 +484,5 @@ class ConfirmationEvidenceService:
             table_session_id=tenant.table_session_id,
             verified_by_actor_id=actor.actor_id,
             expected_current_role_id=expected_current_role_id,
+            expected_membership_active=expected_membership_active,
         )
