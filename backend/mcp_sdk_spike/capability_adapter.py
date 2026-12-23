@@ -137,7 +137,7 @@ class McpCapabilityAdapter:
         tools = []
         for name, definition in sorted(self._published.items()):
             input_schema = deepcopy(dict(definition.input_schema))
-            if definition.idempotency != IdempotencyMode.NOT_APPLICABLE:
+            if definition.idempotency == IdempotencyMode.REQUIRED:
                 input_schema.setdefault("properties", {})["idempotency_key"] = {
                     "type": "string",
                     "minLength": 1,
@@ -235,6 +235,11 @@ class McpCapabilityAdapter:
                     "An idempotency key is required for this operation.",
                 )
             if supplied_idempotency_key is not None:
+                if definition.idempotency != IdempotencyMode.REQUIRED:
+                    raise CapabilityError(
+                        "VALIDATION_ERROR",
+                        "This operation uses server-managed idempotency.",
+                    )
                 if (
                     not isinstance(supplied_idempotency_key, str)
                     or not supplied_idempotency_key.strip()
