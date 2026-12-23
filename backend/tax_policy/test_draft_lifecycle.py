@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest import skipUnless
 from unittest.mock import patch
 
+from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 
 from django.test import TestCase
@@ -195,9 +196,9 @@ class TaxPolicyAuditAppendOnlyTests(TestCase):
         )
 
     def test_model_api_rejects_audit_event_mutation_and_deletion(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             self.event.save()
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             self.event.delete()
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
