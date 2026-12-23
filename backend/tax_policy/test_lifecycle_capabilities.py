@@ -95,6 +95,7 @@ class TaxPolicyLifecycleCapabilityTests(TestCase):
         output = definition.handler(payload, member_context())
 
         self.assertEqual(output["challenge"], "c" * 48)
+        self.assertEqual(output["idempotency_key"], "trusted-key-1")
         self.assertEqual(use_case.kwargs["business_id"], 17)
         self.assertEqual(use_case.kwargs["actor_id"], 23)
         self.assertEqual(use_case.kwargs["idempotency_key"], "trusted-key-1")
