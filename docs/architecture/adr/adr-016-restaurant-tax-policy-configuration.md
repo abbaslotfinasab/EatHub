@@ -190,3 +190,81 @@ Foreign keys to policy/category records support traceability, while the copied i
 - Policy/category setup must be available and validated before enabling Quote creation for a Business.
 - Database constraints and application validation must be tested on PostgreSQL, including concurrent publication and Quote resolution.
 - The model design does not authorize implementation, migration application, data backfill, route mounting, policy publication or production activation.
+
+
+## Tax Policy management lifecycle contract
+
+This section defines the required application operations and authorization boundary. Exact REST/MCP names and wire schemas are intentionally deferred to a separate capability contract.
+
+### Operations
+
+| Operation | Purpose | Authorization / effect |
+|---|---|---|
+| Create draft | Create the next Business-owned draft version from an explicit jurisdiction/profile and supplied policy content | Active Business Owner with dedicated tax-policy management permission; write, idempotent |
+| Update draft | Replace or edit draft category treatments and effective interval | Same Owner permission; write, idempotent; draft only |
+| Validate draft | Run deterministic structural, domain, jurisdiction-registry and temporal validation; return bounded field-level errors | Owner or explicitly granted tax-policy reviewer; read-only, no publication |
+| Publish draft | Atomically publish one fully valid version for a declared effective interval | Owner-only dedicated permission; high-risk, explicit confirmation and idempotency |
+| Retire version | Close future applicability or mark a superseded version retired without changing its published content or historical Quote snapshots | Owner-only dedicated permission; high-risk, explicit confirmation and idempotency |
+| Get/list policy versions | Read current and historical versions, lifecycle metadata and validation state | Active member with explicit tax-policy view permission; tenant-scoped, bounded pagination |
+
+No operation may accept Business ID, actor ID, Owner role, publication actor or audit actor as trusted client input. The authenticated actor and active Business membership are resolved server-side; the Business comes only from verified tenant context. Account-level membership discovery must not grant access to tax-policy contents.
+
+### Draft rules
+
+- A draft is editable and is never used for Quote calculation.
+- Creating a draft allocates a monotonically increasing Business-local version number under a Business row lock. Version numbers are never reused, including after draft abandonment.
+- A draft must belong to exactly one Business and one explicit jurisdiction/profile revision.
+- Draft updates use optimistic concurrency through an expected revision or equivalent. A stale edit fails without overwriting newer changes.
+- Validation is repeatable and side-effect-free. Its result is tied to the exact draft revision/digest; any subsequent edit invalidates the previous validation result.
+- Incomplete drafts may be saved, but cannot be published. Validation errors must be bounded, structured and safe to show to the authorized operator.
+
+### Publish rules
+
+- Publish requires a current valid validation result for the exact draft revision/digest, an explicit effective-from timestamp, and an explicit confirmation challenge bound to the Business, draft/version, revision/digest and effective interval.
+- The confirmation must be approved by the authenticated Owner actor; a model-generated statement, tool call, Elicitation response or client flag is not approval evidence.
+- Publication revalidates the draft under transaction and locks the Business and target draft in a deterministic order. It rechecks active membership, Owner role, live permission, draft state/revision/digest, confirmation binding, idempotency scope and temporal conflicts before changing state.
+- Publication is atomic: either the version becomes published and the audit/idempotency records commit together, or nothing changes.
+- A published version's tax content, jurisdiction snapshot, effective-from, rates, category mappings, order-type applicability and rounding configuration are immutable. Corrections require a new version.
+- For a scheduled successor, the prior version's effective-to boundary may be closed as part of the same serialized publication transition. That boundary adjustment is lifecycle metadata only; it cannot change the prior version's tax content or any Quote snapshot.
+- The resolver uses half-open effective intervals [effective_from, effective_to). At any instant there must be exactly one applicable published version for the requested Business/scope. A gap or overlap fails closed.
+- The system must not silently activate a draft or publish immediately merely because no prior version exists. Effective-from is explicit and confirmation-bound.
+
+### Retire rules
+
+- Retirement is a lifecycle transition, not deletion and not an edit to tax content. It records actor, timestamp, reason and audit event.
+- A version that has already been used by a Quote remains retained and resolvable for historical explanation/reproduction, even after it is no longer current.
+- Retirement cannot make a past Quote invalid or change the tax amount shown/consented to.
+- A currently effective version cannot be retired if that would leave a time interval with no applicable policy for future Quote creation. The operator must publish a valid successor or explicitly close the effective interval at a future boundary.
+- A version referenced by Quotes or audit records cannot be hard-deleted. Drafts may be abandoned through a soft lifecycle state; version numbers and audit history remain.
+
+### Authorization and audit
+
+- Introduce dedicated permission codes for tax-policy view/manage/publish rather than reusing business.profile.update or broad employee-management permissions.
+- Only the system Owner role receives publish/retire permission by default. Delegation to another role must be explicit, reviewed and separately grantable; no automatic inheritance from generic staff permissions.
+- All writes are tenant-scoped, authenticated, RBAC-checked, idempotent and audited. Publish/retire are high-risk confirmation-only operations.
+- Audit events record Business, policy/version, prior and resulting lifecycle state, actor, timestamp, reason, request/correlation ID, idempotency key digest and confirmation evidence reference. Never log secret material or protected registration identifiers.
+- Read operations expose only the minimum policy information required for the authorized operator; customer-facing Quote responses expose tax breakdowns, not internal management/audit metadata.
+
+### Concurrency and failure behavior
+
+- All version allocation, publish, successor-boundary adjustment and retirement operations serialize on the same Business row lock used by other Business lifecycle mutations. Lock order is Business first, then policy/draft rows, then treatment rows.
+- Quote policy resolution must read one coherent published version. It must not observe a partially published policy or combine treatments from multiple versions.
+- Concurrent publication attempts for the same Business are serialized; a stale second publisher must re-read and revalidate the current state and fail with a conflict if its confirmation or effective interval is no longer valid.
+- Unique constraints protect (business_id, version) and (policy_version_id, tax_category_id, order_type). PostgreSQL temporal/exclusion enforcement or an equivalent transactionally serialized invariant must prevent overlapping published intervals for the same Business/jurisdiction scope.
+- Validation, permission, stale revision, temporal conflict, expired confirmation, replay mismatch or missing idempotency evidence must fail without partial publication.
+- A retry with the same idempotency scope and canonical payload returns the original completed result only after current actor/tenant authorization is rechecked. Reusing the key with a different payload is rejected.
+
+### Minimum acceptance tests for the later implementation
+
+- Cross-tenant read/write/publish/retire attempts are denied even when IDs are guessed.
+- Non-Owner members cannot publish or retire; generic profile-update permission does not imply tax-policy permission.
+- Draft create/update/validate and optimistic revision conflict behavior.
+- Invalid/incomplete draft cannot publish; edits invalidate prior validation.
+- Publish requires explicit authenticated confirmation bound to exact revision and effective interval.
+- Concurrent version allocation and concurrent publication serialize correctly on PostgreSQL.
+- Overlapping intervals, ambiguous jurisdiction scope and gaps are rejected.
+- Scheduled successor publication closes the previous interval atomically without mutating its tax content.
+- Retired/past versions remain available to historical Quote readers; no hard deletion of referenced versions.
+- Idempotent retry, mismatched key reuse, expired/stale confirmation and permission revocation are handled safely.
+- Audit event and policy state commit or roll back together.
+- Quote resolution under concurrent publish sees either the prior complete version or the successor complete version, never a mixture.
