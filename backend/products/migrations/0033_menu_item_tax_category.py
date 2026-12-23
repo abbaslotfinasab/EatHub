@@ -36,7 +36,7 @@ def install_menu_item_tax_category_guard(apps, schema_editor):
     """)
     schema_editor.execute("""
         CREATE TRIGGER menu_item_tax_category_business_guard
-        BEFORE INSERT OR UPDATE OF business_id, tax_category_id ON products_menuitem
+        BEFORE INSERT OR UPDATE ON products_menuitem
         FOR EACH ROW EXECUTE FUNCTION menu_item_tax_category_business_guard();
     """)
 
