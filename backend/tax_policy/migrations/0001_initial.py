@@ -1,7 +1,6 @@
 import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
-from django.db.models.functions import Upper
 from django.core.validators import MaxValueValidator, MinValueValidator
 
 
@@ -261,7 +260,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="taxprofile",
-            constraint=models.CheckConstraint(condition=models.Q(jurisdiction_code=Upper("jurisdiction_code")) & ~models.Q(jurisdiction_code=""), name="tax_profile_jurisdiction_norm_ck"),
+            constraint=models.CheckConstraint(condition=models.Q(jurisdiction_code__regex=r"^[A-Z]{2}(-[A-Z0-9]{1,8}){0,3}$"), name="tax_profile_jurisdiction_norm_ck"),
         ),
         migrations.AddConstraint(
             model_name="taxcategory",
@@ -273,7 +272,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="taxcategory",
-            constraint=models.CheckConstraint(condition=models.Q(code=Upper("code")), name="tax_category_code_upper_ck"),
+            constraint=models.CheckConstraint(condition=models.Q(code__regex=r"^[A-Z][A-Z0-9_]{0,31}$"), name="tax_category_code_format_ck"),
         ),
         migrations.AddIndex(
             model_name="taxcategory",
@@ -297,7 +296,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="taxpolicyversion",
-            constraint=models.CheckConstraint(condition=(models.Q(status="draft", published_by__isnull=True, published_at__isnull=True, retired_at__isnull=True) | models.Q(status="published", published_by__isnull=False, published_at__isnull=False, retired_at__isnull=True) | models.Q(status="retired", published_by__isnull=False, published_at__isnull=False, retired_at__isnull=False)), name="tax_policy_lifecycle_metadata_ck"),
+            constraint=models.CheckConstraint(condition=(models.Q(status="draft", published_by__isnull=True, published_at__isnull=True, retired_at__isnull=True) | models.Q(status="published", published_by__isnull=False, published_at__isnull=False, retired_at__isnull=True) | models.Q(status="retired", published_by__isnull=False, published_at__isnull=False, retired_at__isnull=False, effective_to__isnull=False)), name="tax_policy_lifecycle_metadata_ck"),
         ),
         migrations.AddIndex(
             model_name="taxpolicyversion",
