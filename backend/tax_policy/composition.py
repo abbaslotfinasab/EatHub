@@ -31,3 +31,19 @@ def update_tax_policy_draft() -> UpdateTaxPolicyDraft:
 
 def resolve_published_tax_policy() -> ResolvePublishedTaxPolicy:
     return ResolvePublishedTaxPolicy(DjangoTaxPolicyResolutionRepository())
+
+from tax_policy.application.publication import (
+    ExecuteTaxPolicyConfirmation,
+    PrepareTaxPolicyConfirmation,
+)
+from tax_policy.infrastructure.django.publication_repository import (
+    DjangoTaxPolicyPublicationRepository,
+)
+
+
+def prepare_tax_policy_confirmation() -> PrepareTaxPolicyConfirmation:
+    return PrepareTaxPolicyConfirmation(DjangoTaxPolicyPublicationRepository())
+
+
+def execute_tax_policy_confirmation() -> ExecuteTaxPolicyConfirmation:
+    return ExecuteTaxPolicyConfirmation(DjangoTaxPolicyPublicationRepository())

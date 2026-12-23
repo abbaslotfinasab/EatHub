@@ -403,3 +403,67 @@ class TaxPolicyAuditEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Tax Policy audit events are retained and cannot be deleted.")
+
+
+
+class TaxPolicyConfirmationChallenge(models.Model):
+    """Short-lived, actor-bound, single-use authorization for publish/retire."""
+
+    class Action(models.TextChoices):
+        PUBLISH = "publish", "Publish"
+        RETIRE = "retire", "Retire"
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name="tax_policy_confirmation_challenges"
+    )
+    policy_version = models.ForeignKey(
+        TaxPolicyVersion, on_delete=models.PROTECT, related_name="confirmation_challenges"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="tax_policy_confirmation_challenges",
+    )
+    action = models.CharField(max_length=12, choices=Action.choices)
+    expected_revision = models.PositiveIntegerField()
+    expected_digest = models.CharField(max_length=64)
+    challenge_digest = models.CharField(max_length=64, unique=True)
+    idempotency_key_digest = models.CharField(max_length=64)
+    requested_effective_to = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    result = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "tax_policy_confirmation_challenge"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("business", "actor", "action", "idempotency_key_digest"),
+                name="tax_policy_challenge_idem_uq",
+            ),
+            models.CheckConstraint(
+                condition=Q(expected_revision__gte=1),
+                name="tax_policy_challenge_revision_ck",
+            ),
+            models.CheckConstraint(
+                condition=Q(action="publish", requested_effective_to__isnull=True)
+                | Q(action="retire", requested_effective_to__isnull=False),
+                name="tax_policy_challenge_action_interval_ck",
+            ),
+            models.CheckConstraint(
+                condition=Q(consumed_at__isnull=True, result__isnull=True)
+                | Q(consumed_at__isnull=False, result__isnull=False),
+                name="tax_policy_challenge_consumption_ck",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=("business", "expires_at"),
+                name="tax_policy_challenge_expiry_ix",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.policy_version_id and self.business_id != self.policy_version.business_id:
+            raise ValidationError("Challenge and policy must belong to the same Business.")
+        return super().save(*args, **kwargs)
