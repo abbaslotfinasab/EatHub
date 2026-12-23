@@ -217,9 +217,12 @@ class TaxPolicyVersion(BaseModel):
     def save(self, *args, **kwargs):
         if self.pk and not self._state.adding:
             previous = type(self).objects.get(pk=self.pk)
+            if (
+                previous.business_id != self.business_id
+                or previous.version != self.version
+            ):
+                raise ValidationError("Tax policy Business ownership and version number are immutable.")
             immutable = (
-                "business_id",
-                "version",
                 "jurisdiction_code",
                 "effective_from",
                 "revision",
