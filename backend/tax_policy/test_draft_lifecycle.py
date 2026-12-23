@@ -4,7 +4,7 @@ from unittest import skipUnless
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from django.test import TestCase
 
@@ -200,6 +200,18 @@ class TaxPolicyAuditAppendOnlyTests(TestCase):
             self.event.save()
         with self.assertRaises(ValidationError):
             self.event.delete()
+
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
+    def test_database_rejects_cross_business_audit_event(self):
+        other = Business.objects.create(name="Foreign Audit Business")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            TaxPolicyAuditEvent.objects.bulk_create([TaxPolicyAuditEvent(
+                business=other,
+                policy_version=self.policy,
+                actor=self.owner,
+                event_type=TaxPolicyAuditEvent.EventType.DRAFT_CREATED,
+                revision=1,
+            )])
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
     def test_database_rejects_direct_audit_event_update_and_delete(self):
