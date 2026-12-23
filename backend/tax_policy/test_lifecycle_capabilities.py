@@ -1,6 +1,5 @@
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 from unittest import TestCase
 
 from capabilities.registry import CapabilityRegistry
@@ -9,6 +8,7 @@ from capabilities.types import (
     ActorType,
     Availability,
     ConfirmationMode,
+    CapabilityError,
     Effect,
     ExecutionContext,
     IdempotencyMode,
@@ -131,6 +131,10 @@ class TaxPolicyLifecycleCapabilityTests(TestCase):
             "action": "publish",
             "confirmation_id": 91,
         }
+        with self.assertRaises(CapabilityError) as denied:
+            definition.handler(payload, member_context())
+        self.assertEqual(denied.exception.code, "CONFIRMATION_REQUIRED")
+
         context = member_context()
         evidence = OperationEvidence(
             capability_id="tax_policy.execute_lifecycle_confirmation",
