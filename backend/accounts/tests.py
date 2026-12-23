@@ -158,6 +158,31 @@ class RBACInitializerSafetyTests(TestCase):
         )
 
 
+    def test_tax_policy_permissions_are_defaulted_to_owner_only(self):
+        RBACInitializer.initialize(self.business)
+
+        owner = Role.objects.get(business=self.business, code="OWNER")
+        manager = Role.objects.get(business=self.business, code="MANAGER")
+        tax_policy_codes = {
+            PermissionCode.TAX_POLICY_VIEW.value,
+            PermissionCode.TAX_POLICY_MANAGE.value,
+            PermissionCode.TAX_POLICY_PUBLISH.value,
+        }
+        owner_codes = set(
+            RolePermission.objects.filter(role=owner).values_list(
+                "permission__code", flat=True
+            )
+        )
+        manager_codes = set(
+            RolePermission.objects.filter(role=manager).values_list(
+                "permission__code", flat=True
+            )
+        )
+
+        self.assertTrue(tax_policy_codes.issubset(owner_codes))
+        self.assertTrue(tax_policy_codes.isdisjoint(manager_codes))
+
+
 class BusinessCreationRBACTests(TestCase):
     def setUp(self):
         # Data migrations may seed the shared permission catalog; model a fresh
