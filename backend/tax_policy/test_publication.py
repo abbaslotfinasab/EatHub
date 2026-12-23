@@ -33,10 +33,12 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
         self.owner = User.objects.create_user(
-            email="publication-owner@example.test", password="not-real", name="Owner"
+            email="publication-owner@example.test", password="not-real", name="Owner",
+            number="publication-owner",
         )
         self.other = User.objects.create_user(
-            email="publication-other@example.test", password="not-real", name="Other"
+            email="publication-other@example.test", password="not-real", name="Other",
+            number="publication-other",
         )
         self.business = BusinessService.create_business(self.owner, "Publication Cafe")
         TaxProfile.objects.create(

@@ -24,7 +24,7 @@ from tax_policy.models import (
 
 
 def _draft_digest(policy) -> str:
-    profile = TaxProfile.objects.filter(business_id=policy.business_id).first()
+    profile = TaxProfile.objects.select_for_update().filter(business_id=policy.business_id).first()
     if profile is None or profile.jurisdiction_code != policy.jurisdiction_code:
         raise TaxPolicyConfirmationConflictError(
             "The Business tax profile is missing or no longer matches the draft jurisdiction."
@@ -84,6 +84,7 @@ class DjangoTaxPolicyPublicationRepository:
             raise TaxPolicyConfirmationError("Business not found.")
         if not Membership.objects.filter(
             business_id=business_id, user_id=actor_id, user__is_active=True, is_active=True,
+            role__business_id=business_id,
             role__role_permissions__permission__code="tax.policy.publish",
         ).exists():
             raise TaxPolicyConfirmationError("Actor lacks tax.policy.publish permission for this Business.")
@@ -109,6 +110,8 @@ class DjangoTaxPolicyPublicationRepository:
                 raise TaxPolicyConfirmationConflictError("The published policy digest has changed.")
             if requested_effective_to <= policy.effective_from:
                 raise TaxPolicyConfirmationError("Retirement boundary must follow effective_from.")
+            if policy.effective_to is not None and requested_effective_to > policy.effective_to:
+                raise TaxPolicyConfirmationError("Retirement cannot extend the published policy interval.")
 
         raw_challenge = secrets.token_urlsafe(32)
         try:
