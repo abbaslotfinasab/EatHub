@@ -75,6 +75,20 @@ The order status mutation is a high-risk write with EXPLICIT_USER confirmation a
 - Define cleanup/retention for expired, revoked and completed challenges without deleting audit records or breaking replay guarantees.
 - If later capabilities need sensitive fields, introduce authenticated encryption and key rotation before storing those fields. A plaintext generic JSON payload field is not an acceptable shortcut.
 
+## Tax Policy lifecycle confirmation extension
+
+Tax Policy publication and retirement use the same authenticated EatHub confirmation continuation, but its domain preparation record is not itself a bearer credential.
+
+1. The Tax Policy prepare use case validates the draft/published policy and creates a short-lived, actor/business-bound `TaxPolicyConfirmationChallenge` row. It returns only the internal numeric `confirmation_id`; it does not return a bearer token.
+2. The MCP execute capability accepts only `action` and `confirmation_id`. The generic confirmation allowlist canonicalizes exactly those fields and rejects arbitrary payloads.
+3. Before issuing a generic confirmation, `ConfirmationEvidenceService` resolves the referenced Tax Policy row against the authenticated actor, business, action and expiry. It builds the approval summary from the related policy version, jurisdiction and effective interval.
+4. The generic `ConfirmationChallenge.execution_payload` stores only the canonical action and internal Tax Policy confirmation ID. It never stores a raw Tax Policy challenge token, draft contents, treatment values or model-provided free text.
+5. The authenticated EatHub confirmation POST uses `DjangoConfirmationExecutor` to consume the generic approval and dispatch the canonical Tax Policy execute capability in the same outer database transaction.
+6. The capability handler requires `OperationEvidence` matching the exact capability/version/input digest/actor/business and the authenticated approving actor. The Tax Policy repository then rechecks live membership and `tax.policy.publish`, locks the business and policy, verifies revision/digest/expiry, performs the lifecycle transition and audit, and consumes the Tax Policy intent row.
+7. Generic approval consumption, Tax Policy intent consumption, lifecycle mutation, idempotency result and audit commit or roll back together. Duplicate authenticated POSTs replay only the committed generic result; they do not invoke the lifecycle handler again.
+
+The internal `confirmation_id` is a locator only. It is not approval evidence and cannot execute a mutation without the generic authenticated confirmation flow. Keep the two challenge lifecycles distinct: the Tax Policy row represents the prepared business intent; the generic EatHub challenge represents human approval.
+
 ## 5. Implementation sequence
 
 1. Extend the challenge model/service with capability-specific minimal execution payload storage and challenge-derived idempotency.
