@@ -4,10 +4,10 @@ import json
 import secrets
 from datetime import datetime
 
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from accounts.models import Business
+from accounts.models import Business, Membership
 from tax_policy.application.publication import (
     ExecutedTaxPolicyConfirmation,
     PreparedTaxPolicyConfirmation,
@@ -82,6 +82,11 @@ class DjangoTaxPolicyPublicationRepository:
         business = Business.objects.select_for_update(of=("self",)).filter(pk=business_id).first()
         if business is None:
             raise TaxPolicyConfirmationError("Business not found.")
+        if not Membership.objects.filter(
+            business_id=business_id, user_id=actor_id, is_active=True,
+            role__role_permissions__permission__code="tax.policy.publish",
+        ).exists():
+            raise TaxPolicyConfirmationError("Actor lacks tax.policy.publish permission for this Business.")
         policy = TaxPolicyVersion.objects.select_for_update().filter(
             pk=policy_version_id, business_id=business_id
         ).first()
@@ -133,6 +138,11 @@ class DjangoTaxPolicyPublicationRepository:
         business = Business.objects.select_for_update(of=("self",)).filter(pk=business_id).first()
         if business is None:
             raise TaxPolicyConfirmationError("Business not found.")
+        if not Membership.objects.filter(
+            business_id=business_id, user_id=actor_id, is_active=True,
+            role__role_permissions__permission__code="tax.policy.publish",
+        ).exists():
+            raise TaxPolicyConfirmationError("Actor lacks tax.policy.publish permission for this Business.")
         challenge = TaxPolicyConfirmationChallenge.objects.select_for_update().filter(
             business_id=business_id, actor_id=actor_id, action=action,
             challenge_digest=challenge_digest,
@@ -149,7 +159,7 @@ class DjangoTaxPolicyPublicationRepository:
                 revision=result["revision"],
                 effective_from=datetime.fromisoformat(result["effective_from"]),
                 effective_to=(
-                    timezone.datetime.fromisoformat(result["effective_to"])
+                    datetime.fromisoformat(result["effective_to"])
                     if result["effective_to"] else None
                 ),
                 replayed=True,
@@ -208,6 +218,8 @@ class DjangoTaxPolicyPublicationRepository:
             effective_to = challenge.requested_effective_to
             if effective_to <= policy.effective_from:
                 raise TaxPolicyConfirmationError("Retirement boundary must follow effective_from.")
+            if policy.effective_to is not None and effective_to > policy.effective_to:
+                raise TaxPolicyConfirmationError("Retirement cannot extend the published policy interval.")
             policy.effective_to = effective_to
             policy.status = TaxPolicyVersion.Status.RETIRED
             policy.retired_at = now
