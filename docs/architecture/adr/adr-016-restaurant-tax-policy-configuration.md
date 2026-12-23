@@ -268,3 +268,175 @@ No operation may accept Business ID, actor ID, Owner role, publication actor or 
 - Idempotent retry, mismatched key reuse, expired/stale confirmation and permission revocation are handled safely.
 - Audit event and policy state commit or roll back together.
 - Quote resolution under concurrent publish sees either the prior complete version or the successor complete version, never a mixture.
+
+
+## Proposed MCP capability contract (version 1)
+
+The following is the proposed external capability boundary for implementation review. It does not assert that these tools, OAuth scopes or permission codes already exist in runtime code.
+
+### Capability inventory
+
+| Tool | Effect / risk | Tenant source | Required OAuth scope | Required EatHub permission |
+|---|---|---|---|---|
+| tax_policy.get_profile | Read / low | Verified tenant context | tax:policy:read | tax.policy.view |
+| tax_policy.list_versions | Read / low | Verified tenant context | tax:policy:read | tax.policy.view |
+| tax_policy.get_version | Read / low | Verified tenant context | tax:policy:read | tax.policy.view |
+| tax_policy.create_draft | Write / medium | Verified tenant context | tax:policy:manage | tax.policy.manage |
+| tax_policy.update_draft | Write / medium | Verified tenant context | tax:policy:manage | tax.policy.manage |
+| tax_policy.validate_draft | Read-only / low | Verified tenant context | tax:policy:manage | tax.policy.manage |
+| tax_policy.publish | Confirmation-only / high | Verified tenant context | tax:policy:publish | tax.policy.publish |
+| tax_policy.retire | Confirmation-only / high | Verified tenant context | tax:policy:publish | tax.policy.publish |
+
+Both OAuth scope and live EatHub RBAC permission are required; neither substitutes for the other. The OAuth scope limits what the connected client may request, while RBAC determines what the current actor may do in this Business. Owner receives manage and publish permissions by default. A delegated operator may receive manage only; publish/retire remains Owner-only in V1. View is separately grantable to an active member. No account-level token or tenantless context may invoke these tools.
+
+These are proposed granular scopes. The current OAuth issuer/client provisioning must explicitly add and test them before the tools can be issued to clients. Until that dependency is complete, the capabilities remain unavailable; do not broaden a generic read scope or silently map an unrelated business-profile scope.
+
+### Common transport and validation rules
+
+- Every tool has a closed JSON input schema with additionalProperties false, bounded strings/arrays/page sizes and a bounded output allowlist.
+- No tool accepts business_id, actor_id, owner_id, role names, permission claims, audit actor, published-by identity or confirmation approval booleans. Tenant and actor are server-resolved.
+- All mutation tools require an HTTP/MCP transport idempotency key in the authenticated request context. It is not accepted as a business payload field. Same key + same canonical request replays the prior result after current authorization is rechecked; same key + different request is rejected.
+- Use canonical application services for every operation. MCP adapters perform transport/schema mapping only; no policy validation, tax arithmetic, permission inference or database writes inside the adapter.
+- Use stable machine-readable errors: TENANT_CONTEXT_REQUIRED, PERMISSION_DENIED, OAUTH_SCOPE_INSUFFICIENT, RESOURCE_NOT_FOUND, VALIDATION_FAILED, STALE_REVISION, POLICY_STATE_CONFLICT, EFFECTIVE_INTERVAL_CONFLICT, CONFIRMATION_REQUIRED, CONFIRMATION_EXPIRED, IDEMPOTENCY_CONFLICT, UNSUPPORTED_CONFIGURATION. Error details must not disclose another tenant's resource existence or protected registration data.
+
+### Tool input/output contracts
+
+#### 1. tax_policy.get_profile
+
+Input: empty object.
+
+Output allowlist:
+- configured: boolean.
+- jurisdiction_code: normalized code or null when unconfigured.
+- profile_revision: integer.
+- updated_at: timestamp or null.
+
+Never return protected tax-registration references, private operator notes or audit actor identifiers.
+
+#### 2. tax_policy.list_versions
+
+Input:
+- cursor: optional opaque cursor.
+- limit: optional integer, default 20, range 1..50.
+- status: optional enum draft | published | retired | abandoned.
+- include_validation_summary: optional boolean, default false.
+
+Output:
+- items[]: version_id, version, status, jurisdiction_code, effective_from, effective_to, revision, created_at, published_at (nullable).
+- next_cursor: opaque string or null.
+
+No unbounded history retrieval. Cursor is tenant-bound and must not be reusable across Business contexts.
+
+#### 3. tax_policy.get_version
+
+Input:
+- version: positive Business-local version number.
+
+Output:
+- Version metadata and bounded category/order-type treatments.
+- Draft may include its editable revision and content digest.
+- Published/retired versions are returned read-only.
+- No protected registration reference or internal audit payload.
+
+A version number is resolved only within the trusted current Business; a caller cannot select another tenant by supplying a global ID.
+
+#### 4. tax_policy.create_draft
+
+Input:
+- jurisdiction_code: explicit normalized supported code.
+- effective_from: explicit RFC 3339 timestamp with offset.
+- change_reason: 1..500 characters.
+- treatments[]: 1..100 entries, each with category_code, concrete order_type, treatment_kind, and corresponding treatment fields.
+- For taxable: required decimal-string rate, rounding_mode from the reviewed allow-list and integer rounding_precision within the supported bound.
+- For exempt: explicit exemption kind and explicit rounding configuration as required by the jurisdictional policy contract; never infer exemption from a missing rate.
+
+Output: version, version_id, status=draft, revision, content_digest.
+
+The server allocates the next Business-local version under lock. Client-supplied version numbers, policy IDs, actor IDs and publication metadata are rejected.
+
+#### 5. tax_policy.update_draft
+
+Input:
+- version: positive Business-local version number.
+- expected_revision: positive integer.
+- change_reason: 1..500 characters.
+- jurisdiction_code, effective_from, effective_to (nullable) and treatments[]: complete replacement of the editable draft content, subject to the same bounds as create.
+
+Output: version, status=draft, incremented revision, new content_digest.
+
+Use complete replacement in V1 rather than ambiguous partial nested patches. A stale revision fails with STALE_REVISION; published/retired versions reject edits. Every accepted edit invalidates all prior validation evidence.
+
+#### 6. tax_policy.validate_draft
+
+Input:
+- version: positive Business-local version number.
+- expected_revision: positive integer.
+
+Output:
+- valid: boolean.
+- validated_revision: integer.
+- content_digest: digest of the exact validated content.
+- errors[]: bounded entries with code, path, and safe message.
+- warnings[]: bounded entries with code, path, and safe message.
+
+Validation is read-only and does not publish or reserve an effective interval. A successful result is evidence only for the exact revision/digest; publish must revalidate under transaction.
+
+#### 7. tax_policy.publish
+
+Input:
+- version: positive Business-local version number.
+- expected_revision: positive integer.
+- content_digest: digest returned by validation.
+- effective_from: explicit RFC 3339 timestamp with offset.
+- change_reason: 1..500 characters.
+
+Output is a confirmation preparation result only:
+- confirmation_required: true.
+- challenge_locator: opaque locator.
+- expires_at: timestamp.
+- summary: bounded display-safe summary containing Business display name, version, effective-from and digest prefix.
+
+The server creates a confirmation challenge bound to the exact Business, actor, policy/version, revision, digest, effective interval, canonical operation payload and idempotency scope. It does not publish. The authenticated EatHub confirmation endpoint performs final live authorization, transactional revalidation, publication, audit and idempotency commit after Owner approval. Approval by a different actor, stale revision, changed digest, expired challenge or changed temporal conflict fails closed.
+
+#### 8. tax_policy.retire
+
+Input:
+- version: positive Business-local version number.
+- expected_revision: positive integer.
+- effective_to: explicit RFC 3339 timestamp with offset, required to close future applicability.
+- change_reason: 1..500 characters.
+
+Output is a confirmation preparation result only:
+- confirmation_required: true.
+- challenge_locator: opaque locator.
+- expires_at: timestamp.
+- summary: bounded display-safe summary with version and effective-to.
+
+Retirement execution occurs only through the authenticated confirmation endpoint. It cannot delete the version or rewrite historical Quote snapshots. The executor rejects a transition that creates a gap in future policy coverage unless the Business explicitly closes policy availability at that boundary as an authorized lifecycle action.
+
+### Confirmation and audit execution contract
+
+- Confirmation challenge creation is a preparation operation, not approval and not execution.
+- The authenticated approval endpoint must bind the evidence to the exact capability, Business, actor, version, revision, digest, effective boundary, canonical payload and idempotency key.
+- At execution time, re-check active membership, Owner role, dedicated permission, OAuth/client authorization context where applicable, challenge expiry/consumption, draft/version state, revision/digest, policy validity and effective-interval conflicts.
+- Lock order: Business row, target policy/version row, treatment rows, then confirmation/idempotency/audit records according to the established confirmation service's lock protocol. Avoid introducing a conflicting lock order.
+- Policy state transition, prior-version boundary adjustment, completed idempotency result and audit event commit in one database transaction.
+- Confirmation GET/retry is read-only; it never executes publication or retirement.
+- Audit event records operation, Business, version, previous/new state, actor, timestamp, reason, request/correlation ID, idempotency digest and confirmation evidence reference. Do not include private registration data or raw confirmation secrets.
+
+### OAuth and rollout dependency
+
+The proposed scopes tax:policy:read, tax:policy:manage and tax:policy:publish require explicit updates to the OAuth server's allowed scope registry, client provisioning projection, issuance/refresh validation and integration tests. A scope must be allowed by both the client registration and the member-token issuer. The existing member-token single-scope restriction may be retained initially by issuing one narrow scope per client connection; do not assume multiple scopes are currently supported. This ADR does not promote OAuth dependencies or activate any production route.
+
+### Implementation sequence and gates
+
+1. Confirm dedicated permission codes and Owner default grants; add migration and cross-tenant/RBAC tests.
+2. Implement TaxProfile, TaxCategory, TaxPolicyVersion and TaxTreatment persistence plus PostgreSQL constraints and immutable-published enforcement.
+3. Implement canonical draft create/update/validate application services and version allocation/revision tests.
+4. Implement publish/retire confirmation payload validators, summaries and atomic executors using the existing confirmation evidence lifecycle.
+5. Implement read/list MCP adapters and mutation preparation adapters with exact allowlists.
+6. Extend OAuth scope provisioning/issuance/refresh tests and production-shaped composition allowlists.
+7. Run PostgreSQL concurrency, idempotency, confirmation replay, audit rollback, historical Quote and temporal interval tests.
+8. Keep MCP publication and production activation separate: implementation, adapter tests, production-shaped composition tests and production enablement are independent gates.
+
+No capability, permission, OAuth scope, schema, migration, production route, policy publication, deployment or activation is created by this documentation change.
