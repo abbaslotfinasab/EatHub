@@ -37,6 +37,7 @@ from capabilities.types import (
     ConfirmationMode,
     Effect,
     ExecutionContext,
+    IdempotencyMode,
 )
 
 
@@ -133,22 +134,36 @@ class McpCapabilityAdapter:
         _ctx: ServerRequestContext,
         _params: PaginatedRequestParams | None,
     ) -> ListToolsResult:
-        tools = [
-            Tool(
-                name=name,
-                title=definition.summary,
-                description=definition.description,
-                input_schema=deepcopy(dict(definition.input_schema)),
-                output_schema=deepcopy(dict(definition.output_schema)),
-                annotations=ToolAnnotations(
-                    read_only_hint=definition.effect == Effect.READ,
-                    destructive_hint=definition.effect == Effect.WRITE,
-                    idempotent_hint=False,
-                    open_world_hint=False,
-                ),
+        tools = []
+        for name, definition in sorted(self._published.items()):
+            input_schema = deepcopy(dict(definition.input_schema))
+            if definition.idempotency != IdempotencyMode.NOT_APPLICABLE:
+                input_schema.setdefault("properties", {})["idempotency_key"] = {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Opaque operation key used only for safe retry and deduplication.",
+                }
+                if definition.idempotency == IdempotencyMode.REQUIRED:
+                    required = list(input_schema.get("required", []))
+                    if "idempotency_key" not in required:
+                        required.append("idempotency_key")
+                    input_schema["required"] = required
+            tools.append(
+                Tool(
+                    name=name,
+                    title=definition.summary,
+                    description=definition.description,
+                    input_schema=input_schema,
+                    output_schema=deepcopy(dict(definition.output_schema)),
+                    annotations=ToolAnnotations(
+                        read_only_hint=definition.effect == Effect.READ,
+                        destructive_hint=definition.effect == Effect.WRITE,
+                        idempotent_hint=definition.idempotency != IdempotencyMode.NOT_APPLICABLE,
+                        open_world_hint=False,
+                    ),
+                )
             )
-            for name, definition in sorted(self._published.items())
-        ]
         return ListToolsResult(tools=tools)
 
     async def call_tool(
@@ -211,6 +226,14 @@ class McpCapabilityAdapter:
             # trusted invocation envelope, and never pass them to domain DTOs.
             invocation_arguments = dict(arguments)
             supplied_idempotency_key = invocation_arguments.pop("idempotency_key", None)
+            if (
+                definition.idempotency == IdempotencyMode.REQUIRED
+                and supplied_idempotency_key is None
+            ):
+                raise CapabilityError(
+                    "IDEMPOTENCY_KEY_REQUIRED",
+                    "An idempotency key is required for this operation.",
+                )
             if supplied_idempotency_key is not None:
                 if (
                     not isinstance(supplied_idempotency_key, str)
