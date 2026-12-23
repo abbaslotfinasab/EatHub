@@ -2,8 +2,9 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
+from unittest import skipUnless
 
 from accounts.models import Business, User
 from products.models import Menu, MenuItem
@@ -16,11 +17,6 @@ class TaxPolicyPersistenceTests(TestCase):
             email="tax-owner@example.test",
             password="not-a-real-password",
             name="Tax Owner",
-        )
-        self.other_owner = User.objects.create_user(
-            email="other-tax-owner@example.test",
-            password="not-a-real-password",
-            name="Other Owner",
         )
         self.business = Business.objects.create(name="Tax Business")
         self.other_business = Business.objects.create(name="Other Tax Business")
@@ -54,6 +50,7 @@ class TaxPolicyPersistenceTests(TestCase):
         self.assertEqual(profile.jurisdiction_code, "FR")
         self.assertEqual(profile.revision, 1)
 
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
     def test_category_code_and_business_are_immutable(self):
         self.category.display_name = "Updated label"
         self.category.save(update_fields=["display_name", "updated_at"])
@@ -65,6 +62,7 @@ class TaxPolicyPersistenceTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             TaxCategory.objects.filter(pk=self.category.pk).update(code="REDUCED")
 
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
     def test_tax_treatment_requires_same_business(self):
         foreign_category = TaxCategory.objects.create(
             business=self.other_business,
@@ -125,6 +123,7 @@ class TaxPolicyPersistenceTests(TestCase):
         self.assertEqual(treatment.treatment_kind, TaxTreatment.Kind.EXEMPT)
         self.assertIsNone(treatment.rate)
 
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
     def test_category_and_policy_versions_are_retained(self):
         with self.assertRaises(ValidationError):
             self.category.delete()
@@ -136,6 +135,7 @@ class TaxPolicyPersistenceTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             TaxPolicyVersion.objects.filter(pk=self.policy.pk).delete()
 
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
     def test_published_policy_and_treatments_are_immutable(self):
         treatment = TaxTreatment.objects.create(
             policy_version=self.policy,
@@ -167,6 +167,7 @@ class TaxPolicyPersistenceTests(TestCase):
                 jurisdiction_code="DE"
             )
 
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
     def test_menu_item_tax_category_must_match_business(self):
         menu = Menu.objects.create(
             business=self.business,
