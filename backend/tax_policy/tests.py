@@ -51,7 +51,6 @@ class TaxPolicyPersistenceTests(TestCase):
         self.assertEqual(profile.revision, 1)
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
-    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
     def test_profile_jurisdiction_change_requires_next_revision_and_cannot_move_tenants(self):
         profile = TaxProfile.objects.create(
             business=self.business,
