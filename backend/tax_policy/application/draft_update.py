@@ -55,12 +55,12 @@ class UpdateTaxPolicyDraft:
         expected_revision: int, effective_from, effective_to,
         change_reason: str, treatments: list[dict],
     ) -> UpdatedTaxPolicyDraft:
-        if not isinstance(expected_revision, int) or expected_revision < 1:
+        if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 1:
             raise InvalidTaxPolicyDraftUpdateError("expected_revision must be a positive integer.")
-        if effective_from.utcoffset() is None:
+        if effective_from is None or not hasattr(effective_from, "utcoffset") or effective_from.utcoffset() is None:
             raise InvalidTaxPolicyDraftUpdateError("effective_from must include a timezone.")
         if effective_to is not None:
-            if effective_to.utcoffset() is None or effective_to <= effective_from:
+            if not hasattr(effective_to, "utcoffset") or effective_to.utcoffset() is None or effective_to <= effective_from:
                 raise InvalidTaxPolicyDraftUpdateError("effective_to must be timezone-aware and later than effective_from.")
         if not isinstance(change_reason, str) or not change_reason.strip() or len(change_reason.strip()) > 500:
             raise InvalidTaxPolicyDraftUpdateError("change_reason must contain 1 to 500 characters.")
@@ -88,13 +88,13 @@ class UpdateTaxPolicyDraft:
                 raise InvalidTaxPolicyDraftUpdateError("rounding_precision must be between 0 and 6.")
             rate = item["rate"]
             if kind == "taxable":
-                if not isinstance(rate, str):
+                if not isinstance(rate, str) or not rate or len(rate) > 32:
                     raise InvalidTaxPolicyDraftUpdateError("Taxable treatment requires a decimal rate string.")
                 try:
                     parsed_rate = Decimal(rate)
                 except (InvalidOperation, ValueError):
                     raise InvalidTaxPolicyDraftUpdateError("rate must be a valid decimal string.")
-                if not parsed_rate.is_finite() or parsed_rate < 0 or parsed_rate.as_tuple().exponent < -6:
+                if (\n                    not parsed_rate.is_finite() or parsed_rate < 0\n                    or parsed_rate.as_tuple().exponent < -6\n                    or len(parsed_rate.as_tuple().digits) > 9\n                    or (parsed_rate != 0 and parsed_rate.adjusted() > 2)\n                ):
                     raise InvalidTaxPolicyDraftUpdateError("rate must be finite, non-negative and have at most six decimal places.")
                 rate = format(parsed_rate, "f")
             elif rate is not None:
