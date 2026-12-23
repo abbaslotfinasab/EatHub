@@ -9,7 +9,6 @@
 Current order creation is a restaurant-authorized operation with tenant membership and ORDERS_CREATE; it is not a public customer checkout. Existing idempotency support is valuable and should be reused. No customer-facing quote-bound confirmation flow was identified.
 
 ## Decision
-
 Add a separate customer ordering use case, without weakening the existing restaurant order API.
 
 State machine:
@@ -31,14 +30,12 @@ Rules:
 - Customer pays the restaurant in person. EatHub does not collect payment or redirect the customer to an online gateway in V1; payment status is tracked separately from order status according to ADR-015.
 
 ## Consequences
-
 - Requires customer/session-scoped draft storage and quote/consent records.
 - Requires concurrency, expiry, price-change, duplicate-submit and replay tests.
 - No online payment provider integration is assumed for V1.
 - Customer-facing channel must present the quote summary, total, and pay-at-restaurant instruction before requesting confirmation.
 
 ## Rejected alternatives
-
 - Directly create an order from natural-language intent — rejected.
 - Trust LLM-calculated totals — rejected.
 - Reuse restaurant-authorized create endpoint as public checkout — rejected.
@@ -46,3 +43,15 @@ Rules:
 - Redirect customer to an EatHub online payment gateway in V1 — rejected by the confirmed product scope.
 
 No schema change or endpoint is authorized by this ADR alone.
+
+## Confirmed V1 tax and menu-price policy
+
+- Menu item prices are **tax-exclusive**: the stored/displayed menu price is the base price before tax.
+- EatHub calculates tax server-side while creating the immutable Quote and adds it to the applicable taxable base. Tax is not embedded in the menu price.
+- The customer-visible quote must itemize the base amount, tax amount and final payable total; the exact quote shown is what the customer must explicitly accept.
+- Tax classification is per menu item. A restaurant configures tax rates/policies for its supported item tax categories; order-type-specific treatment may apply only where the restaurant has explicitly configured it.
+- A missing tax category or missing applicable tax policy is not equivalent to a zero rate. Quote creation must fail closed rather than silently omit tax.
+- An explicit zero-rate/exempt category is valid only when deliberately configured by the restaurant.
+- Tax is calculated by EatHub using exact decimal/minor-unit arithmetic. The LLM, adapter and client cannot supply or override tax rates, tax amounts or totals.
+- Tax rounding mode, allocation of order-level discounts across taxable categories, and any legal/jurisdictional edge cases remain implementation decisions requiring explicit policy and tests; they must not be guessed.
+- This records the product policy only. It does not authorize runtime exposure, migration, production activation or deployment.
