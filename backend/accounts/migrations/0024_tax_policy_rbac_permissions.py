@@ -36,22 +36,10 @@ def grant_tax_policy_permissions(apps, schema_editor):
 
 
 def reverse_tax_policy_permissions(apps, schema_editor):
-    Permission = apps.get_model("accounts", "Permission")
-    RolePermission = apps.get_model("accounts", "RolePermission")
-    database = schema_editor.connection.alias
-
-    permissions = Permission.objects.using(database).filter(
-        code__in=TAX_POLICY_PERMISSIONS,
-    )
-    RolePermission.objects.using(database).filter(
-        permission__in=permissions,
-        role__code="OWNER",
-        role__is_system=True,
-        role__business__isnull=False,
-    ).delete()
-
-    # Keep the permission catalog rows on reverse: an operator may have
-    # assigned one to a custom role after this migration was applied.
+    # Deliberately preserve both grants and catalog rows. There is no reliable
+    # way to distinguish assignments created by this migration from later
+    # operator-managed assignments, so reversal must not revoke permissions.
+    return None
 
 
 class Migration(migrations.Migration):
