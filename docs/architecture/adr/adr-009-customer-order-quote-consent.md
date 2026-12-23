@@ -66,3 +66,12 @@ No schema change or endpoint is authorized by this ADR alone.
 - Taxable bases are calculated after discount allocation, then aggregated by each distinct applicable tax treatment. Tax is calculated and rounded once per treatment aggregate, as already confirmed.
 - The server owns promotion rules, eligible lines, allocation, tax bases and totals. Client/model/adapter-supplied discount amounts or allocations are never authoritative.
 - This decision defines allocation mechanics only. It does not create a promotion engine, invent eligibility rules, choose a rounding mode, or authorize runtime/migration/production activation.
+
+## Confirmed V1 tax rounding policy configuration boundary (2026-12-23)
+
+- The rounding mode and precision are not global EatHub constants. They are explicit, versioned fields of the applicable restaurant tax policy, scoped to the relevant tax jurisdiction/treatment.
+- The policy must define the rounding mode and precision required by the applicable jurisdiction and treatment. EatHub must validate that the configuration is complete and supported before quote calculation.
+- If jurisdiction, rounding mode or precision is missing, ambiguous or unsupported, quote creation fails closed. The system must not silently default to HALF_UP, HALF_EVEN, currency minor units, or a provider/runtime default.
+- The already-approved calculation sequence remains: apply discounts; group post-discount taxable bases by distinct tax treatment; calculate tax on each aggregate; apply that treatment's configured rounding mode/precision once to the aggregate result.
+- The immutable Quote records the exact tax-policy version and rounding configuration used, so consent and later audit can reproduce the amount.
+- This establishes the configuration boundary, not a universal rounding mode or a jurisdictional legal determination. Each restaurant's applicable policy must be explicitly configured and reviewed before quote capability release.
