@@ -39,7 +39,6 @@ INPUT_PREPARE_SCHEMA = {
         "policy_version_id",
         "expected_revision",
         "expected_digest",
-        "idempotency_key",
         "effective_to",
     ],
     "properties": {
@@ -47,7 +46,6 @@ INPUT_PREPARE_SCHEMA = {
         "policy_version_id": {"type": "integer", "minimum": 1},
         "expected_revision": {"type": "integer", "minimum": 1},
         "expected_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 200},
         "effective_to": {"type": ["string", "null"], "format": "date-time"},
     },
 }
@@ -146,7 +144,7 @@ def build_prepare_tax_policy_confirmation_capability(
                 action=payload["action"],
                 expected_revision=payload["expected_revision"],
                 expected_digest=payload["expected_digest"],
-                idempotency_key=payload["idempotency_key"],
+                idempotency_key=context.idempotency_key or "",
                 now=__import__("django.utils.timezone", fromlist=["now"]).now(),
                 requested_effective_to=effective_to,
             )
@@ -200,7 +198,7 @@ def build_execute_tax_policy_confirmation_capability(
                 actor_id=actor_id,
                 action=payload["action"],
                 challenge=payload["challenge"],
-                idempotency_key=payload["idempotency_key"],
+                idempotency_key=context.idempotency_key or "",
                 now=__import__("django.utils.timezone", fromlist=["now"]).now(),
             )
         except TaxPolicyConfirmationConflictError:
