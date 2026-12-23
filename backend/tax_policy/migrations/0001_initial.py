@@ -320,7 +320,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="taxpolicyversion",
-            constraint=models.CheckConstraint(condition=models.Q(jurisdiction_code=Upper("jurisdiction_code")) & ~models.Q(jurisdiction_code=""), name="tax_policy_jurisdiction_norm_ck"),
+            constraint=models.CheckConstraint(condition=models.Q(jurisdiction_code__regex=r"^[A-Z]{2}(-[A-Z0-9]{1,8}){0,3}$"), name="tax_policy_jurisdiction_norm_ck"),
         ),
         migrations.AddConstraint(
             model_name="taxpolicyversion",
