@@ -4,6 +4,9 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
+from capabilities.confirmation import ConfirmationEvidenceService
+from capabilities.types import ActorContext, ActorType, TenantContext, payload_digest
+
 from accounts.models import Business, User
 from accounts.services.business_service import BusinessService
 from tax_policy.application.draft_lifecycle import (
@@ -128,6 +131,40 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
                 event_type=TaxPolicyAuditEvent.EventType.PUBLISHED,
             ).count(),
             1,
+        )
+
+    def test_eathub_confirmation_persists_only_internal_reference_not_secret(self):
+        prepared = self._prepare_publish()
+        actor = ActorContext(
+            actor_type=ActorType.RESTAURANT_MEMBER,
+            actor_id=str(self.owner.pk),
+            permissions=frozenset({"tax.policy.publish"}),
+        )
+        tenant = TenantContext(business_id=str(self.business.pk))
+        payload = {
+            "action": "publish",
+            "confirmation_id": prepared.confirmation_id,
+        }
+        locator, confirmation = ConfirmationEvidenceService().issue(
+            capability_id="tax_policy.execute_lifecycle_confirmation",
+            version="1.0.0",
+            input_digest=payload_digest(payload),
+            execution_payload=payload,
+            actor=actor,
+            tenant=tenant,
+        )
+        self.assertTrue(locator)
+        self.assertEqual(confirmation.execution_payload, payload)
+        self.assertNotIn("challenge", confirmation.execution_payload)
+        self.assertEqual(
+            confirmation.operation_summary,
+            {
+                "title": "Publish Tax Policy",
+                "policy_version": 1,
+                "jurisdiction": "DE",
+                "effective_from": "2027-01-01T00:00:00+00:00",
+                "effective_to": None,
+            },
         )
 
     def test_expired_challenge_cannot_publish(self):
