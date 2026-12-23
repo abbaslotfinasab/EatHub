@@ -53,5 +53,6 @@ No schema change or endpoint is authorized by this ADR alone.
 - A missing tax category or missing applicable tax policy is not equivalent to a zero rate. Quote creation must fail closed rather than silently omit tax.
 - An explicit zero-rate/exempt category is valid only when deliberately configured by the restaurant.
 - Tax is calculated by EatHub using exact decimal/minor-unit arithmetic. The LLM, adapter and client cannot supply or override tax rates, tax amounts or totals.
-- Tax rounding mode, allocation of order-level discounts across taxable categories, and any legal/jurisdictional edge cases remain implementation decisions requiring explicit policy and tests; they must not be guessed.
+- **Tax rounding granularity is confirmed:** aggregate the taxable base for each distinct applicable tax treatment (tax category plus any explicitly configured order-type override/rate), calculate tax once for that aggregate, and round once at the category/treatment total. Do not round tax separately per menu item and then sum those rounded values.
+- The jurisdictionally applicable rounding mode and precision must still be explicitly configured/validated; this decision does not silently select HALF_UP, HALF_EVEN or another mode. Discount allocation across taxable categories and jurisdiction-specific edge cases also remain open and require explicit policy and tests; they must not be guessed.
 - This records the product policy only. It does not authorize runtime exposure, migration, production activation or deployment.
