@@ -8,7 +8,7 @@ def install_append_only_guard(apps, schema_editor):
         return
     schema_editor.execute("""
         CREATE OR REPLACE FUNCTION tax_policy_audit_immutable_guard()
-        RETURNS trigger LANGUAGE plpgsql AS $
+        RETURNS trigger LANGUAGE plpgsql AS $function$
         DECLARE
             policy_business_id bigint;
         BEGIN
@@ -26,7 +26,7 @@ def install_append_only_guard(apps, schema_editor):
             RAISE EXCEPTION 'Tax Policy audit events are append-only'
                 USING ERRCODE = '55000';
         END;
-        $;
+        $function$;
     """)
     schema_editor.execute("""
         CREATE TRIGGER tax_policy_audit_immutable
