@@ -52,6 +52,15 @@ class TaxProfile(BaseModel):
             })
 
     def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding:
+            previous = type(self).objects.get(pk=self.pk)
+            if previous.business_id != self.business_id:
+                raise ValidationError("A tax profile cannot move between Businesses.")
+            if previous.jurisdiction_code != self.jurisdiction_code:
+                if self.revision != previous.revision + 1:
+                    raise ValidationError("Changing jurisdiction requires the next profile revision.")
+            elif self.revision != previous.revision:
+                raise ValidationError("Tax profile revisions must advance only when jurisdiction changes.")
         self.full_clean()
         return super().save(*args, **kwargs)
 
