@@ -101,6 +101,9 @@ class TaxCategory(BaseModel):
         if not self.display_name or not self.display_name.strip():
             raise ValidationError({"display_name": "A display name is required."})
 
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Tax categories are retained; retire them instead of deleting.")
+
     def save(self, *args, **kwargs):
         if self.pk and not self._state.adding:
             previous = type(self).objects.only("business_id", "code").get(pk=self.pk)
@@ -209,6 +212,9 @@ class TaxPolicyVersion(BaseModel):
             })
         if not self.change_reason or not self.change_reason.strip():
             raise ValidationError({"change_reason": "A change reason is required."})
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Tax policy versions are retained for audit and historical quote references.")
 
     def save(self, *args, **kwargs):
         if self.pk and not self._state.adding:
