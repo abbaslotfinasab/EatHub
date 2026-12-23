@@ -75,3 +75,6 @@ No schema change or endpoint is authorized by this ADR alone.
 - The already-approved calculation sequence remains: apply discounts; group post-discount taxable bases by distinct tax treatment; calculate tax on each aggregate; apply that treatment's configured rounding mode/precision once to the aggregate result.
 - The immutable Quote records the exact tax-policy version and rounding configuration used, so consent and later audit can reproduce the amount.
 - This establishes the configuration boundary, not a universal rounding mode or a jurisdictional legal determination. Each restaurant's applicable policy must be explicitly configured and reviewed before quote capability release.
+
+
+Detailed restaurant tax-policy scope, immutable versioning, category/treatment resolution, jurisdictional rounding configuration and Quote snapshot requirements are defined in ADR-016.
