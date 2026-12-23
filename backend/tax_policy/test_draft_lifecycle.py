@@ -343,3 +343,20 @@ class TaxPolicyDraftUpdateTests(TestCase):
         self.policy.save()
         with self.assertRaises(TaxPolicyDraftConflictError):
             self._execute()
+
+    def test_unhashable_or_non_string_treatment_values_are_rejected(self):
+        malformed = [dict(self.treatments[0], order_type=[])]
+        with self.assertRaises(InvalidTaxPolicyDraftUpdateError):
+            self._execute(treatments=malformed)
+
+    def test_rate_precision_and_integer_capacity_match_storage_contract(self):
+        for invalid_rate in ("0.1234567", "1000", "1e100"):
+            malformed = [dict(item, rate=invalid_rate) for item in self.treatments]
+            with self.subTest(rate=invalid_rate):
+                with self.assertRaises(InvalidTaxPolicyDraftUpdateError):
+                    self._execute(treatments=malformed)
+
+    def test_treatment_count_is_bounded(self):
+        oversized = self.treatments * 501
+        with self.assertRaises(InvalidTaxPolicyDraftUpdateError):
+            self._execute(treatments=oversized)
