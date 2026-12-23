@@ -126,7 +126,7 @@ class TaxPolicyLifecycleCapabilityTests(TestCase):
         self.assertEqual(definition.effect, Effect.WRITE)
         self.assertEqual(definition.risk, Risk.HIGH)
         self.assertEqual(definition.confirmation, ConfirmationMode.EXPLICIT_USER)
-        self.assertEqual(definition.idempotency, IdempotencyMode.REQUIRED)
+        self.assertEqual(definition.idempotency, IdempotencyMode.SERVER_DEDUPLICATED)
         payload = {
             "action": "publish",
             "confirmation_id": 91,
