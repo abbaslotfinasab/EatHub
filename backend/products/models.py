@@ -61,6 +61,15 @@ class MenuItem(BaseModel):
 
     is_available = models.BooleanField(default=True)
 
+    # Nullable for legacy compatibility; quote creation must reject unassigned items.
+    tax_category = models.ForeignKey(
+        "tax_policy.TaxCategory",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="menu_items",
+    )
+
 
 class Order(BaseModel):
 
