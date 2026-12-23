@@ -1,0 +1,141 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+from unittest.mock import Mock
+
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
+from django.test import TestCase
+from django.test.utils import skipUnlessDBFeature
+
+from accounts.models import Business, User
+from tax_policy.application.draft_lifecycle import (
+    CreateTaxPolicyDraft,
+    InvalidTaxPolicyDraftError,
+    TaxProfileNotConfiguredError,
+    ValidateTaxPolicyDraft,
+)
+from tax_policy.infrastructure.django.draft_repository import DjangoTaxPolicyDraftRepository
+from tax_policy.models import TaxCategory, TaxPolicyAuditEvent, TaxPolicyVersion, TaxProfile, TaxTreatment
+
+
+class TaxPolicyDraftCreationTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="draft-owner@example.test", password="not-real", name="Owner"
+        )
+        self.business = Business.objects.create(name="Draft Cafe")
+        self.repository = DjangoTaxPolicyDraftRepository()
+        self.use_case = CreateTaxPolicyDraft(self.repository)
+
+    def test_create_allocates_first_version_and_records_audit_atomically(self):
+        TaxProfile.objects.create(
+            business=self.business, jurisdiction_code="FR", configured_by=self.owner
+        )
+        result = self.use_case.execute(
+            business_id=self.business.pk, actor_id=self.owner.pk,
+            effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            change_reason="Initial tax policy",
+        )
+        self.assertEqual(result.version, 1)
+        self.assertEqual(result.jurisdiction_code, "FR")
+        event = TaxPolicyAuditEvent.objects.get(policy_version_id=result.policy_version_id)
+        self.assertEqual(event.event_type, TaxPolicyAuditEvent.EventType.DRAFT_CREATED)
+        self.assertEqual(event.actor_id, self.owner.pk)
+
+    def test_business_without_explicit_tax_profile_fails_closed(self):
+        with self.assertRaises(TaxProfileNotConfiguredError):
+            self.use_case.execute(
+                business_id=self.business.pk, actor_id=self.owner.pk,
+                effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+                change_reason="No inferred jurisdiction",
+            )
+        self.assertFalse(TaxPolicyVersion.objects.filter(business=self.business).exists())
+
+    def test_naive_effective_time_and_blank_reason_are_rejected(self):
+        with self.assertRaises(InvalidTaxPolicyDraftError):
+            self.use_case.execute(
+                business_id=self.business.pk, actor_id=self.owner.pk,
+                effective_from=datetime(2027, 1, 1),
+                change_reason="Reason",
+            )
+        with self.assertRaises(InvalidTaxPolicyDraftError):
+            self.use_case.execute(
+                business_id=self.business.pk, actor_id=self.owner.pk,
+                effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+                change_reason="  ",
+            )
+
+    def test_missing_business_fails_closed(self):
+        with self.assertRaises(Exception):
+            self.use_case.execute(
+                business_id=999999, actor_id=self.owner.pk,
+                effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+                change_reason="Missing business",
+            )
+
+
+class TaxPolicyDraftValidationTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="validate-owner@example.test", password="not-real", name="Owner"
+        )
+        self.business = Business.objects.create(name="Validate Cafe")
+        TaxProfile.objects.create(
+            business=self.business, jurisdiction_code="FR", configured_by=self.owner
+        )
+        self.policy = TaxPolicyVersion.objects.create(
+            business=self.business, version=1, jurisdiction_code="FR",
+            effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            change_reason="Draft", created_by=self.owner,
+        )
+        self.category = TaxCategory.objects.create(
+            business=self.business, code="STANDARD", display_name="Standard"
+        )
+        self.repository = DjangoTaxPolicyDraftRepository()
+        self.use_case = ValidateTaxPolicyDraft(self.repository)
+
+    def _add_complete_treatments(self):
+        for order_type in TaxTreatment.OrderType.values:
+            TaxTreatment.objects.create(
+                policy_version=self.policy, tax_category=self.category,
+                order_type=order_type, treatment_kind=TaxTreatment.Kind.TAXABLE,
+                rate=Decimal("0.200000"),
+                rounding_mode=TaxTreatment.RoundingMode.HALF_UP,
+                rounding_precision=2,
+            )
+
+    def test_incomplete_coverage_fails_with_actionable_errors(self):
+        result = self.use_case.execute(
+            business_id=self.business.pk, policy_version_id=self.policy.pk,
+            expected_revision=1,
+        )
+        self.assertFalse(result.valid)
+        self.assertIsNone(result.content_digest)
+        self.assertTrue(any("dine_in" in error for error in result.errors))
+
+    def test_complete_policy_returns_stable_digest_without_mutating_draft(self):
+        self._add_complete_treatments()
+        result = self.use_case.execute(
+            business_id=self.business.pk, policy_version_id=self.policy.pk,
+            expected_revision=1,
+        )
+        self.assertTrue(result.valid, result.errors)
+        self.assertEqual(len(result.content_digest), 64)
+        self.policy.refresh_from_db()
+        self.assertEqual(self.policy.content_digest, "")
+        self.assertEqual(self.policy.revision, 1)
+
+    def test_stale_revision_is_rejected(self):
+        with self.assertRaises(Exception):
+            self.use_case.execute(
+                business_id=self.business.pk, policy_version_id=self.policy.pk,
+                expected_revision=2,
+            )
+
+    def test_foreign_tenant_policy_is_not_disclosed(self):
+        other = Business.objects.create(name="Other")
+        with self.assertRaises(Exception):
+            self.use_case.execute(
+                business_id=other.pk, policy_version_id=self.policy.pk,
+                expected_revision=1,
+            )
