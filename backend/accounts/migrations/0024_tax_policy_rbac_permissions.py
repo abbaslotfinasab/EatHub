@@ -50,12 +50,8 @@ def reverse_tax_policy_permissions(apps, schema_editor):
         role__business__isnull=False,
     ).delete()
 
-    # Keep any permission that an operator assigned to a non-owner/custom role.
-    for permission in permissions.iterator():
-        if not RolePermission.objects.using(database).filter(
-            permission_id=permission.pk,
-        ).exists():
-            permission.delete(using=database)
+    # Keep the permission catalog rows on reverse: an operator may have
+    # assigned one to a custom role after this migration was applied.
 
 
 class Migration(migrations.Migration):
