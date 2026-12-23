@@ -51,6 +51,30 @@ class TaxPolicyPersistenceTests(TestCase):
         self.assertEqual(profile.revision, 1)
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
+    def test_profile_jurisdiction_change_requires_next_revision_and_cannot_move_tenants(self):
+        profile = TaxProfile.objects.create(
+            business=self.business,
+            jurisdiction_code="FR",
+            configured_by=self.owner,
+        )
+
+        profile.jurisdiction_code = "US-CA"
+        with self.assertRaises(ValidationError):
+            profile.save()
+
+        profile.refresh_from_db()
+        profile.jurisdiction_code = "US-CA"
+        profile.revision = 2
+        profile.save()
+        self.assertEqual(profile.revision, 2)
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            TaxProfile.objects.filter(pk=profile.pk).update(jurisdiction_code="DE")
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            TaxProfile.objects.filter(pk=profile.pk).update(business=self.other_business)
+
     def test_category_code_and_business_are_immutable(self):
         self.category.display_name = "Updated label"
         self.category.save(update_fields=["display_name", "updated_at"])
