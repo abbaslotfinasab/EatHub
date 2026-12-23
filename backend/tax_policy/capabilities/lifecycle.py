@@ -56,12 +56,13 @@ OUTPUT_PREPARE_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["challenge", "action", "policy_version_id", "expires_at"],
+    "required": ["challenge", "action", "policy_version_id", "expires_at", "idempotency_key"],
     "properties": {
         "challenge": {"type": "string", "minLength": 32, "maxLength": 256},
         "action": {"type": "string", "enum": ["publish", "retire"]},
         "policy_version_id": {"type": "integer", "minimum": 1},
         "expires_at": {"type": "string", "format": "date-time"},
+        "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 200},
     },
 }
 
@@ -159,6 +160,7 @@ def build_prepare_tax_policy_confirmation_capability(
             "action": result.action,
             "policy_version_id": result.policy_version_id,
             "expires_at": result.expires_at.isoformat(),
+            "idempotency_key": context.idempotency_key,
         }
 
     return CapabilityDefinition(
