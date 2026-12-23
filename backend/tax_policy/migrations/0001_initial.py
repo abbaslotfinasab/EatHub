@@ -30,12 +30,12 @@ def install_tax_policy_guards(apps, schema_editor):
 
     schema_editor.execute("""
         CREATE OR REPLACE FUNCTION tax_policy_category_delete_guard()
-        RETURNS trigger LANGUAGE plpgsql AS $
+        RETURNS trigger LANGUAGE plpgsql AS $func$
         BEGIN
             RAISE EXCEPTION 'Tax categories are retained; retire them instead of deleting'
                 USING ERRCODE = '55000';
         END;
-        $;
+        $func$;
     """)
     schema_editor.execute("""
         CREATE TRIGGER tax_policy_category_no_delete
