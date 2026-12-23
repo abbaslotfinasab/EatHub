@@ -23,7 +23,7 @@ Inspected on develop; these are current-code observations, not desired behavior.
 
 - backend/products/models.py defines Order, OrderItem, Menu and MenuItem.
 - Order belongs to a Business, optionally references a CRM Customer, and stores table as a nullable integer. This integer is not a validated TableSession reference and is not authorization.
-- Order stores subtotal, discount, tax and total_amount as Decimal fields with two decimal places. No currency field was found on the inspected Order model.
+- Order stores subtotal, discount, tax and total_amount as Decimal fields with two decimal places. PR #463 adds a nullable immutable ISO-4217 currency snapshot to Order; NULL means the business currency was not configured when the order was created. Legacy rows are not backfilled or assigned an inferred currency.
 - OrderItem stores menu-item name, quantity, unit price, total price and optional notes. The menu-item FK may become null; name and catalog identity snapshots preserve some historical context.
 - MenuItem.price is Decimal with two decimal places. The inspected products models have is_available but no first-class modifier/variant model.
 - No persisted draft, immutable quote, quote version/hash, quote expiry, consent evidence, customer first/last/phone snapshot, or unique quote-to-order relation was found on the inspected models.
@@ -102,14 +102,15 @@ Order commit and durable order-submitted event intent share one database transac
 
 ## 5. Open decisions — do not silently guess
 
-1. Currency: choose a supported currency policy for each business/order and document its minor-unit exponent. Decimal(…, 2) does not establish a currency.
-2. Quote lifetime: select a bounded configurable TTL after product/restaurant workflow review. No arbitrary duration is approved here.
-3. Draft lifetime: define expiry/cleanup and whether one TableSession may have multiple active drafts.
-4. Tax/discount semantics: verify current calculation and business configuration before deciding inclusive/exclusive tax and discount allocation.
-5. Phone verification: immutable contact snapshot is required; whether OTP is mandatory is separate. Entered phone is not proof of account ownership.
-6. Cross-channel handoff: only through trusted ARCH-07.07 mechanism; account linking remains governed by ARCH-07.06.
-7. Cancellation: define customer cancellation cutoffs and restaurant override permissions against current lifecycle and inventory reservation behavior.
-8. Consent UX: each provider must supply explicit user confirmation. Model summary of intent is not consent evidence.
+1. Quote lifetime: select a bounded configurable TTL after product/restaurant workflow review. No arbitrary duration is approved here.
+2. Draft lifetime: define expiry/cleanup and whether one TableSession may have multiple active drafts.
+3. Tax/discount semantics: verify current calculation and business configuration before deciding inclusive/exclusive tax and discount allocation.
+4. Phone verification: immutable contact snapshot is required; whether OTP is mandatory is separate. Entered phone is not proof of account ownership.
+5. Cross-channel handoff: only through trusted ARCH-07.07 mechanism; account linking remains governed by ARCH-07.06.
+6. Cancellation: define customer cancellation cutoffs and restaurant override permissions against current lifecycle and inventory reservation behavior.
+7. Consent UX: each provider must supply explicit user confirmation. Model summary of intent is not consent evidence.
+
+Currency decision: currency is configured independently per Business, with no global default or locale/phone/IP inference. An empty Business.currency_code is explicitly unconfigured and quote creation must fail closed. Order.currency_code snapshots the configured currency at order creation and is immutable; legacy NULL values remain unknown. The current two-decimal order/menu amount fields support only currencies whose ISO-4217 minor-unit exponent is 2. Zero- and three-minor-unit currencies must remain unavailable for order creation until the full money precision path is upgraded.
 
 ## 6. Non-goals and rollout gates
 
