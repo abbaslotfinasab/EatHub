@@ -194,3 +194,73 @@ class InventoryMasterPermissionMigrationForwardTests(TransactionTestCase):
         with connection.schema_editor() as schema_editor:
             operation.code(apps, schema_editor)
         self.assertEqual((Permission.objects.count(), RolePermission.objects.count()), counts)
+
+
+class TaxPolicyPermissionMigrationTests(SimpleTestCase):
+    def test_tax_policy_permission_migration_has_a_scoped_reverse(self):
+        migration_module = import_module(
+            "accounts.migrations.0024_tax_policy_rbac_permissions"
+        )
+        operation = migration_module.Migration.operations[0]
+
+        self.assertIsNotNone(operation.reverse_code)
+
+
+class TaxPolicyPermissionMigrationForwardTests(TransactionTestCase):
+    reset_sequences = True
+
+    def test_permissions_are_granted_only_to_system_business_owners_and_are_idempotent(self):
+        migration_module = import_module(
+            "accounts.migrations.0024_tax_policy_rbac_permissions"
+        )
+        business = Business.objects.create(name="Tax policy permission business")
+        owner = Role.objects.create(
+            business=business, name="Owner", code="OWNER", is_system=True
+        )
+        manager = Role.objects.create(
+            business=business, name="Manager", code="MANAGER", is_system=True
+        )
+        custom_owner = Role.objects.create(
+            business=business, name="Custom owner", code="OWNER", is_system=False
+        )
+        global_owner = Role.objects.create(
+            business=None, name="Global owner", code="OWNER", is_system=True
+        )
+        unrelated = Permission.objects.create(
+            name="Unrelated permission", code="test.tax_policy_unrelated"
+        )
+        RolePermission.objects.create(role=custom_owner, permission=unrelated)
+
+        operation = migration_module.Migration.operations[0]
+        with connection.schema_editor() as schema_editor:
+            operation.code(apps, schema_editor)
+
+        expected = set(migration_module.TAX_POLICY_PERMISSIONS)
+        owner_codes = set(
+            owner.role_permissions.values_list("permission__code", flat=True)
+        )
+        self.assertSetEqual(owner_codes, expected)
+        self.assertFalse(manager.role_permissions.exists())
+        self.assertSetEqual(
+            set(custom_owner.role_permissions.values_list("permission__code", flat=True)),
+            {unrelated.code},
+        )
+        self.assertFalse(global_owner.role_permissions.exists())
+
+        counts = (Permission.objects.count(), RolePermission.objects.count())
+        with connection.schema_editor() as schema_editor:
+            operation.code(apps, schema_editor)
+        self.assertEqual(
+            (Permission.objects.count(), RolePermission.objects.count()), counts
+        )
+
+        with connection.schema_editor() as schema_editor:
+            operation.reverse_code(apps, schema_editor)
+        self.assertFalse(
+            Permission.objects.filter(code__in=expected).exists()
+        )
+        self.assertTrue(
+            RolePermission.objects.filter(
+                role=custom_owner, permission=unrelated
+            ).exists()
+        )
