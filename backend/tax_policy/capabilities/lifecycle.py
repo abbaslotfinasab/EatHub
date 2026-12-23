@@ -20,6 +20,7 @@ from capabilities.types import (
     IdempotencyMode,
     Risk,
     TenantMode,
+    payload_digest,
 )
 from tax_policy.application.publication import (
     ExecuteTaxPolicyConfirmation,
@@ -56,9 +57,9 @@ OUTPUT_PREPARE_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["challenge", "action", "policy_version_id", "expires_at", "idempotency_key"],
+    "required": ["confirmation_id", "action", "policy_version_id", "expires_at", "idempotency_key"],
     "properties": {
-        "challenge": {"type": "string", "minLength": 32, "maxLength": 256},
+        "confirmation_id": {"type": "integer", "minimum": 1},
         "action": {"type": "string", "enum": ["publish", "retire"]},
         "policy_version_id": {"type": "integer", "minimum": 1},
         "expires_at": {"type": "string", "format": "date-time"},
@@ -70,10 +71,10 @@ INPUT_EXECUTE_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["action", "challenge"],
+    "required": ["action", "confirmation_id"],
     "properties": {
         "action": {"type": "string", "enum": ["publish", "retire"]},
-        "challenge": {"type": "string", "minLength": 32, "maxLength": 256},
+        "confirmation_id": {"type": "integer", "minimum": 1},
     },
 }
 
@@ -155,7 +156,7 @@ def build_prepare_tax_policy_confirmation_capability(
         except TaxPolicyConfirmationError:
             raise CapabilityError("VALIDATION_ERROR", "The Tax Policy confirmation request is invalid.")
         return {
-            "challenge": result.challenge,
+            "confirmation_id": result.confirmation_id,
             "action": result.action,
             "policy_version_id": result.policy_version_id,
             "expires_at": result.expires_at.isoformat(),
@@ -195,13 +196,28 @@ def build_execute_tax_policy_confirmation_capability(
     def handler(payload: Mapping[str, Any], context) -> Mapping[str, Any]:
         business_id = _trusted_positive_id(context.tenant.business_id, label="business")
         actor_id = _trusted_positive_id(context.actor.actor_id, label="actor")
+        evidence = context.confirmation
+        if (
+            evidence is None
+            or not evidence.matches(
+                capability_id="tax_policy.execute_lifecycle_confirmation",
+                version="1.0.0",
+                input_digest=payload_digest(payload),
+                actor=context.actor,
+                tenant=context.tenant,
+            )
+            or evidence.verified_by_actor_id != context.actor.actor_id
+        ):
+            raise CapabilityError(
+                "CONFIRMATION_REQUIRED",
+                "An authenticated EatHub confirmation is required before Tax Policy can change.",
+            )
         try:
             result = execute.execute(
                 business_id=business_id,
                 actor_id=actor_id,
                 action=payload["action"],
-                challenge=payload["challenge"],
-                idempotency_key=context.idempotency_key or "",
+                confirmation_id=payload["confirmation_id"],
                 now=timezone.now(),
             )
         except TaxPolicyConfirmationConflictError:
