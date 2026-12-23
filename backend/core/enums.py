@@ -53,6 +53,11 @@ class PermissionCode(models.TextChoices):
     # Business profile
     BUSINESS_PROFILE_UPDATE = "business.profile.update", "Update Business Profile"
 
+    # Tax policy
+    TAX_POLICY_VIEW = "tax.policy.view", "View Tax Policy"
+    TAX_POLICY_MANAGE = "tax.policy.manage", "Manage Tax Policy Drafts"
+    TAX_POLICY_PUBLISH = "tax.policy.publish", "Publish and Retire Tax Policy"
+
     # Employees
     EMPLOYEES_VIEW = "employees.view", "View Employees"
     EMPLOYEES_CREATE = "employees.create", "Create Employees"
