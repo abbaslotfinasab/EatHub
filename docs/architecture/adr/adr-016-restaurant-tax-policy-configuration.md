@@ -1,6 +1,6 @@
 # ADR-016: Versioned Restaurant Tax Policy Configuration
 
-- Status: Proposed — configuration boundary approved; implementation requires separate review
+- Status: Proposed — configuration boundary and logical data model approved; implementation requires separate review
 - Date: 2026-12-23
 - Related: ADR-009, ARCH-07.08, Business currency configuration (PR #462), Order currency snapshot (PR #463)
 
