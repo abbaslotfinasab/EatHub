@@ -9,7 +9,9 @@ from django.db import DatabaseError, close_old_connections, connection, transact
 from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
 from rest_framework.exceptions import ValidationError
 
-from accounts.infrastructure.django.business_profile_update_repository import DjangoBusinessProfileUpdateRepository
+from accounts.infrastructure.django.business_profile_update_repository import (
+    DjangoBusinessProfileUpdateRepository,
+)
 from accounts.models import Business, User
 from core.models import ActivityLog
 from products.application.create_order_data import CreateOrderData, CreateOrderItemData
