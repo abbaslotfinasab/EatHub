@@ -1,7 +1,6 @@
 """Transactional Django adapter for Tax Policy publication/retirement confirmation."""
 import hashlib
 import json
-import secrets
 from datetime import datetime
 
 from django.db import IntegrityError, transaction
@@ -116,13 +115,11 @@ class DjangoTaxPolicyPublicationRepository:
         # The row primary key is an opaque reference, not authorization.
         # Human approval is represented only by the separate authenticated
         # EatHub ConfirmationChallenge consumed by DjangoConfirmationExecutor.
-        internal_nonce = secrets.token_urlsafe(32)
         try:
             challenge = TaxPolicyConfirmationChallenge.objects.create(
                 business=business, policy_version=policy, actor_id=actor_id,
                 action=action, expected_revision=expected_revision,
                 expected_digest=expected_digest,
-                challenge_digest=hashlib.sha256(internal_nonce.encode()).hexdigest(),
                 idempotency_key_digest=idempotency_key_digest,
                 requested_effective_to=requested_effective_to,
                 expires_at=expires_at,
