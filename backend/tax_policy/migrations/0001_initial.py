@@ -9,6 +9,33 @@ def install_tax_policy_guards(apps, schema_editor):
         return
 
     schema_editor.execute("""
+        CREATE OR REPLACE FUNCTION tax_policy_profile_revision_guard()
+        RETURNS trigger LANGUAGE plpgsql AS $func$
+        BEGIN
+            IF NEW.business_id IS DISTINCT FROM OLD.business_id THEN
+                RAISE EXCEPTION 'A tax profile cannot move between Businesses'
+                    USING ERRCODE = '55000';
+            END IF;
+            IF NEW.jurisdiction_code IS DISTINCT FROM OLD.jurisdiction_code THEN
+                IF NEW.revision <> OLD.revision + 1 THEN
+                    RAISE EXCEPTION 'A jurisdiction change requires the next tax profile revision'
+                        USING ERRCODE = '23514';
+                END IF;
+            ELSIF NEW.revision <> OLD.revision THEN
+                RAISE EXCEPTION 'Tax profile revision can only advance with a jurisdiction change'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END;
+        $func$;
+    """)
+    schema_editor.execute("""
+        CREATE TRIGGER tax_policy_profile_revision_guard
+        BEFORE UPDATE ON tax_policy_profile
+        FOR EACH ROW EXECUTE FUNCTION tax_policy_profile_revision_guard();
+    """)
+
+    schema_editor.execute("""
         CREATE OR REPLACE FUNCTION tax_policy_category_identity_guard()
         RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -166,6 +193,7 @@ def remove_tax_policy_guards(apps, schema_editor):
     if schema_editor.connection.vendor != "postgresql":
         return
     for table, trigger, function in (
+        ("tax_policy_profile", "tax_policy_profile_revision_guard", "tax_policy_profile_revision_guard"),
         ("tax_policy_category", "tax_policy_category_identity_no_update", "tax_policy_category_identity_guard"),
         ("tax_policy_category", "tax_policy_category_no_delete", "tax_policy_category_delete_guard"),
         ("tax_policy_version", "tax_policy_version_content_no_update", "tax_policy_version_content_guard"),
