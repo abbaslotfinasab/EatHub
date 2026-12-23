@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import F, Q
+from django.db.models.functions import Upper
 
 from accounts.models import Business
 from core.models import BaseModel
@@ -35,6 +36,11 @@ class TaxProfile(BaseModel):
             models.CheckConstraint(
                 condition=Q(revision__gte=1),
                 name="tax_profile_revision_ck",
+            ),
+            models.CheckConstraint(
+                condition=Q(jurisdiction_code=Upper("jurisdiction_code"))
+                & ~Q(jurisdiction_code=""),
+                name="tax_profile_jurisdiction_norm_ck",
             ),
         ]
 
@@ -149,6 +155,11 @@ class TaxPolicyVersion(BaseModel):
             models.CheckConstraint(
                 condition=Q(version__gte=1) & Q(revision__gte=1),
                 name="tax_policy_version_revision_ck",
+            ),
+            models.CheckConstraint(
+                condition=Q(jurisdiction_code=Upper("jurisdiction_code"))
+                & ~Q(jurisdiction_code=""),
+                name="tax_policy_jurisdiction_norm_ck",
             ),
             models.CheckConstraint(
                 condition=Q(effective_to__isnull=True)
