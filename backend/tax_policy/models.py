@@ -408,7 +408,7 @@ class TaxPolicyAuditEvent(models.Model):
 
 
 class TaxPolicyConfirmationChallenge(models.Model):
-    """Short-lived, actor-bound, single-use authorization for publish/retire."""
+    """Short-lived, actor-bound prepared intent; never human approval evidence."""
 
     class Action(models.TextChoices):
         PUBLISH = "publish", "Publish"
