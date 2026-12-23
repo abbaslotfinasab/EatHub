@@ -2,6 +2,7 @@
 import hashlib
 import json
 import secrets
+from datetime import datetime
 
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
@@ -14,6 +15,8 @@ from tax_policy.application.publication import (
     TaxPolicyConfirmationError,
 )
 from tax_policy.models import (
+    TaxCategory,
+    TaxProfile,
     TaxPolicyAuditEvent,
     TaxPolicyConfirmationChallenge,
     TaxPolicyVersion,
@@ -22,8 +25,13 @@ from tax_policy.models import (
 
 
 def _draft_digest(policy) -> str:
+    profile = TaxProfile.objects.filter(business_id=policy.business_id).first()
+    if profile is None or profile.jurisdiction_code != policy.jurisdiction_code:
+        raise TaxPolicyConfirmationConflictError(
+            "The Business tax profile is missing or no longer matches the draft jurisdiction."
+        )
     categories = list(
-        policy.business.tax_categories.filter(is_active=True)
+        TaxCategory.objects.filter(business_id=policy.business_id, is_active=True)
         .order_by("code", "pk")
         .values("id", "code", "display_name")
     )
@@ -39,6 +47,17 @@ def _draft_digest(policy) -> str:
         item["category_id"] = item.pop("tax_category_id")
         if item["rate"] is not None:
             item["rate"] = format(item["rate"], "f")
+    category_ids = {item["id"] for item in categories}
+    coverage = {(item["category_id"], item["order_type"]) for item in treatments}
+    required = {
+        (category_id, order_type)
+        for category_id in category_ids
+        for order_type in ("dine_in", "takeaway", "delivery")
+    }
+    if not category_ids or coverage != required:
+        raise TaxPolicyConfirmationConflictError(
+            "The draft is not structurally valid for every active category and order type."
+        )
     canonical = {
         "business_id": policy.business_id,
         "version": policy.version,
@@ -128,7 +147,7 @@ class DjangoTaxPolicyPublicationRepository:
                 policy_version_id=result["policy_version_id"],
                 business_id=business_id, action=action, status=result["status"],
                 revision=result["revision"],
-                effective_from=timezone.datetime.fromisoformat(result["effective_from"]),
+                effective_from=datetime.fromisoformat(result["effective_from"]),
                 effective_to=(
                     timezone.datetime.fromisoformat(result["effective_to"])
                     if result["effective_to"] else None
