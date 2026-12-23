@@ -82,6 +82,8 @@ class UpdateTaxPolicyDraft:
             kind = item["treatment_kind"]
             mode = item["rounding_mode"]
             precision = item["rounding_precision"]
+            if not isinstance(order_type, str) or not isinstance(kind, str) or not isinstance(mode, str):
+                raise InvalidTaxPolicyDraftUpdateError("Treatment enum values must be strings.")
             if order_type not in self.ORDER_TYPES or kind not in self.TREATMENT_KINDS or mode not in self.ROUNDING_MODES:
                 raise InvalidTaxPolicyDraftUpdateError("Unsupported treatment order type, kind or rounding mode.")
             if not isinstance(precision, int) or isinstance(precision, bool) or not 0 <= precision <= 6:
@@ -94,7 +96,13 @@ class UpdateTaxPolicyDraft:
                     parsed_rate = Decimal(rate)
                 except (InvalidOperation, ValueError):
                     raise InvalidTaxPolicyDraftUpdateError("rate must be a valid decimal string.")
-                if (\n                    not parsed_rate.is_finite() or parsed_rate < 0\n                    or parsed_rate.as_tuple().exponent < -6\n                    or len(parsed_rate.as_tuple().digits) > 9\n                    or (parsed_rate != 0 and parsed_rate.adjusted() > 2)\n                ):
+                if (
+                    not parsed_rate.is_finite()
+                    or parsed_rate < 0
+                    or parsed_rate.as_tuple().exponent < -6
+                    or len(parsed_rate.as_tuple().digits) > 9
+                    or (parsed_rate != 0 and parsed_rate.adjusted() > 2)
+                ):
                     raise InvalidTaxPolicyDraftUpdateError("rate must be finite, non-negative and have at most six decimal places.")
                 rate = format(parsed_rate, "f")
             elif rate is not None:
