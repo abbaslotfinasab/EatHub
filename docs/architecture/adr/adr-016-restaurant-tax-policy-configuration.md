@@ -107,3 +107,86 @@ Errors must identify the configuration class safely and include a correlation ID
 - Tax reporting, accounting exports, tax remittance, payment cash rounding and external tax-provider integrations.
 
 No runtime behavior, schema change, migration, production route, policy publication, deployment or activation is authorized by this ADR alone.
+
+
+## Proposed logical data model (implementation-neutral)
+
+The following is the minimum domain boundary for a later implementation PR. It defines ownership and invariants, not a commitment to these exact Django class names or table names.
+
+### Business tax profile
+
+One profile per Business, owned by the restaurant:
+
+- `business_id`: unique tenant owner/reference.
+- `jurisdiction_code`: explicit normalized jurisdiction identifier from a reviewed registry (country plus any required subdivision/municipality dimensions); never inferred from currency or free-form address.
+- `tax_registration_reference`: optional protected/private value where the jurisdiction requires it; never exposed in customer-facing capability output or routine logs.
+- `configured_at`, `configured_by`, and audit metadata.
+
+The profile identifies the jurisdictional scope. It does not itself contain mutable rates. A jurisdiction change requires an explicit reviewed profile update and a newly published policy version; it must not rewrite existing Quotes.
+
+### Tax category
+
+A stable Business-scoped classification assigned to MenuItems:
+
+- `id`, `business_id`, `code`, `display_name`, `is_active`, audit timestamps.
+- Unique `(business_id, code)`; category ownership must match the MenuItem's Business.
+- MenuItem's category reference is nullable during migration for legacy compatibility, but a MenuItem without an active category is not quoteable.
+- Category identity/code should not be repurposed for a different legal treatment. Retire rather than delete categories referenced by historical policy versions or quotes.
+
+### Tax policy version
+
+An immutable, Business-owned published ruleset:
+
+- `id`, `business_id`, `version` (monotonically increasing and unique per Business).
+- `jurisdiction_code` snapshot, `status` (draft/published/retired), `effective_from`, optional `effective_to`.
+- `created_by`, `published_by`, `published_at`, `retired_at`, change reason and audit metadata.
+- At most one applicable published version may resolve for a Business and quote timestamp. Overlap or a gap means no unambiguous policy and blocks Quote creation.
+- Published content is immutable. A correction is a new version, not an update to a published row.
+
+### Tax treatment
+
+A policy-version child row defining one category for one explicit order type:
+
+- `policy_version_id`, `tax_category_id`, `order_type` (one concrete supported order type; no implicit wildcard).
+- `treatment_kind` (taxable or exempt), `rate` (required non-negative decimal for taxable; explicitly zero/absent only under the exempt representation).
+- `rounding_mode` and `rounding_precision`, explicitly set and validated for the jurisdiction/treatment.
+- Unique `(policy_version_id, tax_category_id, order_type)`; a policy cannot contain duplicate or ambiguous treatments for the same resolution key.
+- Database checks enforce valid enum values and basic numeric bounds; application/domain validation enforces jurisdiction-specific supported modes, precision and legal/configuration completeness.
+- If the requested order type has no exact treatment row, resolution fails. No default treatment or fallback to another order type.
+
+This explicit key avoids an implicit "all order types" rule. If the product later needs shared templates, they must be expanded into concrete validated treatment rows at publication time, not interpreted dynamically at quote time.
+
+### MenuItem assignment
+
+- Add a nullable FK from MenuItem to the stable TaxCategory identity for migration compatibility.
+- Enforce same-Business ownership in the canonical menu-item application service and repository; do not trust a client-supplied category/business pair.
+- Category changes affect future Quotes only. A quoteable item must resolve to exactly one category and one treatment for the requested order type.
+
+### Quote snapshot
+
+When the Quote aggregate is implemented, it must persist a complete immutable calculation snapshot rather than relying only on foreign keys to mutable menu/category data:
+
+- Quote header: Business, currency code, policy version, jurisdiction, order type, calculation/schema version, timestamp, expiry, digest.
+- Per-line snapshot: MenuItem identity and display snapshot, quantity, unit/base amount, category code/identity, applied treatment identity, rate/exempt state, pre/post-discount taxable base.
+- Per-treatment aggregate: grouping key, rounding mode/precision, aggregate taxable base, unrounded tax, rounded tax.
+- Discount allocation records and deterministic tie-break evidence.
+- Final subtotal, discount, tax breakdown and total.
+
+Foreign keys to policy/category records support traceability, while the copied immutable snapshot remains the source for rendering, consent digest and replay after policy/category/menu changes.
+
+### Cross-module boundaries
+
+- The Business profile and tax policy are owned by the Accounts/Business configuration domain; stable tax categories and MenuItem assignment are owned by Products/Menu.
+- A dedicated Tax Policy domain/application package should own policy publication, resolution and calculation rules. The Quote application service calls that canonical domain service.
+- Purchase invoice `tax_percent`/`tax_amount` remain procurement accounting data. They are not a source of customer menu tax policy or customer Quote calculation.
+- MCP/REST/channel adapters expose only authorized configuration operations and call canonical application services. They do not calculate tax or accept authoritative rates.
+- A future implementation must decide exact module placement and dependency direction in a separate code-level architecture review before creating migrations.
+
+## Migration and rollout constraints
+
+- Existing Businesses receive no guessed jurisdiction, category, rate or policy. They remain unable to create tax-inclusive customer Quotes until explicitly configured.
+- Existing MenuItems remain category-unassigned until a restaurant operator maps them; no bulk default category is applied.
+- Existing Orders/Quotes are not backfilled with inferred tax policy.
+- Policy/category setup must be available and validated before enabling Quote creation for a Business.
+- Database constraints and application validation must be tested on PostgreSQL, including concurrent publication and Quote resolution.
+- The model design does not authorize implementation, migration application, data backfill, route mounting, policy publication or production activation.
