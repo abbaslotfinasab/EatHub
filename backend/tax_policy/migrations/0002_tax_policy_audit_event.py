@@ -8,16 +8,29 @@ def install_append_only_guard(apps, schema_editor):
         return
     schema_editor.execute("""
         CREATE OR REPLACE FUNCTION tax_policy_audit_immutable_guard()
-        RETURNS trigger LANGUAGE plpgsql AS $$
+        RETURNS trigger LANGUAGE plpgsql AS $
+        DECLARE
+            policy_business_id bigint;
         BEGIN
+            IF TG_OP = 'INSERT' THEN
+                SELECT business_id INTO policy_business_id
+                  FROM tax_policy_version
+                 WHERE id = NEW.policy_version_id;
+                IF policy_business_id IS NULL
+                   OR policy_business_id IS DISTINCT FROM NEW.business_id THEN
+                    RAISE EXCEPTION 'Audit event and policy must belong to the same Business'
+                        USING ERRCODE = '23514';
+                END IF;
+                RETURN NEW;
+            END IF;
             RAISE EXCEPTION 'Tax Policy audit events are append-only'
                 USING ERRCODE = '55000';
         END;
-        $$;
+        $;
     """)
     schema_editor.execute("""
-        CREATE TRIGGER tax_policy_audit_no_update
-        BEFORE UPDATE OR DELETE ON tax_policy_audit_event
+        CREATE TRIGGER tax_policy_audit_immutable
+        BEFORE INSERT OR UPDATE OR DELETE ON tax_policy_audit_event
         FOR EACH ROW EXECUTE FUNCTION tax_policy_audit_immutable_guard();
     """)
 
@@ -26,7 +39,7 @@ def remove_append_only_guard(apps, schema_editor):
     if schema_editor.connection.vendor != "postgresql":
         return
     schema_editor.execute(
-        "DROP TRIGGER IF EXISTS tax_policy_audit_no_update ON tax_policy_audit_event"
+        "DROP TRIGGER IF EXISTS tax_policy_audit_immutable ON tax_policy_audit_event"
     )
     schema_editor.execute(
         "DROP FUNCTION IF EXISTS tax_policy_audit_immutable_guard()"
