@@ -49,7 +49,7 @@ Output: opaque draft reference, monotonic draft revision, state DRAFT, expiry ti
 **Tenant mode:** table_session  
 **Idempotency:** required
 
-Input: draft reference, expected revision and a complete desired item set. Each item contains the numeric public menu item ID returned by the current `menu.search_items` capability and a positive bounded quantity. The first implementation does not accept modifiers or preparation notes.
+Input: draft reference, expected revision and a complete desired item set. Each item contains the numeric public menu item ID returned by the current menu.search_items capability and a positive bounded quantity. The first implementation does not accept modifiers or preparation notes.
 
 Validation:
 - draft belongs to current session/business and remains DRAFT;
@@ -205,3 +205,13 @@ Submit transaction records an order.submitted event intent with schema version a
 ## 8. Implementation acceptance tests
 
 See arch-07-08-order-flow-threat-model-and-test-plan.md. These contracts are proposed only; no runtime capability is registered or exposed by this document.
+
+## 9. Confirmed V1 tax and menu-price contract
+
+- MenuItem.price is the tax-exclusive base price. Tax is not embedded in the stored menu price.
+- checkout.create_quote computes tax on the applicable base and adds it to the quote total using server-owned, versioned restaurant policy.
+- Quote output must clearly separate pre-tax subtotal, discount allocation (when configured), tax by applicable category, and final payable total. The exact displayed quote is bound to consent.
+- Each menu item has a server-owned tax category. The restaurant configures the rate/policy for each category. An order-type-specific override is permitted only when explicitly configured for that restaurant and order type.
+- Missing category or missing applicable rate/policy is a configuration error and blocks quote creation; it must never silently become 0%. An explicitly configured exempt/zero-rate category is distinct from missing configuration.
+- No tax rate, tax amount, category, discount allocation or total is accepted from the model/client as authoritative.
+- Rounding mode, discount allocation across categories, and jurisdiction-specific handling remain explicit implementation decisions and require tests before quote capability release.
