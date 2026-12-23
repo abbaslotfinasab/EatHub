@@ -67,9 +67,13 @@ class DjangoTaxPolicyDraftRepository:
             effective_from=policy.effective_from,
         )
 
+    @transaction.atomic
     def get_draft_snapshot(
         self, *, business_id: int, policy_version_id: int
     ) -> dict | None:
+        business = Business.objects.select_for_update(of=("self",)).filter(pk=business_id).first()
+        if business is None:
+            return None
         policy = (
             TaxPolicyVersion.objects.filter(
                 pk=policy_version_id, business_id=business_id
