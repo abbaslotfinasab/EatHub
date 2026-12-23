@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest import TestCase
@@ -11,6 +12,8 @@ from capabilities.types import (
     Effect,
     ExecutionContext,
     IdempotencyMode,
+    OperationEvidence,
+    payload_digest,
     Risk,
     TenantContext,
 )
@@ -32,7 +35,7 @@ class FakePrepareUseCase:
     def execute(self, **kwargs):
         self.kwargs = kwargs
         return PreparedTaxPolicyConfirmation(
-            challenge="c" * 48,
+            confirmation_id=91,
             action=kwargs["action"],
             policy_version_id=kwargs["policy_version_id"],
             expires_at=kwargs["now"] + timedelta(minutes=5),
@@ -94,7 +97,7 @@ class TaxPolicyLifecycleCapabilityTests(TestCase):
 
         output = definition.handler(payload, member_context())
 
-        self.assertEqual(output["challenge"], "c" * 48)
+        self.assertEqual(output["confirmation_id"], 91)
         self.assertEqual(output["idempotency_key"], "trusted-key-1")
         self.assertEqual(use_case.kwargs["business_id"], 17)
         self.assertEqual(use_case.kwargs["actor_id"], 23)
@@ -126,15 +129,25 @@ class TaxPolicyLifecycleCapabilityTests(TestCase):
         self.assertEqual(definition.idempotency, IdempotencyMode.REQUIRED)
         payload = {
             "action": "publish",
-            "challenge": "c" * 48,
+            "confirmation_id": 91,
         }
+        context = member_context()
+        evidence = OperationEvidence(
+            capability_id="tax_policy.execute_lifecycle_confirmation",
+            version="1.0.0",
+            input_digest=payload_digest(payload),
+            actor_id="23",
+            business_id="17",
+            verified_by_actor_id="23",
+        )
+        context = replace(context, confirmation=evidence)
 
-        output = definition.handler(payload, member_context())
+        output = definition.handler(payload, context)
 
         self.assertEqual(output["status"], "published")
         self.assertEqual(use_case.kwargs["business_id"], 17)
         self.assertEqual(use_case.kwargs["actor_id"], 23)
-        self.assertEqual(use_case.kwargs["idempotency_key"], "trusted-key-1")
+        self.assertEqual(use_case.kwargs["confirmation_id"], 91)
 
     def test_registry_registration_is_explicit_and_contains_only_two_lifecycle_tools(self):
         registry = register_tax_policy_lifecycle_capabilities(
@@ -166,4 +179,4 @@ class TaxPolicyLifecycleCapabilityTests(TestCase):
         execute = build_execute_tax_policy_confirmation_capability(
             use_case=FakeExecuteUseCase()
         )
-        self.assertEqual(execute.input_schema["required"], ["action", "challenge"])
+        self.assertEqual(execute.input_schema["required"], ["action", "confirmation_id"])
