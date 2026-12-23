@@ -260,9 +260,12 @@ class TaxPolicyPermissionMigrationForwardTests(TransactionTestCase):
             set(Permission.objects.filter(code__in=expected).values_list("code", flat=True)),
             expected,
         )
-        self.assertFalse(owner.role_permissions.filter(
-            permission__code__in=expected
-        ).exists())
+        self.assertSetEqual(
+            set(owner.role_permissions.filter(
+                permission__code__in=expected
+            ).values_list("permission__code", flat=True)),
+            expected,
+        )
         self.assertTrue(
             RolePermission.objects.filter(
                 role=custom_owner, permission=unrelated
