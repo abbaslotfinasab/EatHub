@@ -89,6 +89,7 @@ INSTALLED_APPS = [
     'customer.apps.CustomerConfig',
     'financial.apps.FinancialConfig',
     'accounts.apps.AccountsConfig',
+    "tax_policy.apps.TaxPolicyConfig",
     "catalog.apps.CatalogConfig",
     'inventory',
     'purchase'
