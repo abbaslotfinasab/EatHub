@@ -256,9 +256,13 @@ class TaxPolicyPermissionMigrationForwardTests(TransactionTestCase):
 
         with connection.schema_editor() as schema_editor:
             operation.reverse_code(apps, schema_editor)
-        self.assertFalse(
-            Permission.objects.filter(code__in=expected).exists()
+        self.assertSetEqual(
+            set(Permission.objects.filter(code__in=expected).values_list("code", flat=True)),
+            expected,
         )
+        self.assertFalse(owner.role_permissions.filter(
+            permission__code__in=expected
+        ).exists())
         self.assertTrue(
             RolePermission.objects.filter(
                 role=custom_owner, permission=unrelated
