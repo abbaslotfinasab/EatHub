@@ -427,7 +427,6 @@ class TaxPolicyConfirmationChallenge(models.Model):
     action = models.CharField(max_length=12, choices=Action.choices)
     expected_revision = models.PositiveIntegerField()
     expected_digest = models.CharField(max_length=64)
-    challenge_digest = models.CharField(max_length=64, unique=True)
     idempotency_key_digest = models.CharField(max_length=64)
     requested_effective_to = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField()
