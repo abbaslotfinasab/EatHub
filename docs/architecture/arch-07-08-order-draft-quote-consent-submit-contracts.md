@@ -175,7 +175,7 @@ Rules:
 - Do not infer currency from locale, phone country code, provider region or model output.
 - Server computes every amount; clients only display.
 - Tax rounding granularity is confirmed: aggregate taxable bases by distinct applicable tax treatment (tax category plus any explicitly configured order-type override/rate), calculate tax once per aggregate, then round once at that aggregate total. Do not round per menu item before summing.
-- The jurisdictionally applicable rounding mode and precision are not selected by this granularity decision; configure and validate them explicitly before implementation. Discount allocation is confirmed: item-specific discounts remain on their own lines; order-level promotions are allocated proportionally across pre-discount line amounts for explicitly eligible items. Residual minor units use deterministic largest remainder with a stable tie-break. Promotion eligibility must be explicit; tax-exempt status alone does not determine eligibility. Tax inclusivity is resolved for V1: menu prices are tax-exclusive.
+- The jurisdictionally applicable rounding mode and precision are not selected by the granularity decision; they must be explicit, versioned restaurant tax-policy configuration and validated before quote calculation. Discount allocation is confirmed: item-specific discounts remain on their own lines; order-level promotions are allocated proportionally across pre-discount line amounts for explicitly eligible items. Residual minor units use deterministic largest remainder with a stable tie-break. Promotion eligibility must be explicit; tax-exempt status alone does not determine eligibility. Tax inclusivity is resolved for V1: menu prices are tax-exclusive.
 - Quote freezes currency and arithmetic policy version.
 
 ## 6. Stable error contract
@@ -215,7 +215,7 @@ See arch-07-08-order-flow-threat-model-and-test-plan.md. These contracts are pro
 - Each menu item has a server-owned tax category. The restaurant configures the rate/policy for each category. An order-type-specific override is permitted only when explicitly configured for that restaurant and order type.
 - Missing category or missing applicable rate/policy is a configuration error and blocks quote creation; it must never silently become 0%. An explicitly configured exempt/zero-rate category is distinct from missing configuration.
 - No tax rate, tax amount, category, discount allocation or total is accepted from the model/client as authoritative.
-- Rounding mode, discount allocation across categories, and jurisdiction-specific handling remain explicit implementation decisions and require tests before quote capability release.
+- Rounding mode and precision are explicit, versioned fields of the applicable restaurant tax policy, scoped to jurisdiction/treatment. Missing or unsupported configuration blocks quote creation; no universal default is assumed. Discount allocation is confirmed below.
 
 ## Confirmed V1 discount allocation policy (2026-12-23)
 
@@ -226,3 +226,12 @@ See arch-07-08-order-flow-threat-model-and-test-plan.md. These contracts are pro
 - Taxable bases are calculated after discount allocation, then aggregated by each distinct applicable tax treatment. Tax is calculated and rounded once per treatment aggregate, as already confirmed.
 - The server owns promotion rules, eligible lines, allocation, tax bases and totals. Client/model/adapter-supplied discount amounts or allocations are never authoritative.
 - This decision defines allocation mechanics only. It does not create a promotion engine, invent eligibility rules, choose a rounding mode, or authorize runtime/migration/production activation.
+
+## Confirmed V1 tax rounding policy configuration boundary (2026-12-23)
+
+- The rounding mode and precision are not global EatHub constants. They are explicit, versioned fields of the applicable restaurant tax policy, scoped to the relevant tax jurisdiction/treatment.
+- The policy must define the rounding mode and precision required by the applicable jurisdiction and treatment. EatHub must validate that the configuration is complete and supported before quote calculation.
+- If jurisdiction, rounding mode or precision is missing, ambiguous or unsupported, quote creation fails closed. The system must not silently default to HALF_UP, HALF_EVEN, currency minor units, or a provider/runtime default.
+- The already-approved calculation sequence remains: apply discounts; group post-discount taxable bases by distinct tax treatment; calculate tax on each aggregate; apply that treatment's configured rounding mode/precision once to the aggregate result.
+- The immutable Quote records the exact tax-policy version and rounding configuration used, so consent and later audit can reproduce the amount.
+- This establishes the configuration boundary, not a universal rounding mode or a jurisdictional legal determination. Each restaurant's applicable policy must be explicitly configured and reviewed before quote capability release.
