@@ -175,7 +175,7 @@ Rules:
 - Do not infer currency from locale, phone country code, provider region or model output.
 - Server computes every amount; clients only display.
 - Tax rounding granularity is confirmed: aggregate taxable bases by distinct applicable tax treatment (tax category plus any explicitly configured order-type override/rate), calculate tax once per aggregate, then round once at that aggregate total. Do not round per menu item before summing.
-- The jurisdictionally applicable rounding mode and precision are not selected by this granularity decision; configure and validate them explicitly before implementation. Discount allocation across tax categories remains open and must be defined before computing taxable bases. Tax inclusivity is resolved for V1: menu prices are tax-exclusive.
+- The jurisdictionally applicable rounding mode and precision are not selected by this granularity decision; configure and validate them explicitly before implementation. Discount allocation is confirmed: item-specific discounts remain on their own lines; order-level promotions are allocated proportionally across pre-discount line amounts for explicitly eligible items. Residual minor units use deterministic largest remainder with a stable tie-break. Promotion eligibility must be explicit; tax-exempt status alone does not determine eligibility. Tax inclusivity is resolved for V1: menu prices are tax-exclusive.
 - Quote freezes currency and arithmetic policy version.
 
 ## 6. Stable error contract
