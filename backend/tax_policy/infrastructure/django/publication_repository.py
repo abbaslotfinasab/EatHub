@@ -31,12 +31,13 @@ def _draft_digest(policy) -> str:
             "The Business tax profile is missing or no longer matches the draft jurisdiction."
         )
     categories = list(
-        TaxCategory.objects.filter(business_id=policy.business_id, is_active=True)
-        .order_by("code", "pk")
+        TaxCategory.objects.select_for_update().filter(
+            business_id=policy.business_id, is_active=True
+        ).order_by("code", "pk")
         .values("id", "code", "display_name")
     )
     treatments = list(
-        TaxTreatment.objects.filter(policy_version=policy)
+        TaxTreatment.objects.select_for_update().filter(policy_version=policy)
         .order_by("tax_category_id", "order_type", "pk")
         .values(
             "tax_category_id", "order_type", "treatment_kind", "rate",
@@ -83,7 +84,7 @@ class DjangoTaxPolicyPublicationRepository:
         if business is None:
             raise TaxPolicyConfirmationError("Business not found.")
         if not Membership.objects.filter(
-            business_id=business_id, user_id=actor_id, is_active=True,
+            business_id=business_id, user_id=actor_id, user__is_active=True, is_active=True,
             role__role_permissions__permission__code="tax.policy.publish",
         ).exists():
             raise TaxPolicyConfirmationError("Actor lacks tax.policy.publish permission for this Business.")
@@ -195,6 +196,17 @@ class DjangoTaxPolicyPublicationRepository:
             if predecessor is not None:
                 predecessor.effective_to = policy.effective_from
                 predecessor.save(update_fields=("effective_to", "updated_at"))
+                TaxPolicyAuditEvent.objects.create(
+                    business=business, policy_version=predecessor,
+                    actor_id=actor_id,
+                    event_type=TaxPolicyAuditEvent.EventType.SUPERSEDED,
+                    revision=predecessor.revision,
+                    content_digest=predecessor.content_digest,
+                    details={
+                        "effective_to": policy.effective_from.isoformat(),
+                        "superseded_by_policy_version_id": policy.pk,
+                    },
+                )
 
             policy.content_digest = digest
             policy.status = TaxPolicyVersion.Status.PUBLISHED
