@@ -5,7 +5,6 @@ import secrets
 from datetime import datetime
 
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 
 from accounts.models import Business, Membership
 from tax_policy.application.publication import (
@@ -140,7 +139,7 @@ class DjangoTaxPolicyPublicationRepository:
         if business is None:
             raise TaxPolicyConfirmationError("Business not found.")
         if not Membership.objects.filter(
-            business_id=business_id, user_id=actor_id, is_active=True,
+            business_id=business_id, user_id=actor_id, user__is_active=True, is_active=True,
             role__role_permissions__permission__code="tax.policy.publish",
         ).exists():
             raise TaxPolicyConfirmationError("Actor lacks tax.policy.publish permission for this Business.")

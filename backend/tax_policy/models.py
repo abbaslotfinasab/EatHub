@@ -128,7 +128,6 @@ class TaxPolicyVersion(BaseModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         PUBLISHED = "published", "Published"
-        SUPERSEDED = "superseded", "Superseded"
         RETIRED = "retired", "Retired"
 
     business = models.ForeignKey(
@@ -363,6 +362,7 @@ class TaxPolicyAuditEvent(models.Model):
         DRAFT_UPDATED = "draft_updated", "Draft updated"
         DRAFT_VALIDATED = "draft_validated", "Draft validated"
         PUBLISHED = "published", "Published"
+        SUPERSEDED = "superseded", "Superseded"
         RETIRED = "retired", "Retired"
 
     business = models.ForeignKey(
