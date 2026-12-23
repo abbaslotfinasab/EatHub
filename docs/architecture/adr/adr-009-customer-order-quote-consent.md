@@ -56,3 +56,13 @@ No schema change or endpoint is authorized by this ADR alone.
 - **Tax rounding granularity is confirmed:** aggregate the taxable base for each distinct applicable tax treatment (tax category plus any explicitly configured order-type override/rate), calculate tax once for that aggregate, and round once at the category/treatment total. Do not round tax separately per menu item and then sum those rounded values.
 - The jurisdictionally applicable rounding mode and precision must still be explicitly configured/validated; this decision does not silently select HALF_UP, HALF_EVEN or another mode. Discount allocation across taxable categories and jurisdiction-specific edge cases also remain open and require explicit policy and tests; they must not be guessed.
 - This records the product policy only. It does not authorize runtime exposure, migration, production activation or deployment.
+
+## Confirmed V1 discount allocation policy (2026-12-23)
+
+- An item-specific discount is applied only to its own line.
+- An order-level promotion is allocated proportionally across the pre-discount line amounts of items explicitly eligible under that promotion's server-owned eligibility rules.
+- Allocations are represented in the configured currency's minor units. Any residual minor units are assigned using a deterministic largest-remainder method with a stable, documented tie-break order, so allocations sum exactly to the promotion amount.
+- Items excluded by promotion rules do not participate. Tax-exempt status does not itself imply promotion eligibility or ineligibility; the promotion must state its eligible item/category scope explicitly.
+- Taxable bases are calculated after discount allocation, then aggregated by each distinct applicable tax treatment. Tax is calculated and rounded once per treatment aggregate, as already confirmed.
+- The server owns promotion rules, eligible lines, allocation, tax bases and totals. Client/model/adapter-supplied discount amounts or allocations are never authoritative.
+- This decision defines allocation mechanics only. It does not create a promotion engine, invent eligibility rules, choose a rounding mode, or authorize runtime/migration/production activation.
