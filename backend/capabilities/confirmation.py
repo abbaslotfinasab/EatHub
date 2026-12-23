@@ -32,6 +32,7 @@ _SUPPORTED_EXECUTION_CAPABILITIES = {
     ("orders.update_status", "1.0.0"),
     ("businesses.update_profile", "1.0.0"),
     ("businesses.update_currency", "1.0.0"),
+    ("tax_policy.execute_lifecycle_confirmation", "1.0.0"),
     ("employees.update_role", "1.0.0"),
     ("employees.deactivate", "1.0.0"),
 }
@@ -100,6 +101,20 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload) -
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"currency_code": payload["currency_code"]}
 
+    if capability_id == "tax_policy.execute_lifecycle_confirmation":
+        if set(payload) != {"action", "confirmation_id"}:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        if (
+            payload.get("action") not in {"publish", "retire"}
+            or type(payload.get("confirmation_id")) is not int
+            or payload["confirmation_id"] < 1
+        ):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {
+            "action": payload["action"],
+            "confirmation_id": payload["confirmation_id"],
+        }
+
     # Business profile writes are partial updates. Only these text fields are
     # persisted; file/storage operations and identity/tenant selectors are
     # deliberately excluded from the confirmation contract.
@@ -149,6 +164,15 @@ def _operation_summary(capability_id: str, payload: dict, *, display_context: di
         return {
             "title": "Update restaurant currency",
             "currency_code": payload["currency_code"],
+        }
+    if capability_id == "tax_policy.execute_lifecycle_confirmation":
+        context = display_context if isinstance(display_context, dict) else {}
+        return {
+            "title": "Publish Tax Policy" if payload["action"] == "publish" else "Retire Tax Policy",
+            "policy_version": context.get("policy_version"),
+            "jurisdiction": context.get("jurisdiction"),
+            "effective_from": context.get("effective_from"),
+            "effective_to": context.get("effective_to"),
         }
     return {
         "title": "Update business profile",
@@ -216,6 +240,37 @@ class ConfirmationEvidenceService:
             display_context = {
                 "employee_name": membership.user.name,
                 "current_role_name": membership.role.name,
+            }
+        elif capability_id == "tax_policy.execute_lifecycle_confirmation":
+            from tax_policy.models import TaxPolicyConfirmationChallenge
+
+            tax_confirmation = (
+                TaxPolicyConfirmationChallenge.objects.select_related("policy_version")
+                .filter(
+                    pk=canonical_payload["confirmation_id"],
+                    business_id=tenant.business_id,
+                    actor_id=actor.actor_id,
+                    action=canonical_payload["action"],
+                    consumed_at__isnull=True,
+                    expires_at__gt=timezone.now(),
+                )
+                .first()
+            )
+            if tax_confirmation is None:
+                raise CapabilityError(
+                    "CONFIRMATION_TARGET_UNAVAILABLE",
+                    "The Tax Policy request is no longer available for confirmation.",
+                )
+            policy = tax_confirmation.policy_version
+            display_context = {
+                "policy_version": policy.version,
+                "jurisdiction": policy.jurisdiction_code,
+                "effective_from": policy.effective_from.isoformat(),
+                "effective_to": (
+                    tax_confirmation.requested_effective_to.isoformat()
+                    if tax_confirmation.requested_effective_to
+                    else policy.effective_to.isoformat() if policy.effective_to else None
+                ),
             }
         elif capability_id == "employees.update_role":
             # Never trust model-supplied labels. Resolve the employee and target
