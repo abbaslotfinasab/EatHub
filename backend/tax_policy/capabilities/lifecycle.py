@@ -253,7 +253,7 @@ def build_execute_tax_policy_confirmation_capability(
         risk=Risk.HIGH,
         required_scopes=_REQUIRED_PERMISSION,
         confirmation=ConfirmationMode.EXPLICIT_USER,
-        idempotency=IdempotencyMode.REQUIRED,
+        idempotency=IdempotencyMode.SERVER_DEDUPLICATED,
         data_classification="confidential",
         allowed_disclosure_purposes=_DISCLOSURE_PURPOSE,
         rate_limit_class="restaurant_tax_policy_write",
