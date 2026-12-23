@@ -70,11 +70,10 @@ INPUT_EXECUTE_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["action", "challenge", "idempotency_key"],
+    "required": ["action", "challenge"],
     "properties": {
         "action": {"type": "string", "enum": ["publish", "retire"]},
         "challenge": {"type": "string", "minLength": 32, "maxLength": 256},
-        "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 200},
     },
 }
 
@@ -203,7 +202,7 @@ def build_execute_tax_policy_confirmation_capability(
                 action=payload["action"],
                 challenge=payload["challenge"],
                 idempotency_key=context.idempotency_key or "",
-                now=__import__("django.utils.timezone", fromlist=["now"]).now(),
+                now=timezone.now(),
             )
         except TaxPolicyConfirmationConflictError:
             raise CapabilityError("CONFLICT", "The Tax Policy confirmation is expired or no longer current.")
