@@ -19,7 +19,7 @@ class TaxPolicyConfirmationConflictError(TaxPolicyConfirmationError):
 
 @dataclass(frozen=True)
 class PreparedTaxPolicyConfirmation:
-    challenge: str
+    confirmation_id: int
     action: str
     policy_version_id: int
     expires_at: datetime
@@ -47,7 +47,7 @@ class TaxPolicyPublicationRepository(Protocol):
 
     def execute_confirmation(
         self, *, business_id: int, actor_id: int, action: str,
-        challenge_digest: str, idempotency_key_digest: str, now: datetime,
+        confirmation_id: int, now: datetime,
     ) -> ExecutedTaxPolicyConfirmation: ...
 
 
@@ -97,19 +97,22 @@ class ExecuteTaxPolicyConfirmation:
 
     def execute(
         self, *, business_id: int, actor_id: int, action: str,
-        challenge: str, idempotency_key: str, now: datetime,
+        confirmation_id: int, now: datetime,
     ) -> ExecutedTaxPolicyConfirmation:
         if action not in PrepareTaxPolicyConfirmation.ACTIONS:
             raise TaxPolicyConfirmationError("Unsupported Tax Policy lifecycle action.")
         if now.utcoffset() is None:
             raise TaxPolicyConfirmationError("now must be timezone-aware.")
-        if not isinstance(challenge, str) or len(challenge) < 32 or len(challenge) > 256:
-            raise TaxPolicyConfirmationError("A valid confirmation challenge is required.")
-        if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 200:
-            raise TaxPolicyConfirmationError("A non-empty idempotency_key of at most 200 characters is required.")
+        if (
+            not isinstance(confirmation_id, int)
+            or isinstance(confirmation_id, bool)
+            or confirmation_id < 1
+        ):
+            raise TaxPolicyConfirmationError("A valid confirmation_id is required.")
         return self._repository.execute_confirmation(
-            business_id=business_id, actor_id=actor_id, action=action,
-            challenge_digest=hashlib.sha256(challenge.encode()).hexdigest(),
-            idempotency_key_digest=hashlib.sha256(idempotency_key.strip().encode()).hexdigest(),
+            business_id=business_id,
+            actor_id=actor_id,
+            action=action,
+            confirmation_id=confirmation_id,
             now=now,
         )
