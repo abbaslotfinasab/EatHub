@@ -2,15 +2,15 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from unittest.mock import Mock
 
-from django.core.exceptions import ValidationError
-from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
-from django.test.utils import skipUnlessDBFeature
 
 from accounts.models import Business, User
 from tax_policy.application.draft_lifecycle import (
     CreateTaxPolicyDraft,
     InvalidTaxPolicyDraftError,
+    TaxPolicyBusinessNotFoundError,
+    TaxPolicyDraftConflictError,
+    TaxPolicyDraftNotFoundError,
     TaxProfileNotConfiguredError,
     ValidateTaxPolicyDraft,
 )
@@ -66,7 +66,7 @@ class TaxPolicyDraftCreationTests(TestCase):
             )
 
     def test_missing_business_fails_closed(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaxPolicyBusinessNotFoundError):
             self.use_case.execute(
                 business_id=999999, actor_id=self.owner.pk,
                 effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
@@ -126,7 +126,7 @@ class TaxPolicyDraftValidationTests(TestCase):
         self.assertEqual(self.policy.revision, 1)
 
     def test_stale_revision_is_rejected(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaxPolicyDraftConflictError):
             self.use_case.execute(
                 business_id=self.business.pk, policy_version_id=self.policy.pk,
                 expected_revision=2,
@@ -134,7 +134,7 @@ class TaxPolicyDraftValidationTests(TestCase):
 
     def test_foreign_tenant_policy_is_not_disclosed(self):
         other = Business.objects.create(name="Other")
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaxPolicyDraftNotFoundError):
             self.use_case.execute(
                 business_id=other.pk, policy_version_id=self.policy.pk,
                 expected_revision=1,
