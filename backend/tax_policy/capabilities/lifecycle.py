@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Mapping
 
+from django.utils import timezone
+
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType,
@@ -145,7 +147,7 @@ def build_prepare_tax_policy_confirmation_capability(
                 expected_revision=payload["expected_revision"],
                 expected_digest=payload["expected_digest"],
                 idempotency_key=context.idempotency_key or "",
-                now=__import__("django.utils.timezone", fromlist=["now"]).now(),
+                now=timezone.now(),
                 requested_effective_to=effective_to,
             )
         except TaxPolicyConfirmationConflictError:
