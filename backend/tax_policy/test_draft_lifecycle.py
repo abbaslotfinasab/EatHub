@@ -18,6 +18,13 @@ from tax_policy.application.draft_lifecycle import (
     TaxProfileNotConfiguredError,
     ValidateTaxPolicyDraft,
 )
+from tax_policy.application.draft_update import (
+    InvalidTaxPolicyDraftUpdateError,
+    UpdateTaxPolicyDraft,
+)
+from tax_policy.infrastructure.django.draft_update_repository import (
+    DjangoTaxPolicyDraftUpdateRepository,
+)
 from tax_policy.infrastructure.django.draft_repository import DjangoTaxPolicyDraftRepository
 from tax_policy.models import TaxCategory, TaxPolicyAuditEvent, TaxPolicyVersion, TaxProfile, TaxTreatment
 
@@ -221,3 +228,118 @@ class TaxPolicyAuditAppendOnlyTests(TestCase):
             )
         with self.assertRaises(DatabaseError), transaction.atomic():
             TaxPolicyAuditEvent.objects.filter(pk=self.event.pk).delete()
+
+
+class TaxPolicyDraftUpdateTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="update-owner@example.test", password="not-real", name="Owner"
+        )
+        self.business = Business.objects.create(name="Update Cafe")
+        TaxProfile.objects.create(
+            business=self.business, jurisdiction_code="FR", configured_by=self.owner
+        )
+        self.policy = TaxPolicyVersion.objects.create(
+            business=self.business, version=1, jurisdiction_code="FR",
+            effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            change_reason="Initial draft", created_by=self.owner,
+        )
+        self.category = TaxCategory.objects.create(
+            business=self.business, code="STANDARD", display_name="Standard"
+        )
+        self.use_case = UpdateTaxPolicyDraft(DjangoTaxPolicyDraftUpdateRepository())
+        self.treatments = [
+            {
+                "category_id": self.category.pk,
+                "order_type": order_type,
+                "treatment_kind": "taxable",
+                "rate": "0.200000",
+                "rounding_mode": "ROUND_HALF_UP",
+                "rounding_precision": 2,
+            }
+            for order_type in ("dine_in", "takeaway", "delivery")
+        ]
+
+    def _execute(self, *, revision=1, treatments=None):
+        return self.use_case.execute(
+            business_id=self.business.pk,
+            policy_version_id=self.policy.pk,
+            actor_id=self.owner.pk,
+            expected_revision=revision,
+            effective_from=datetime(2027, 2, 1, tzinfo=timezone.utc),
+            effective_to=None,
+            change_reason="Updated tax treatment",
+            treatments=self.treatments if treatments is None else treatments,
+        )
+
+    def test_complete_replacement_advances_revision_and_records_audit(self):
+        TaxTreatment.objects.create(
+            policy_version=self.policy, tax_category=self.category,
+            order_type="dine_in", treatment_kind="taxable",
+            rate=Decimal("0.100000"),
+            rounding_mode="ROUND_HALF_UP", rounding_precision=2,
+        )
+        result = self._execute()
+        self.assertEqual(result.revision, 2)
+        self.assertEqual(
+            set(TaxTreatment.objects.filter(policy_version=self.policy).values_list("order_type", flat=True)),
+            {"dine_in", "takeaway", "delivery"},
+        )
+        self.policy.refresh_from_db()
+        self.assertEqual(self.policy.content_digest, "")
+        self.assertEqual(self.policy.effective_from, datetime(2027, 2, 1, tzinfo=timezone.utc))
+        event = TaxPolicyAuditEvent.objects.get(
+            policy_version=self.policy, event_type=TaxPolicyAuditEvent.EventType.DRAFT_UPDATED
+        )
+        self.assertEqual(event.revision, 2)
+        self.assertEqual(event.details["treatment_count"], 3)
+
+    def test_stale_revision_rejects_without_mutation(self):
+        with self.assertRaises(TaxPolicyDraftConflictError):
+            self._execute(revision=2)
+        self.policy.refresh_from_db()
+        self.assertEqual(self.policy.revision, 1)
+        self.assertFalse(TaxTreatment.objects.filter(policy_version=self.policy).exists())
+
+    def test_foreign_business_category_is_rejected(self):
+        other = Business.objects.create(name="Foreign Cafe")
+        foreign_category = TaxCategory.objects.create(
+            business=other, code="FOREIGN", display_name="Foreign"
+        )
+        treatments = [dict(item, category_id=foreign_category.pk) for item in self.treatments]
+        with self.assertRaises(TaxPolicyDraftConflictError):
+            self._execute(treatments=treatments)
+        self.policy.refresh_from_db()
+        self.assertEqual(self.policy.revision, 1)
+
+    def test_invalid_replacement_shape_is_rejected_before_repository(self):
+        malformed = [dict(self.treatments[0], unexpected="value")]
+        with self.assertRaises(InvalidTaxPolicyDraftUpdateError):
+            self._execute(treatments=malformed)
+
+    def test_audit_failure_rolls_back_policy_and_treatment_replacement(self):
+        TaxTreatment.objects.create(
+            policy_version=self.policy, tax_category=self.category,
+            order_type="dine_in", treatment_kind="taxable",
+            rate=Decimal("0.100000"),
+            rounding_mode="ROUND_HALF_UP", rounding_precision=2,
+        )
+        with patch.object(
+            TaxPolicyAuditEvent.objects, "create", side_effect=RuntimeError("audit unavailable")
+        ):
+            with self.assertRaises(RuntimeError):
+                self._execute()
+        self.policy.refresh_from_db()
+        self.assertEqual(self.policy.revision, 1)
+        self.assertEqual(
+            list(TaxTreatment.objects.filter(policy_version=self.policy).values_list("order_type", flat=True)),
+            ["dine_in"],
+        )
+
+    def test_non_draft_policy_cannot_be_updated(self):
+        self.policy.status = TaxPolicyVersion.Status.PUBLISHED
+        self.policy.published_by = self.owner
+        self.policy.published_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        self.policy.save()
+        with self.assertRaises(TaxPolicyDraftConflictError):
+            self._execute()
