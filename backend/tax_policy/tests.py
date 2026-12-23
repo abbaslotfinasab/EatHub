@@ -125,6 +125,17 @@ class TaxPolicyPersistenceTests(TestCase):
         self.assertEqual(treatment.treatment_kind, TaxTreatment.Kind.EXEMPT)
         self.assertIsNone(treatment.rate)
 
+    def test_category_and_policy_versions_are_retained(self):
+        with self.assertRaises(ValidationError):
+            self.category.delete()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            TaxCategory.objects.filter(pk=self.category.pk).delete()
+
+        with self.assertRaises(ValidationError):
+            self.policy.delete()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            TaxPolicyVersion.objects.filter(pk=self.policy.pk).delete()
+
     def test_published_policy_and_treatments_are_immutable(self):
         treatment = TaxTreatment.objects.create(
             policy_version=self.policy,
