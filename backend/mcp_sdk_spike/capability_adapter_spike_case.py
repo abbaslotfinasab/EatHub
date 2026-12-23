@@ -194,6 +194,27 @@ class McpCapabilityAdapterTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_binds_client_idempotency_key_to_trusted_invocation_context(self):
+        async def run():
+            adapter, dispatcher = self._build()
+            async with Client(adapter.build_server(), mode="auto") as client:
+                result = await client.call_tool(
+                    "menu.search_items",
+                    {"query": "pizza", "idempotency_key": "operation-123"},
+                )
+                self.assertFalse(result.is_error)
+                self.assertEqual(len(dispatcher.calls), 1)
+                self.assertEqual(
+                    dispatcher.calls[0]["context"].idempotency_key,
+                    "operation-123",
+                )
+                self.assertEqual(
+                    dispatcher.calls[0]["input_data"],
+                    {"query": "pizza"},
+                )
+
+        asyncio.run(run())
+
     def test_rejects_authority_fields_before_dispatch(self):
         async def run():
             adapter, dispatcher = self._build()
