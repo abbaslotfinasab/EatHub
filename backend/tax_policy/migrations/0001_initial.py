@@ -46,10 +46,14 @@ def install_tax_policy_guards(apps, schema_editor):
         CREATE OR REPLACE FUNCTION tax_policy_version_content_guard()
         RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
+            IF NEW.business_id IS DISTINCT FROM OLD.business_id
+               OR NEW.version IS DISTINCT FROM OLD.version THEN
+                RAISE EXCEPTION 'Tax policy Business ownership and version number are immutable'
+                    USING ERRCODE = '55000';
+            END IF;
+
             IF OLD.status IN ('published', 'retired') THEN
-                IF NEW.business_id IS DISTINCT FROM OLD.business_id
-                   OR NEW.version IS DISTINCT FROM OLD.version
-                   OR NEW.jurisdiction_code IS DISTINCT FROM OLD.jurisdiction_code
+                IF NEW.jurisdiction_code IS DISTINCT FROM OLD.jurisdiction_code
                    OR NEW.effective_from IS DISTINCT FROM OLD.effective_from
                    OR NEW.revision IS DISTINCT FROM OLD.revision
                    OR NEW.content_digest IS DISTINCT FROM OLD.content_digest
