@@ -145,15 +145,20 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
             "action": "publish",
             "confirmation_id": prepared.confirmation_id,
         }
-        locator, confirmation = ConfirmationEvidenceService().issue(
-            capability_id="tax_policy.execute_lifecycle_confirmation",
-            version="1.0.0",
-            input_digest=payload_digest(payload),
-            execution_payload=payload,
-            actor=actor,
-            tenant=tenant,
-        )
+        with patch("capabilities.confirmation.timezone.now", return_value=self.now):
+            locator, confirmation = ConfirmationEvidenceService().issue(
+                capability_id="tax_policy.execute_lifecycle_confirmation",
+                version="1.0.0",
+                input_digest=payload_digest(payload),
+                execution_payload=payload,
+                actor=actor,
+                tenant=tenant,
+            )
         self.assertTrue(locator)
+        domain_intent = TaxPolicyConfirmationChallenge.objects.get(
+            pk=prepared.confirmation_id
+        )
+        self.assertLessEqual(confirmation.expires_at, domain_intent.expires_at)
         self.assertEqual(confirmation.execution_payload, payload)
         self.assertNotIn("challenge", confirmation.execution_payload)
         self.assertEqual(
