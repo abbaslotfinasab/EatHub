@@ -80,6 +80,10 @@ class TaxCategory(BaseModel):
                 condition=~Q(code=""),
                 name="tax_category_code_nonempty_ck",
             ),
+            models.CheckConstraint(
+                condition=Q(code=Upper("code")),
+                name="tax_category_code_upper_ck",
+            ),
         ]
         indexes = [
             models.Index(
@@ -292,6 +296,22 @@ class TaxTreatment(BaseModel):
                 condition=Q(rounding_precision__gte=0)
                 & Q(rounding_precision__lte=6),
                 name="tax_treatment_rounding_precision_ck",
+            ),
+            models.CheckConstraint(
+                condition=Q(order_type__in=("dine_in", "takeaway", "delivery")),
+                name="tax_treatment_order_type_ck",
+            ),
+            models.CheckConstraint(
+                condition=Q(treatment_kind__in=("taxable", "exempt")),
+                name="tax_treatment_kind_ck",
+            ),
+            models.CheckConstraint(
+                condition=Q(rounding_mode__in=(
+                    "ROUND_HALF_UP", "ROUND_HALF_EVEN", "ROUND_HALF_DOWN",
+                    "ROUND_UP", "ROUND_DOWN", "ROUND_CEILING", "ROUND_FLOOR",
+                    "ROUND_05UP",
+                )),
+                name="tax_treatment_rounding_mode_ck",
             ),
         ]
         indexes = [
