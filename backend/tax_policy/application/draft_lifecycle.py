@@ -2,10 +2,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from django.utils import timezone
-
-from tax_policy.models import TaxPolicyVersion
-
 
 class TaxPolicyBusinessNotFoundError(Exception):
     """The requested Business does not exist."""
@@ -54,7 +50,7 @@ class CreateTaxPolicyDraft:
         self, *, business_id: int, actor_id: int,
         effective_from: datetime, change_reason: str,
     ) -> CreatedTaxPolicyDraft:
-        if not timezone.is_aware(effective_from):
+        if effective_from.utcoffset() is None:
             raise InvalidTaxPolicyDraftError("effective_from must include a timezone.")
         if not isinstance(change_reason, str) or not change_reason.strip():
             raise InvalidTaxPolicyDraftError("A non-empty change_reason is required.")
@@ -100,7 +96,7 @@ class ValidateTaxPolicyDraft:
         )
         if snapshot is None:
             raise TaxPolicyDraftNotFoundError()
-        if snapshot["status"] != TaxPolicyVersion.Status.DRAFT:
+        if snapshot["status"] != "draft":
             raise TaxPolicyDraftConflictError("Only draft policy versions can be validated.")
         if snapshot["revision"] != expected_revision:
             raise TaxPolicyDraftConflictError("The draft revision has changed.")
