@@ -119,6 +119,27 @@ class PublishedPolicyResolutionTests(TestCase):
             published_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
         )
 
+    def _published_with_treatment(self, *, digest=None, category=None):
+        policy = TaxPolicyVersion.objects.create(
+            business=self.business,
+            version=1,
+            jurisdiction_code="DE",
+            effective_from=self.start,
+            effective_to=None,
+            revision=1,
+            change_reason="Resolver fixture",
+            created_by=self.owner,
+        )
+        self._treatment(policy, category=category)
+        TaxPolicyVersion.objects.filter(pk=policy.pk).update(
+            status=TaxPolicyVersion.Status.PUBLISHED,
+            content_digest=digest if digest is not None else "b" * 64,
+            published_by=self.owner,
+            published_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        )
+        policy.refresh_from_db()
+        return policy
+
     def _treatment(self, policy, *, category=None):
         return TaxTreatment.objects.create(
             policy_version=policy,
@@ -140,8 +161,7 @@ class PublishedPolicyResolutionTests(TestCase):
         )
 
     def test_resolves_exactly_one_policy_and_explicit_treatment(self):
-        policy = self._published(end=self.end)
-        self._treatment(policy)
+        policy = self._published_with_treatment()
         result = self._resolve(datetime(2027, 1, 15, tzinfo=timezone.utc))
         self.assertEqual(result.policy_version_id, policy.pk)
         self.assertEqual(result.content_digest, "b" * 64)
@@ -163,22 +183,19 @@ class PublishedPolicyResolutionTests(TestCase):
             self._resolve(self.start)
 
     def test_inactive_or_foreign_category_fails_closed(self):
-        policy = self._published()
-        self._treatment(policy)
+        policy = self._published_with_treatment()
         self.category.is_active = False
         self.category.save()
         with self.assertRaises(TaxPolicyCategoryUnavailableError):
             self._resolve(self.start)
 
     def test_missing_content_digest_fails_closed(self):
-        policy = self._published(digest="")
-        self._treatment(policy)
+        policy = self._published_with_treatment(digest="")
         with self.assertRaises(PublishedTaxPolicyIncompleteError):
             self._resolve(self.start)
 
     def test_wrong_jurisdiction_fails_closed(self):
-        policy = self._published()
-        self._treatment(policy)
+        policy = self._published_with_treatment()
         with self.assertRaises(PublishedTaxPolicyNotFoundError):
             self.use_case.execute(
                 business_id=self.business.pk,
