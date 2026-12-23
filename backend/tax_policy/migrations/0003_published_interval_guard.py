@@ -39,7 +39,7 @@ def install_published_interval_guard(apps, schema_editor):
 
             IF overlapping_policy_id IS NOT NULL THEN
                 RAISE EXCEPTION
-                    'Published tax policy interval overlaps policy version %',
+                    'Published tax policy interval overlaps policy version %% ',
                     overlapping_policy_id
                     USING ERRCODE = '23P01';
             END IF;
