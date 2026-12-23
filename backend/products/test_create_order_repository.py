@@ -173,3 +173,94 @@ class DjangoCreateOrderRepositoryTests(TestCase):
             with self.assertRaises(DatabaseError):
                 with transaction.atomic():
                     Order.objects.filter(pk=order_id).update(currency_code="USD")
+
+
+
+@skipUnlessDBFeature("has_select_for_update")
+class BusinessCurrencyOrderCreationConcurrencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.business = Business.objects.create(
+            name="Currency Concurrency Business", currency_code="EUR"
+        )
+        self.actor = User.objects.create_user(
+            email="currency-concurrency@example.test",
+            password="test-password",
+            name="Currency Concurrency Actor",
+            number="currency-concurrency",
+        )
+        menu = Menu.objects.create(
+            business=self.business, name="Concurrency Menu",
+            category="Test", is_active=True,
+        )
+        self.menu_item = MenuItem.objects.create(
+            business=self.business, menu=menu, name="Concurrency Dish",
+            price=Decimal("10.00"), is_available=True,
+        )
+
+    def test_order_creation_waits_for_inflight_business_currency_update(self):
+        currency_update_locked = Event()
+        release_currency_update = Event()
+        order_started = Event()
+        order_finished = Event()
+        original_save = Business.save
+
+        def block_currency_save(instance, *args, **kwargs):
+            update_fields = kwargs.get("update_fields") or ()
+            if instance.pk == self.business.pk and "currency_code" in update_fields:
+                currency_update_locked.set()
+                if not release_currency_update.wait(timeout=10):
+                    raise TimeoutError("Timed out waiting to release currency update.")
+            return original_save(instance, *args, **kwargs)
+
+        def update_currency():
+            close_old_connections()
+            try:
+                return DjangoBusinessProfileUpdateRepository().update_profile(
+                    business_id=self.business.pk,
+                    changes={"currency_code": "USD"},
+                )
+            finally:
+                close_old_connections()
+
+        def create_order():
+            close_old_connections()
+            try:
+                order_started.set()
+                return DjangoCreateOrderRepository().create_order(
+                    business_id=self.business.pk,
+                    actor_id=self.actor.pk,
+                    data=CreateOrderData(
+                        idempotency_key=str(uuid4()),
+                        customer_id=None,
+                        table=None,
+                        order_type="takeaway",
+                        notes=None,
+                        items=(CreateOrderItemData(
+                            menu_item_id=self.menu_item.pk, quantity=1
+                        ),),
+                    ),
+                )
+            finally:
+                order_finished.set()
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            with patch.object(Business, "save", new=block_currency_save):
+                update_future = executor.submit(update_currency)
+                self.assertTrue(currency_update_locked.wait(timeout=5))
+                order_future = executor.submit(create_order)
+                self.assertTrue(order_started.wait(timeout=5))
+                self.assertFalse(
+                    order_finished.wait(timeout=0.25),
+                    "Order creation must wait while the currency update holds the Business row lock.",
+                )
+                release_currency_update.set()
+                update_future.result(timeout=10)
+                order_id = order_future.result(timeout=10)
+
+        order = Order.objects.get(pk=order_id)
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.currency_code, "USD")
+        self.assertEqual(order.currency_code, "USD")
