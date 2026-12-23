@@ -11,6 +11,7 @@ from tax_policy.application.resolution import (
     PublishedTaxPolicyNotFoundError,
     ResolvePublishedTaxPolicy,
     TaxPolicyCategoryUnavailableError,
+    TaxPolicyResolutionInputError,
     TaxTreatmentUnavailableError,
 )
 from tax_policy.infrastructure.django.resolution_repository import (
@@ -134,7 +135,7 @@ class PublishedPolicyResolutionTests(TestCase):
             business_id=self.business.pk,
             jurisdiction_code="DE",
             as_of=at,
-            category_ids=category_ids or [self.category.pk],
+            category_ids=category_ids if category_ids is not None else [self.category.pk],
             order_type="dine_in",
         )
 
@@ -157,7 +158,7 @@ class PublishedPolicyResolutionTests(TestCase):
             self._resolve(datetime(2027, 1, 15, tzinfo=timezone.utc))
 
     def test_missing_explicit_treatment_fails_closed(self):
-        policy = self._published()
+        self._published()
         with self.assertRaises(TaxTreatmentUnavailableError):
             self._resolve(self.start)
 
@@ -188,7 +189,11 @@ class PublishedPolicyResolutionTests(TestCase):
             )
 
     def test_naive_timestamp_and_duplicate_category_ids_are_rejected(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaxPolicyResolutionInputError):
             self._resolve(datetime(2027, 1, 15))
-        with self.assertRaises(Exception):
+        with self.assertRaises(TaxPolicyResolutionInputError):
             self._resolve(self.start, [self.category.pk, self.category.pk])
+
+    def test_empty_category_list_is_not_silently_defaulted(self):
+        with self.assertRaises(TaxPolicyResolutionInputError):
+            self._resolve(self.start, [])
