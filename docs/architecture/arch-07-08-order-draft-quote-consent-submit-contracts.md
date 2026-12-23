@@ -216,3 +216,13 @@ See arch-07-08-order-flow-threat-model-and-test-plan.md. These contracts are pro
 - Missing category or missing applicable rate/policy is a configuration error and blocks quote creation; it must never silently become 0%. An explicitly configured exempt/zero-rate category is distinct from missing configuration.
 - No tax rate, tax amount, category, discount allocation or total is accepted from the model/client as authoritative.
 - Rounding mode, discount allocation across categories, and jurisdiction-specific handling remain explicit implementation decisions and require tests before quote capability release.
+
+## Confirmed V1 discount allocation policy (2026-12-23)
+
+- An item-specific discount is applied only to its own line.
+- An order-level promotion is allocated proportionally across the pre-discount line amounts of items explicitly eligible under that promotion's server-owned eligibility rules.
+- Allocations are represented in the configured currency's minor units. Any residual minor units are assigned using a deterministic largest-remainder method with a stable, documented tie-break order, so allocations sum exactly to the promotion amount.
+- Items excluded by promotion rules do not participate. Tax-exempt status does not itself imply promotion eligibility or ineligibility; the promotion must state its eligible item/category scope explicitly.
+- Taxable bases are calculated after discount allocation, then aggregated by each distinct applicable tax treatment. Tax is calculated and rounded once per treatment aggregate, as already confirmed.
+- The server owns promotion rules, eligible lines, allocation, tax bases and totals. Client/model/adapter-supplied discount amounts or allocations are never authoritative.
+- This decision defines allocation mechanics only. It does not create a promotion engine, invent eligibility rules, choose a rounding mode, or authorize runtime/migration/production activation.
