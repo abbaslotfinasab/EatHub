@@ -7,6 +7,7 @@ factory must be supplied by a future reviewed authentication boundary.
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from typing import Mapping, Protocol
 
 from asgiref.sync import sync_to_async
@@ -62,7 +63,6 @@ class McpCapabilityAdapter:
             "user_id",
             "request_id",
             "correlation_id",
-            "idempotency_key",
             "actor_type",
             "business_id",
             "tenant_id",
@@ -205,9 +205,30 @@ class McpCapabilityAdapter:
                     "VALIDATION_ERROR",
                     "Tool arguments contain server-controlled fields.",
                 )
+
+            # Idempotency keys are caller-supplied operation identifiers, not
+            # authority. Accept them at the transport edge, move them into the
+            # trusted invocation envelope, and never pass them to domain DTOs.
+            invocation_arguments = dict(arguments)
+            supplied_idempotency_key = invocation_arguments.pop("idempotency_key", None)
+            if supplied_idempotency_key is not None:
+                if (
+                    not isinstance(supplied_idempotency_key, str)
+                    or not supplied_idempotency_key.strip()
+                    or len(supplied_idempotency_key) > 200
+                ):
+                    raise CapabilityError(
+                        "VALIDATION_ERROR",
+                        "The idempotency key is invalid.",
+                    )
+                execution_context = replace(
+                    execution_context,
+                    idempotency_key=supplied_idempotency_key.strip(),
+                )
+
             # The low-level SDK does not validate inputSchema. Validate against
             # the canonical schema here, then let Dispatcher revalidate it.
-            self._schema_validator.validate(arguments, definition.input_schema)
+            self._schema_validator.validate(invocation_arguments, definition.input_schema)
 
             if (
                 definition.effect == Effect.WRITE
@@ -222,7 +243,7 @@ class McpCapabilityAdapter:
                 normalized_input = self._dispatcher.prepare_confirmation_request(
                     capability_id=definition.capability_id,
                     version=definition.version,
-                    input_data=arguments,
+                    input_data=invocation_arguments,
                     context=execution_context,
                 )
                 pending = self._confirmation_coordinator.create_pending_confirmation(
@@ -246,7 +267,7 @@ class McpCapabilityAdapter:
             result = self._dispatcher.invoke(
                 capability_id=definition.capability_id,
                 version=definition.version,
-                input_data=arguments,
+                input_data=invocation_arguments,
                 context=execution_context,
             )
             return CallToolResult(
