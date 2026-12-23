@@ -95,27 +95,27 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
         with self.assertRaises(TaxPolicyConfirmationError):
             self.execute.execute(
                 business_id=self.business.pk, actor_id=self.other.pk,
-                action="publish", challenge=prepared.challenge,
-                idempotency_key="publish-1", now=self.now,
+                action="publish", confirmation_id=prepared.confirmation_id,
+                now=self.now,
             )
         with self.assertRaises(TaxPolicyConfirmationError):
             self.execute.execute(
                 business_id=self.business.pk, actor_id=self.owner.pk,
-                action="publish", challenge=prepared.challenge,
-                idempotency_key="wrong-key", now=self.now,
+                action="publish", confirmation_id=prepared.confirmation_id + 999,
+                now=self.now,
             )
 
     def test_publish_consumes_challenge_and_is_idempotently_replayable(self):
         prepared = self._prepare_publish()
         first = self.execute.execute(
             business_id=self.business.pk, actor_id=self.owner.pk,
-            action="publish", challenge=prepared.challenge,
-            idempotency_key="publish-1", now=self.now,
+            action="publish", confirmation_id=prepared.confirmation_id,
+            now=self.now,
         )
         replay = self.execute.execute(
             business_id=self.business.pk, actor_id=self.owner.pk,
-            action="publish", challenge=prepared.challenge,
-            idempotency_key="publish-1", now=self.now + timedelta(seconds=1),
+            action="publish", confirmation_id=prepared.confirmation_id,
+            now=self.now + timedelta(seconds=1),
         )
         policy = TaxPolicyVersion.objects.get(pk=self.policy_id)
         self.assertEqual(first.status, TaxPolicyVersion.Status.PUBLISHED)
@@ -135,8 +135,8 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
         with self.assertRaisesMessage(TaxPolicyConfirmationError, "expired"):
             self.execute.execute(
                 business_id=self.business.pk, actor_id=self.owner.pk,
-                action="publish", challenge=prepared.challenge,
-                idempotency_key="publish-1", now=self.now + timedelta(minutes=6),
+                action="publish", confirmation_id=prepared.confirmation_id,
+                now=self.now + timedelta(minutes=6),
             )
         self.assertEqual(
             TaxPolicyVersion.objects.get(pk=self.policy_id).status,
@@ -150,8 +150,8 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
         with self.assertRaisesMessage(Exception, "digest changed"):
             self.execute.execute(
                 business_id=self.business.pk, actor_id=self.owner.pk,
-                action="publish", challenge=prepared.challenge,
-                idempotency_key="publish-1", now=self.now,
+                action="publish", confirmation_id=prepared.confirmation_id,
+                now=self.now,
             )
         self.assertEqual(
             TaxPolicyVersion.objects.get(pk=self.policy_id).status,
@@ -169,8 +169,8 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
         prepared = self._prepare_publish()
         self.execute.execute(
             business_id=self.business.pk, actor_id=self.owner.pk,
-            action="publish", challenge=prepared.challenge,
-            idempotency_key="publish-1", now=self.now,
+            action="publish", confirmation_id=prepared.confirmation_id,
+            now=self.now,
         )
         policy = TaxPolicyVersion.objects.get(pk=self.policy_id)
         retirement_at = datetime(2027, 2, 1, tzinfo=timezone.utc)
@@ -187,8 +187,8 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
         )
         result = self.execute.execute(
             business_id=self.business.pk, actor_id=self.owner.pk,
-            action="retire", challenge=retirement.challenge,
-            idempotency_key="retire-1", now=self.now + timedelta(minutes=2),
+            action="retire", confirmation_id=retirement.confirmation_id,
+            now=self.now + timedelta(minutes=2),
         )
         policy.refresh_from_db()
         self.assertEqual(result.status, TaxPolicyVersion.Status.RETIRED)
@@ -210,8 +210,8 @@ class TaxPolicyPublicationConfirmationTests(TestCase):
             with self.assertRaisesMessage(RuntimeError, "audit unavailable"):
                 self.execute.execute(
                     business_id=self.business.pk, actor_id=self.owner.pk,
-                    action="publish", challenge=prepared.challenge,
-                    idempotency_key="publish-1", now=self.now,
+                    action="publish", confirmation_id=prepared.confirmation_id,
+                    now=self.now,
                 )
         policy = TaxPolicyVersion.objects.get(pk=self.policy_id)
         challenge = TaxPolicyConfirmationChallenge.objects.get()
