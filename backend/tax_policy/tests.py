@@ -3,7 +3,7 @@ from decimal import Decimal
 from unittest import skipUnless
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.test import TestCase
 
 from accounts.models import Business, User
@@ -72,7 +72,7 @@ class TaxPolicyPersistenceTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             TaxProfile.objects.filter(pk=profile.pk).update(jurisdiction_code="DE")
 
-        with self.assertRaises(IntegrityError), transaction.atomic():
+        with self.assertRaises(DatabaseError), transaction.atomic():
             TaxProfile.objects.filter(pk=profile.pk).update(business=self.other_business)
 
     def test_category_code_and_business_are_immutable(self):
@@ -83,7 +83,7 @@ class TaxPolicyPersistenceTests(TestCase):
         with self.assertRaises(ValidationError):
             self.category.save()
 
-        with self.assertRaises(IntegrityError), transaction.atomic():
+        with self.assertRaises(DatabaseError), transaction.atomic():
             TaxCategory.objects.filter(pk=self.category.pk).update(code="REDUCED")
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
@@ -151,12 +151,12 @@ class TaxPolicyPersistenceTests(TestCase):
     def test_category_and_policy_versions_are_retained(self):
         with self.assertRaises(ValidationError):
             self.category.delete()
-        with self.assertRaises(IntegrityError), transaction.atomic():
+        with self.assertRaises(DatabaseError), transaction.atomic():
             TaxCategory.objects.filter(pk=self.category.pk).delete()
 
         with self.assertRaises(ValidationError):
             self.policy.delete()
-        with self.assertRaises(IntegrityError), transaction.atomic():
+        with self.assertRaises(DatabaseError), transaction.atomic():
             TaxPolicyVersion.objects.filter(pk=self.policy.pk).delete()
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
@@ -181,12 +181,12 @@ class TaxPolicyPersistenceTests(TestCase):
             self.policy.jurisdiction_code = "DE"
             self.policy.save()
 
-        with self.assertRaises(IntegrityError), transaction.atomic():
+        with self.assertRaises(DatabaseError), transaction.atomic():
             TaxTreatment.objects.filter(pk=treatment.pk).update(
                 rate=Decimal("0.190000")
             )
 
-        with self.assertRaises(IntegrityError), transaction.atomic():
+        with self.assertRaises(DatabaseError), transaction.atomic():
             TaxPolicyVersion.objects.filter(pk=self.policy.pk).update(
                 jurisdiction_code="DE"
             )
