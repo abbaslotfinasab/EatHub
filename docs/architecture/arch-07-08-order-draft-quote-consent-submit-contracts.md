@@ -170,7 +170,7 @@ Rules:
 
 ## 5. Money, precision and currency
 
-- Inspected models use Decimal amounts with two decimal places but do not expose Order currency. Currency is an implementation prerequisite.
+- Business currency is configured independently per restaurant; an unset value is not inferred. Order.currency_code is a nullable immutable ISO-4217 snapshot captured at order creation. Existing legacy NULL values remain unknown. Current Decimal amount fields use two decimal places, so quote/order creation must reject configured currencies with zero or three minor units until precision is upgraded.
 - Use Decimal or integer minor units with documented currency exponent. Binary floating point is prohibited.
 - Do not infer currency from locale, phone country code, provider region or model output.
 - Server computes every amount; clients only display.
