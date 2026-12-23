@@ -362,9 +362,11 @@ class McpCapabilityAdapterTests(unittest.TestCase):
             async with Client(adapter.build_server(), mode="auto") as client:
                 listed = await client.list_tools()
                 self.assertEqual([tool.name for tool in listed.tools], ["orders.update_status"])
+                self.assertIn("idempotency_key", listed.tools[0].input_schema["required"])
+                self.assertTrue(listed.tools[0].annotations.idempotent_hint)
                 result = await client.call_tool(
                     "orders.update_status",
-                    {"order_id": 91, "status": "ready"},
+                    {"order_id": 91, "status": "ready", "idempotency_key": "order-op-91"},
                 )
                 self.assertFalse(result.is_error)
                 self.assertEqual(result.structured_content["status"], "confirmation_required")
@@ -372,6 +374,7 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 self.assertEqual(dispatcher.calls, [])
                 self.assertEqual(len(coordinator.calls), 1)
                 self.assertEqual(coordinator.calls[0]["input_data"], {"order_id": 91, "status": "ready"})
+                self.assertEqual(coordinator.calls[0]["context"].idempotency_key, "order-op-91")
 
         asyncio.run(run())
 
