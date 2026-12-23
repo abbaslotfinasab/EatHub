@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
-from unittest.mock import Mock
+from unittest.mock import patch
 
 from django.test import TestCase
 
@@ -41,6 +41,37 @@ class TaxPolicyDraftCreationTests(TestCase):
         event = TaxPolicyAuditEvent.objects.get(policy_version_id=result.policy_version_id)
         self.assertEqual(event.event_type, TaxPolicyAuditEvent.EventType.DRAFT_CREATED)
         self.assertEqual(event.actor_id, self.owner.pk)
+
+    def test_audit_failure_rolls_back_draft_creation(self):
+        TaxProfile.objects.create(
+            business=self.business, jurisdiction_code="FR", configured_by=self.owner
+        )
+        with patch.object(
+            TaxPolicyAuditEvent.objects, "create", side_effect=RuntimeError("audit unavailable")
+        ):
+            with self.assertRaises(RuntimeError):
+                self.use_case.execute(
+                    business_id=self.business.pk, actor_id=self.owner.pk,
+                    effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+                    change_reason="Must roll back",
+                )
+        self.assertFalse(TaxPolicyVersion.objects.filter(business=self.business).exists())
+
+    def test_version_numbers_are_monotonic_per_business(self):
+        TaxProfile.objects.create(
+            business=self.business, jurisdiction_code="FR", configured_by=self.owner
+        )
+        first = self.use_case.execute(
+            business_id=self.business.pk, actor_id=self.owner.pk,
+            effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            change_reason="First draft",
+        )
+        second = self.use_case.execute(
+            business_id=self.business.pk, actor_id=self.owner.pk,
+            effective_from=datetime(2027, 2, 1, tzinfo=timezone.utc),
+            change_reason="Second draft",
+        )
+        self.assertEqual((first.version, second.version), (1, 2))
 
     def test_business_without_explicit_tax_profile_fails_closed(self):
         with self.assertRaises(TaxProfileNotConfiguredError):
