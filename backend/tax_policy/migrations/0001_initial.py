@@ -240,6 +240,10 @@ class Migration(migrations.Migration):
             model_name="taxcategory",
             constraint=models.CheckConstraint(condition=~models.Q(code=""), name="tax_category_code_nonempty_ck"),
         ),
+        migrations.AddConstraint(
+            model_name="taxcategory",
+            constraint=models.CheckConstraint(condition=models.Q(code=Upper("code")), name="tax_category_code_upper_ck"),
+        ),
         migrations.AddIndex(
             model_name="taxcategory",
             index=models.Index(fields=["business", "is_active", "code"], name="tax_category_scope_active_ix"),
@@ -279,6 +283,18 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="taxtreatment",
             constraint=models.CheckConstraint(condition=models.Q(rounding_precision__gte=0) & models.Q(rounding_precision__lte=6), name="tax_treatment_rounding_precision_ck"),
+        ),
+        migrations.AddConstraint(
+            model_name="taxtreatment",
+            constraint=models.CheckConstraint(condition=models.Q(order_type__in=("dine_in", "takeaway", "delivery")), name="tax_treatment_order_type_ck"),
+        ),
+        migrations.AddConstraint(
+            model_name="taxtreatment",
+            constraint=models.CheckConstraint(condition=models.Q(treatment_kind__in=("taxable", "exempt")), name="tax_treatment_kind_ck"),
+        ),
+        migrations.AddConstraint(
+            model_name="taxtreatment",
+            constraint=models.CheckConstraint(condition=models.Q(rounding_mode__in=("ROUND_HALF_UP", "ROUND_HALF_EVEN", "ROUND_HALF_DOWN", "ROUND_UP", "ROUND_DOWN", "ROUND_CEILING", "ROUND_FLOOR", "ROUND_05UP")), name="tax_treatment_rounding_mode_ck"),
         ),
         migrations.AddIndex(
             model_name="taxtreatment",
