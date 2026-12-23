@@ -5,7 +5,6 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import F, Q
-from django.db.models.functions import Upper
 
 from accounts.models import Business
 from core.models import BaseModel
@@ -38,8 +37,7 @@ class TaxProfile(BaseModel):
                 name="tax_profile_revision_ck",
             ),
             models.CheckConstraint(
-                condition=Q(jurisdiction_code=Upper("jurisdiction_code"))
-                & ~Q(jurisdiction_code=""),
+                condition=Q(jurisdiction_code__regex=r"^[A-Z]{2}(-[A-Z0-9]{1,8}){0,3}$"),
                 name="tax_profile_jurisdiction_norm_ck",
             ),
         ]
@@ -81,8 +79,8 @@ class TaxCategory(BaseModel):
                 name="tax_category_code_nonempty_ck",
             ),
             models.CheckConstraint(
-                condition=Q(code=Upper("code")),
-                name="tax_category_code_upper_ck",
+                condition=Q(code__regex=r"^[A-Z][A-Z0-9_]{0,31}$"),
+                name="tax_category_code_format_ck",
             ),
         ]
         indexes = [
@@ -164,8 +162,7 @@ class TaxPolicyVersion(BaseModel):
                 name="tax_policy_version_revision_ck",
             ),
             models.CheckConstraint(
-                condition=Q(jurisdiction_code=Upper("jurisdiction_code"))
-                & ~Q(jurisdiction_code=""),
+                condition=Q(jurisdiction_code__regex=r"^[A-Z]{2}(-[A-Z0-9]{1,8}){0,3}$"),
                 name="tax_policy_jurisdiction_norm_ck",
             ),
             models.CheckConstraint(
@@ -192,6 +189,7 @@ class TaxPolicyVersion(BaseModel):
                         published_by__isnull=False,
                         published_at__isnull=False,
                         retired_at__isnull=False,
+                        effective_to__isnull=False,
                     )
                 ),
                 name="tax_policy_lifecycle_metadata_ck",
