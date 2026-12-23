@@ -27,7 +27,7 @@ Inspected on develop; these are current-code observations, not desired behavior.
 - OrderItem stores menu-item name, quantity, unit price, total price and optional notes. The menu-item FK may become null; name and catalog identity snapshots preserve some historical context.
 - MenuItem.price is Decimal with two decimal places. The inspected products models have is_available but no first-class modifier/variant model.
 - No persisted draft, immutable quote, quote version/hash, quote expiry, consent evidence, customer first/last/phone snapshot, or unique quote-to-order relation was found on the inspected models.
-
+ 
 ### 2.2 Existing order creation and idempotency
 
 - CreateOrderInputSerializer accepts a required UUID idempotency_key, optional internal customer_id, optional integer table, order_type, items and notes.
@@ -104,7 +104,7 @@ Order commit and durable order-submitted event intent share one database transac
 
 1. Quote lifetime: select a bounded configurable TTL after product/restaurant workflow review. No arbitrary duration is approved here.
 2. Draft lifetime: define expiry/cleanup and whether one TableSession may have multiple active drafts.
-3. Tax/discount semantics: verify current calculation and business configuration before deciding inclusive/exclusive tax and discount allocation.
+3. Tax policy details: V1 menu prices are tax-exclusive. Tax is added separately at quote time. Tax classification is per menu item, with restaurant-configured rates and optional order-type-specific treatment only where explicitly configured. Missing policy is not zero tax; quote creation fails closed. Rounding and discount allocation remain open.
 4. Phone verification: immutable contact snapshot is required; whether OTP is mandatory is separate. Entered phone is not proof of account ownership.
 5. Cross-channel handoff: only through trusted ARCH-07.07 mechanism; account linking remains governed by ARCH-07.06.
 6. Cancellation: define customer cancellation cutoffs and restaurant override permissions against current lifecycle and inventory reservation behavior.
