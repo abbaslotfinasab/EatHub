@@ -29,6 +29,21 @@ def install_tax_policy_guards(apps, schema_editor):
     """)
 
     schema_editor.execute("""
+        CREATE OR REPLACE FUNCTION tax_policy_category_delete_guard()
+        RETURNS trigger LANGUAGE plpgsql AS $
+        BEGIN
+            RAISE EXCEPTION 'Tax categories are retained; retire them instead of deleting'
+                USING ERRCODE = '55000';
+        END;
+        $;
+    """)
+    schema_editor.execute("""
+        CREATE TRIGGER tax_policy_category_no_delete
+        BEFORE DELETE ON tax_policy_category
+        FOR EACH ROW EXECUTE FUNCTION tax_policy_category_delete_guard();
+    """)
+
+    schema_editor.execute("""
         CREATE OR REPLACE FUNCTION tax_policy_version_content_guard()
         RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -64,6 +79,20 @@ def install_tax_policy_guards(apps, schema_editor):
         CREATE TRIGGER tax_policy_version_content_no_update
         BEFORE UPDATE ON tax_policy_version
         FOR EACH ROW EXECUTE FUNCTION tax_policy_version_content_guard();
+    """)
+    schema_editor.execute("""
+        CREATE OR REPLACE FUNCTION tax_policy_version_no_delete_guard()
+        RETURNS trigger LANGUAGE plpgsql AS $
+        BEGIN
+            RAISE EXCEPTION 'Tax policy versions are retained for audit'
+                USING ERRCODE = '55000';
+        END;
+        $;
+    """)
+    schema_editor.execute("""
+        CREATE TRIGGER tax_policy_version_no_delete
+        BEFORE DELETE ON tax_policy_version
+        FOR EACH ROW EXECUTE FUNCTION tax_policy_version_no_delete_guard();
     """)
 
     schema_editor.execute("""
@@ -135,7 +164,9 @@ def remove_tax_policy_guards(apps, schema_editor):
         return
     for table, trigger, function in (
         ("tax_policy_category", "tax_policy_category_identity_no_update", "tax_policy_category_identity_guard"),
+        ("tax_policy_category", "tax_policy_category_no_delete", "tax_policy_category_delete_guard"),
         ("tax_policy_version", "tax_policy_version_content_no_update", "tax_policy_version_content_guard"),
+        ("tax_policy_version", "tax_policy_version_no_delete", "tax_policy_version_no_delete_guard"),
         ("tax_policy_treatment", "tax_policy_treatment_write_guard", "tax_policy_treatment_write_guard"),
     ):
         schema_editor.execute(f"DROP TRIGGER IF EXISTS {trigger} ON {table};")
