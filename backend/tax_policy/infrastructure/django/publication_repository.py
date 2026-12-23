@@ -113,13 +113,16 @@ class DjangoTaxPolicyPublicationRepository:
             if policy.effective_to is not None and requested_effective_to > policy.effective_to:
                 raise TaxPolicyConfirmationError("Retirement cannot extend the published policy interval.")
 
-        raw_challenge = secrets.token_urlsafe(32)
+        # The row primary key is an opaque reference, not authorization.
+        # Human approval is represented only by the separate authenticated
+        # EatHub ConfirmationChallenge consumed by DjangoConfirmationExecutor.
+        internal_nonce = secrets.token_urlsafe(32)
         try:
             challenge = TaxPolicyConfirmationChallenge.objects.create(
                 business=business, policy_version=policy, actor_id=actor_id,
                 action=action, expected_revision=expected_revision,
                 expected_digest=expected_digest,
-                challenge_digest=hashlib.sha256(raw_challenge.encode()).hexdigest(),
+                challenge_digest=hashlib.sha256(internal_nonce.encode()).hexdigest(),
                 idempotency_key_digest=idempotency_key_digest,
                 requested_effective_to=requested_effective_to,
                 expires_at=expires_at,
@@ -129,14 +132,15 @@ class DjangoTaxPolicyPublicationRepository:
                 "This idempotency key has already prepared a challenge; use the original response or a new key."
             ) from exc
         return PreparedTaxPolicyConfirmation(
-            challenge=raw_challenge, action=action,
-            policy_version_id=policy.pk, expires_at=challenge.expires_at,
+            confirmation_id=challenge.pk,
+            action=action,
+            policy_version_id=policy.pk,
+            expires_at=challenge.expires_at,
         )
 
     @transaction.atomic
     def execute_confirmation(
-        self, *, business_id, actor_id, action, challenge_digest,
-        idempotency_key_digest, now,
+        self, *, business_id, actor_id, action, confirmation_id, now,
     ):
         business = Business.objects.select_for_update(of=("self",)).filter(pk=business_id).first()
         if business is None:
@@ -147,13 +151,13 @@ class DjangoTaxPolicyPublicationRepository:
         ).exists():
             raise TaxPolicyConfirmationError("Actor lacks tax.policy.publish permission for this Business.")
         challenge = TaxPolicyConfirmationChallenge.objects.select_for_update().filter(
-            business_id=business_id, actor_id=actor_id, action=action,
-            challenge_digest=challenge_digest,
+            pk=confirmation_id,
+            business_id=business_id,
+            actor_id=actor_id,
+            action=action,
         ).first()
         if challenge is None:
             raise TaxPolicyConfirmationError("Confirmation challenge not found.")
-        if challenge.idempotency_key_digest != idempotency_key_digest:
-            raise TaxPolicyConfirmationError("Idempotency key does not match the prepared challenge.")
         if challenge.consumed_at is not None:
             result = challenge.result
             return ExecutedTaxPolicyConfirmation(
