@@ -351,3 +351,55 @@ class TaxTreatment(BaseModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         return super().save(*args, **kwargs)
+
+
+
+class TaxPolicyAuditEvent(models.Model):
+    """Append-only audit evidence for Tax Policy lifecycle operations."""
+
+    class EventType(models.TextChoices):
+        DRAFT_CREATED = "draft_created", "Draft created"
+        DRAFT_UPDATED = "draft_updated", "Draft updated"
+        DRAFT_VALIDATED = "draft_validated", "Draft validated"
+        PUBLISHED = "published", "Published"
+        RETIRED = "retired", "Retired"
+
+    business = models.ForeignKey(
+        Business, on_delete=models.PROTECT, related_name="tax_policy_audit_events"
+    )
+    policy_version = models.ForeignKey(
+        TaxPolicyVersion, on_delete=models.PROTECT, related_name="audit_events"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="tax_policy_audit_events",
+    )
+    event_type = models.CharField(max_length=24, choices=EventType.choices)
+    revision = models.PositiveIntegerField()
+    content_digest = models.CharField(max_length=64, blank=True, default="")
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "tax_policy_audit_event"
+        ordering = ("created_at", "pk")
+        indexes = [
+            models.Index(
+                fields=("business", "created_at"),
+                name="tax_policy_audit_scope_ix",
+            ),
+            models.Index(
+                fields=("policy_version", "created_at"),
+                name="tax_policy_audit_policy_ix",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError("Tax Policy audit events are append-only.")
+        if self.policy_version_id and self.business_id != self.policy_version.business_id:
+            raise ValidationError("Audit event and policy must belong to the same Business.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Tax Policy audit events are retained and cannot be deleted.")
