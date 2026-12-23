@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 from decimal import Decimal
+from unittest import skipUnless
 from unittest.mock import patch
+
+from django.db import DatabaseError, connection, transaction
 
 from django.test import TestCase
 
@@ -170,3 +173,38 @@ class TaxPolicyDraftValidationTests(TestCase):
                 business_id=other.pk, policy_version_id=self.policy.pk,
                 expected_revision=1,
             )
+
+class TaxPolicyAuditAppendOnlyTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="audit-owner@example.test", password="not-real", name="Owner"
+        )
+        self.business = Business.objects.create(name="Audit Cafe")
+        TaxProfile.objects.create(
+            business=self.business, jurisdiction_code="DE", configured_by=self.owner
+        )
+        self.policy = TaxPolicyVersion.objects.create(
+            business=self.business, version=1, jurisdiction_code="DE",
+            effective_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            change_reason="Audit fixture", created_by=self.owner,
+        )
+        self.event = TaxPolicyAuditEvent.objects.create(
+            business=self.business, policy_version=self.policy, actor=self.owner,
+            event_type=TaxPolicyAuditEvent.EventType.DRAFT_CREATED,
+            revision=1, details={"version": 1},
+        )
+
+    def test_model_api_rejects_audit_event_mutation_and_deletion(self):
+        with self.assertRaises(Exception):
+            self.event.save()
+        with self.assertRaises(Exception):
+            self.event.delete()
+
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL trigger enforcement")
+    def test_database_rejects_direct_audit_event_update_and_delete(self):
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            TaxPolicyAuditEvent.objects.filter(pk=self.event.pk).update(
+                details={"tampered": True}
+            )
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            TaxPolicyAuditEvent.objects.filter(pk=self.event.pk).delete()
