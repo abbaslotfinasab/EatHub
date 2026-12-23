@@ -174,7 +174,8 @@ Rules:
 - Use Decimal or integer minor units with documented currency exponent. Binary floating point is prohibited.
 - Do not infer currency from locale, phone country code, provider region or model output.
 - Server computes every amount; clients only display.
-- Define rounding mode, tax inclusivity, discount allocation and line-vs-order rounding before implementation.
+- Tax rounding granularity is confirmed: aggregate taxable bases by distinct applicable tax treatment (tax category plus any explicitly configured order-type override/rate), calculate tax once per aggregate, then round once at that aggregate total. Do not round per menu item before summing.
+- The jurisdictionally applicable rounding mode and precision are not selected by this granularity decision; configure and validate them explicitly before implementation. Discount allocation across tax categories remains open and must be defined before computing taxable bases. Tax inclusivity is resolved for V1: menu prices are tax-exclusive.
 - Quote freezes currency and arithmetic policy version.
 
 ## 6. Stable error contract
