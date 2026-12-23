@@ -83,7 +83,7 @@ class TaxPolicyPersistenceTests(TestCase):
             )
 
         with self.assertRaises(IntegrityError), transaction.atomic():
-            TaxTreatment.objects.create(
+            TaxTreatment.objects.bulk_create([TaxTreatment(
                 policy_version=self.policy,
                 tax_category=foreign_category,
                 order_type=TaxTreatment.OrderType.DINE_IN,
@@ -91,7 +91,7 @@ class TaxPolicyPersistenceTests(TestCase):
                 rate=Decimal("0.200000"),
                 rounding_mode=TaxTreatment.RoundingMode.HALF_UP,
                 rounding_precision=2,
-            )
+            )])
 
     def test_treatment_key_is_unique_and_taxable_rate_is_required(self):
         values = {
@@ -105,7 +105,7 @@ class TaxPolicyPersistenceTests(TestCase):
         }
         TaxTreatment.objects.create(**values)
         with self.assertRaises(IntegrityError), transaction.atomic():
-            TaxTreatment.objects.create(**values)
+            TaxTreatment.objects.bulk_create([TaxTreatment(**values)])
 
         values["order_type"] = TaxTreatment.OrderType.DELIVERY
         values["rate"] = None
