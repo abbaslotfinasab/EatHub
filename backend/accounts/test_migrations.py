@@ -221,7 +221,7 @@ class TaxPolicyPermissionMigrationForwardTests(TransactionTestCase):
             business=business, name="Manager", code="MANAGER", is_system=True
         )
         custom_owner = Role.objects.create(
-            business=business, name="Custom owner", code="OWNER", is_system=False
+            business=business, name="Custom owner", code="CUSTOM_OWNER", is_system=False
         )
         global_owner = Role.objects.create(
             business=None, name="Global owner", code="OWNER", is_system=True
