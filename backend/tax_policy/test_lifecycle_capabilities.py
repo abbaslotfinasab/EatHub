@@ -161,3 +161,9 @@ class TaxPolicyLifecycleCapabilityTests(TestCase):
             self.assertNotIn("business_id", definition.input_schema["properties"])
             self.assertNotIn("actor_id", definition.input_schema["properties"])
             self.assertNotIn("idempotency_key", definition.input_schema["properties"])
+            self.assertNotIn("idempotency_key", definition.input_schema.get("required", []))
+
+        execute = build_execute_tax_policy_confirmation_capability(
+            use_case=FakeExecuteUseCase()
+        )
+        self.assertEqual(execute.input_schema["required"], ["action", "challenge"])
