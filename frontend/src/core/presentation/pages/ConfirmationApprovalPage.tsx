@@ -19,7 +19,11 @@ import { useAuthStore } from "../store/auth.store";
 type ConfirmationSummary = {
     capability: string;
     version: string;
-    operation: string;
+    operation: {
+        title: string;
+        order_id: number;
+        target_status: string;
+    };
     expires_at: string;
 };
 
@@ -178,8 +182,14 @@ export function ConfirmationApprovalPage() {
                                 <Divider />
                                 <Stack spacing={1}>
                                     <Typography variant="caption" color="text.secondary">شرح عملیات</Typography>
-                                    <Typography fontWeight={600} sx={{ whiteSpace: "pre-wrap" }}>
-                                        {view.summary.operation}
+                                    <Typography fontWeight={700}>
+                                        {view.summary.operation.title}
+                                    </Typography>
+                                    <Typography variant="body2">
+                                        سفارش شماره {view.summary.operation.order_id}
+                                    </Typography>
+                                    <Typography variant="body2">
+                                        وضعیت جدید: {view.summary.operation.target_status}
                                     </Typography>
                                     <Typography variant="caption" color="text.secondary" sx={{ pt: 1 }}>
                                         اعتبار درخواست تا
