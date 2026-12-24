@@ -281,6 +281,50 @@ class CapabilityRuntimeTests(SimpleTestCase):
         )
         self.assertEqual(self.calls, [])
 
+    def test_confirmation_preflight_requires_execution_backends_before_challenge(self):
+        self.register(
+            allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+            tenant_mode=TenantMode.REQUIRED,
+            effect=Effect.WRITE,
+            confirmation=ConfirmationMode.EXPLICIT_USER,
+            idempotency=IdempotencyMode.REQUIRED,
+            required_scopes=frozenset({"orders.update"}),
+            allowed_disclosure_purposes=frozenset({"restaurant_order_management"}),
+            availability=Availability.CONFIRMATION_ONLY,
+            preflight_handler=lambda data, context: None,
+        )
+        self.dispatcher = CapabilityDispatcher(
+            registry=self.registry,
+            validator=JsonSchema202012Validator(),
+            policy=CapabilityPolicy(),
+            audit_sink=self.audit,
+            rate_limiter=self.rate_limiter,
+            idempotency_store=None,
+            atomic_unit_of_work=FakeAtomicUnitOfWork(),
+        )
+        context = ExecutionContext(
+            actor=ActorContext(
+                ActorType.RESTAURANT_MEMBER,
+                actor_id="17",
+                permissions=frozenset({"orders.update"}),
+            ),
+            tenant=TenantContext(business_id="9"),
+            channel="mcp",
+            disclosure_purpose="restaurant_order_management",
+            request_id="confirmation-request",
+            correlation_id="confirmation-correlation",
+        )
+        self.assert_code(
+            "IDEMPOTENCY_BACKEND_UNAVAILABLE",
+            lambda: self.dispatcher.prepare_confirmation_request(
+                capability_id="restaurant.get_profile",
+                version="1.0.0",
+                input_data=self.input_data,
+                context=context,
+            ),
+        )
+        self.assertEqual(self.calls, [])
+
     def test_confirmation_preflight_rechecks_scopes_and_transition_permissions(self):
         preflight_calls = []
         self.register(
