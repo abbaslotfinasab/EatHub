@@ -318,6 +318,20 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         self.assertEqual(response.status_code, 409)
 
     @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_malformed_non_string_status_fails_closed(self, record_get):
+        from capabilities.types import payload_digest
+
+        record_get.return_value = SimpleNamespace(
+            fingerprint=payload_digest(self.challenge.execution_payload),
+            completed_at=timezone.now(),
+            result={"id": 17, "status": ["ready"]},
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
     def test_anonymous_request_cannot_read_result(self, record_get):
         self.client.force_authenticate(user=None)
 
