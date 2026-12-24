@@ -3,7 +3,9 @@
 import asyncio
 import unittest
 import threading
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from mcp import Client
@@ -14,8 +16,10 @@ from capabilities.types import (
     ActorContext,
     ActorType,
     Availability,
+    ConfirmationMode,
     Effect,
     ExecutionContext,
+    IdempotencyMode,
     Risk,
     TenantContext,
     TenantMode,
@@ -35,12 +39,38 @@ class _Result:
 class _Dispatcher:
     def __init__(self):
         self.calls = []
+        self.preflight_calls = []
+        self.pending_audits = []
         self.thread_ids = []
+
+    def prepare_confirmation_request(self, **kwargs):
+        self.preflight_calls.append(kwargs)
+        return kwargs["definition"], dict(kwargs["input_data"])
+
+    def record_confirmation_pending(self, **kwargs):
+        self.pending_audits.append(kwargs)
 
     def invoke(self, **kwargs):
         self.thread_ids.append(threading.get_ident())
         self.calls.append(kwargs)
         return _Result(data={"items": [{"id": "menu-1"}]})
+
+
+
+class _ConfirmationCoordinator:
+    def __init__(self):
+        self.calls = []
+
+    def create_pending_confirmation(self, **kwargs):
+        self.calls.append(kwargs)
+        return {
+            "status": "confirmation_required",
+            "capability": kwargs["capability_id"],
+            "version": kwargs["version"],
+            "operation": {"title": "Update order status", "order_id": 91, "target_status": "ready"},
+            "confirmation_url": "https://app.eathub.example/confirm/opaque-locator",
+            "expires_at": "2026-12-24T18:05:00+00:00",
+        }
 
 
 class _ContextFactory:
@@ -94,9 +124,20 @@ def _definition(*, availability=Availability.IMPLEMENTED):
 
 
 class McpCapabilityAdapterTests(unittest.TestCase):
-    def _build(self, *, availability=Availability.IMPLEMENTED, oauth_scopes=frozenset({"menu:read"})):
+    def _build(self, *, availability=Availability.IMPLEMENTED, oauth_scopes=frozenset({"menu:read"}), confirmation_coordinator=None):
         registry = CapabilityRegistry()
-        registry.register(_definition(availability=availability))
+        definition = _definition(availability=Availability.IMPLEMENTED)
+        if availability == Availability.CONFIRMATION_ONLY:
+            definition = replace(
+                definition,
+                effect=Effect.WRITE,
+                confirmation=ConfirmationMode.EXPLICIT_USER,
+                idempotency=IdempotencyMode.REQUIRED,
+                preflight_handler=lambda _data, _context: None,
+            )
+        else:
+            definition = replace(definition, availability=availability)
+        registry.register(definition)
         dispatcher = _Dispatcher()
         context_factory = _ContextFactory()
         context_factory.resolve = lambda _ctx: (
@@ -110,6 +151,7 @@ class McpCapabilityAdapterTests(unittest.TestCase):
             dispatcher=dispatcher,
             context_factory=context_factory,
             schema_validator=JsonSchema202012Validator(),
+            confirmation_coordinator=confirmation_coordinator,
             oauth_scope_policy=OAuthScopePolicy((
                 OAuthScopeRequirement(
                     capability_id="menu.search_items",
@@ -255,6 +297,58 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 listed = await client.list_tools()
                 self.assertEqual(listed.tools, [])
 
+        asyncio.run(run())
+
+    def test_confirmation_only_tool_is_not_published_without_coordinator(self):
+        async def run():
+            adapter, dispatcher = self._build(availability=Availability.CONFIRMATION_ONLY)
+            async with Client(adapter.build_server(), mode="auto") as client:
+                listed = await client.list_tools()
+                self.assertEqual(listed.tools, [])
+            self.assertEqual(dispatcher.preflight_calls, [])
+        asyncio.run(run())
+
+    def test_confirmation_only_tool_returns_pending_without_running_handler(self):
+        async def run():
+            coordinator = _ConfirmationCoordinator()
+            adapter, dispatcher = self._build(
+                availability=Availability.CONFIRMATION_ONLY,
+                confirmation_coordinator=coordinator,
+            )
+            with patch("mcp_sdk_spike.capability_adapter.transaction.atomic", return_value=nullcontext()):
+                async with Client(adapter.build_server(), mode="auto") as client:
+                    listed = await client.list_tools()
+                    self.assertEqual([tool.name for tool in listed.tools], ["menu.search_items"])
+                    result = await client.call_tool("menu.search_items", {"query": "pizza"})
+            self.assertFalse(result.is_error)
+            self.assertEqual(result.structured_content["status"], "confirmation_required")
+            self.assertEqual(
+                result.structured_content["confirmation_url"],
+                "https://app.eathub.example/confirm/opaque-locator",
+            )
+            self.assertEqual(len(dispatcher.preflight_calls), 1)
+            self.assertEqual(dispatcher.calls, [])
+            self.assertEqual(len(dispatcher.pending_audits), 1)
+            self.assertEqual(len(coordinator.calls), 1)
+            self.assertEqual(coordinator.calls[0]["input_data"], {"query": "pizza"})
+            self.assertEqual(coordinator.calls[0]["effect"], Effect.WRITE)
+        asyncio.run(run())
+
+    def test_confirmation_only_tool_checks_oauth_before_preflight(self):
+        async def run():
+            coordinator = _ConfirmationCoordinator()
+            adapter, dispatcher = self._build(
+                availability=Availability.CONFIRMATION_ONLY,
+                oauth_scopes=frozenset(),
+                confirmation_coordinator=coordinator,
+            )
+            with patch("mcp_sdk_spike.capability_adapter.transaction.atomic", return_value=nullcontext()):
+                async with Client(adapter.build_server(), mode="auto") as client:
+                    result = await client.call_tool("menu.search_items", {"query": "pizza"})
+            self.assertTrue(result.is_error)
+            self.assertEqual(result.structured_content["error"]["code"], "OAUTH_SCOPE_DENIED")
+            self.assertEqual(dispatcher.preflight_calls, [])
+            self.assertEqual(coordinator.calls, [])
         asyncio.run(run())
 
     def test_unknown_tool_is_not_dispatched(self):
