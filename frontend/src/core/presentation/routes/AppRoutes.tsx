@@ -44,7 +44,7 @@ import {ProductsPage} from "../pages/catalog/ProductsPage.tsx";
 export const AppRoutes = () => (
     <BrowserRouter>
         <Routes>
-            <Route path="/confirmations/:locator" element={<ConfirmationApprovalPage/>}/>
+            <Route path="/confirm/:locator" element={<ConfirmationApprovalPage/>}/>
 
             <Route element={<AppLayout/>}>
                 <Route path="/" element={<HomePage/>}/>
