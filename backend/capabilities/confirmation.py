@@ -98,7 +98,6 @@ class ConfirmationEvidenceService:
         """Approve only when caller supplies identity from an authenticated EatHub session."""
         if not authenticated_actor.actor_id:
             raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "Sign in to confirm this operation.")
-        expired = False
         with transaction.atomic():
             try:
                 challenge = ConfirmationChallenge.objects.select_for_update().get(
@@ -108,11 +107,11 @@ class ConfirmationEvidenceService:
                 raise CapabilityError("CONFIRMATION_CHALLENGE_INVALID", "The confirmation challenge is invalid.") from exc
 
             now = timezone.now()
-            if challenge.expires_at <= now:
+            expired = challenge.expires_at <= now
+            if expired:
                 if challenge.status == ConfirmationChallenge.Status.PENDING:
                     challenge.status = ConfirmationChallenge.Status.EXPIRED
                     challenge.save(update_fields=("status",))
-                expired = True
             elif challenge.status != ConfirmationChallenge.Status.PENDING:
                 raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request is no longer available.")
             if not expired and (
@@ -123,7 +122,8 @@ class ConfirmationEvidenceService:
                 raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "This confirmation belongs to another account or context.")
 
             if not expired:
-                    challenge.approved_at = now
+                challenge.status = ConfirmationChallenge.Status.APPROVED
+                challenge.approved_at = now
                 challenge.approved_by_actor_id = authenticated_actor.actor_id
                 challenge.save(update_fields=("status", "approved_at", "approved_by_actor_id"))
         if expired:
@@ -160,15 +160,12 @@ class ConfirmationEvidenceService:
                     challenge.status = ConfirmationChallenge.Status.EXPIRED
                     challenge.save(update_fields=("status",))
                 expired = True
-            if expired:
-                pass
             elif challenge.status not in (
                 ConfirmationChallenge.Status.PENDING,
                 ConfirmationChallenge.Status.APPROVED,
             ):
                 raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request can no longer be revoked.")
-
-            if not expired:
+            else:
                 challenge.status = ConfirmationChallenge.Status.REVOKED
                 challenge.save(update_fields=("status",))
         if expired:
@@ -198,8 +195,8 @@ class ConfirmationEvidenceService:
 
         now = timezone.now()
         if challenge.expires_at <= now:
-            # The caller owns the outer transaction; raising rolls it back.
-            # Expiry is enforced by expires_at, and a separate cleanup may mark the row.
+            # The caller owns the outer transaction; expiry is enforced by expires_at.
+            # Persisting EXPIRED here would be rolled back with the rejected execution.
             raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
         if challenge.status != ConfirmationChallenge.Status.APPROVED:
             raise CapabilityError("CONFIRMATION_REQUIRED", "A fresh approved confirmation is required.")
