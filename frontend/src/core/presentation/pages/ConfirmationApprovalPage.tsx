@@ -64,7 +64,8 @@ export function ConfirmationApprovalPage() {
     const [view, setView] = useState<ViewState>({ kind: "loading" });
     const [submitting, setSubmitting] = useState(false);
 
-    const confirmationPath = `/api/capability-confirmations/${encodeURIComponent(locator)}/`;
+    // API_BASE_URL already points at the API root (for example, /api).
+    const confirmationPath = `/capability-confirmations/${encodeURIComponent(locator)}/`;
 
     useEffect(() => {
         if (!accessToken) {
