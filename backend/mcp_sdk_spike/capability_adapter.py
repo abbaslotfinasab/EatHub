@@ -56,6 +56,33 @@ class TrustedMcpContextFactory(Protocol):
         ...
 
 
+_PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "status", "capability", "version", "operation",
+        "confirmation_url", "expires_at",
+    ],
+    "properties": {
+        "status": {"type": "string", "const": "confirmation_required"},
+        "capability": {"type": "string"},
+        "version": {"type": "string"},
+        "operation": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["title", "order_id", "target_status"],
+            "properties": {
+                "title": {"type": "string"},
+                "order_id": {"type": "integer", "minimum": 1},
+                "target_status": {"type": "string"},
+            },
+        },
+        "confirmation_url": {"type": "string", "format": "uri"},
+        "expires_at": {"type": "string", "format": "date-time"},
+    },
+}
+
+
 class McpCapabilityAdapter:
     """Expose an explicit allow-list of implemented canonical capabilities."""
 
@@ -138,7 +165,11 @@ class McpCapabilityAdapter:
                 title=definition.summary,
                 description=definition.description,
                 input_schema=deepcopy(dict(definition.input_schema)),
-                output_schema=deepcopy(dict(definition.output_schema)),
+                output_schema=deepcopy(dict(
+                    _PENDING_CONFIRMATION_OUTPUT_SCHEMA
+                    if definition.availability == Availability.CONFIRMATION_ONLY
+                    else definition.output_schema
+                )),
                 annotations=ToolAnnotations(
                     read_only_hint=definition.effect == Effect.READ,
                     destructive_hint=definition.effect == Effect.WRITE,
