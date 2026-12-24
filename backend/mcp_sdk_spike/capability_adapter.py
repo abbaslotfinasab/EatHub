@@ -7,7 +7,7 @@ factory must be supplied by a future reviewed authentication boundary.
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Mapping, Protocol
+from typing import TYPE_CHECKING, Mapping, Protocol
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
@@ -23,7 +23,6 @@ from mcp.types import (
 )
 
 from capabilities.dispatcher import CapabilityDispatcher
-from capabilities.confirmation_coordinator import ConfirmationCoordinator
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from mcp_sdk_spike.token_validation_contract import (
@@ -31,6 +30,9 @@ from mcp_sdk_spike.token_validation_contract import (
     OAuthScopeDeniedError,
     OAuthScopePolicy,
 )
+
+if TYPE_CHECKING:
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
 
 from capabilities.types import (
     Availability,
