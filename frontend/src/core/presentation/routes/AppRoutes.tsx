@@ -4,6 +4,7 @@ import {DashboardLayout} from "../components/layout/DashboardLayout";
 import {HomePage} from "../pages/HomePage";
 import {LoginPage} from "../pages/LoginPage";
 import {RegisterPage} from "../pages/RegisterPage";
+import {ConfirmationApprovalPage} from "../pages/ConfirmationApprovalPage";
 import {ManagerDashboard} from "../pages/ManagerDashboard";
 import {IngredientsListPage} from "../pages/IngredientsListPage";
 import {CreateIngredientPage} from "../pages/CreateIngredientPage";
@@ -43,6 +44,8 @@ import {ProductsPage} from "../pages/catalog/ProductsPage.tsx";
 export const AppRoutes = () => (
     <BrowserRouter>
         <Routes>
+            <Route path="/confirm/:locator" element={<ConfirmationApprovalPage/>}/>
+
             <Route element={<AppLayout/>}>
                 <Route path="/" element={<HomePage/>}/>
                 <Route path="/products/:slug/menu" element={<PublicMenuPage/>}/>
