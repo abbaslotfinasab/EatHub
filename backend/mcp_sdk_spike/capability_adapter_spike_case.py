@@ -45,7 +45,11 @@ class _Dispatcher:
 
     def prepare_confirmation_request(self, **kwargs):
         self.preflight_calls.append(kwargs)
-        return kwargs["definition"], dict(kwargs["input_data"])
+        return SimpleNamespace(
+            capability_id=kwargs["capability_id"],
+            version=kwargs["version"],
+            effect=Effect.WRITE,
+        ), dict(kwargs["input_data"])
 
     def record_confirmation_pending(self, **kwargs):
         self.pending_audits.append(kwargs)
