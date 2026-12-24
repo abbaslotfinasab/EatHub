@@ -34,6 +34,7 @@ class CapabilityDefinition:
     allowed_disclosure_purposes: frozenset[str] = frozenset()
     rate_limit_class: str = "default"
     availability: Availability = Availability.PROPOSED
+    preflight_handler: Callable[[Mapping[str, Any], Any], None] | None = None
 
     def __post_init__(self):
         if not CAPABILITY_ID_PATTERN.fullmatch(self.capability_id):
@@ -44,6 +45,8 @@ class CapabilityDefinition:
             raise ValueError("Capability summary and description are required.")
         if not callable(self.handler):
             raise ValueError("Capability handler must be callable.")
+        if self.preflight_handler is not None and not callable(self.preflight_handler):
+            raise ValueError("Capability preflight handler must be callable when provided.")
         if not self.allowed_actor_types:
             raise ValueError("At least one actor type must be explicitly allowed.")
         if not self.allowed_disclosure_purposes:
