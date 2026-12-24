@@ -1,5 +1,8 @@
+from urllib.parse import unquote, urlsplit
+
 from django.test import TestCase
 
+from capabilities.confirmation import ConfirmationEvidenceService
 from capabilities.confirmation_coordinator import ConfirmationCoordinator
 from capabilities.models import ConfirmationChallenge
 from capabilities.types import (
@@ -9,6 +12,7 @@ from capabilities.types import (
     Effect,
     ExecutionContext,
     TenantContext,
+    payload_digest,
 )
 
 
@@ -101,6 +105,35 @@ class ConfirmationCoordinatorTests(TestCase):
                 context=table_context,
                 effect=Effect.WRITE,
             )
+
+    def test_generated_idempotency_binding_is_consumed_for_exact_payload(self):
+        result = self.coordinator.create_pending_confirmation(
+            capability_id="orders.update_status",
+            version="1.0.0",
+            input_data={"order_id": 42, "status": "ready"},
+            context=self.context,
+            effect=Effect.WRITE,
+        )
+        locator = unquote(urlsplit(result["confirmation_url"]).path.rsplit("/", 1)[-1])
+        challenge = ConfirmationChallenge.objects.get(capability_id="orders.update_status")
+        service = ConfirmationEvidenceService()
+        service.approve(
+            locator=locator,
+            authenticated_actor=self.context.actor,
+            tenant=self.context.tenant,
+        )
+        evidence = service.consume_for_execution(
+            locator=locator,
+            actor=self.context.actor,
+            tenant=self.context.tenant,
+            capability_id="orders.update_status",
+            version="1.0.0",
+            input_digest=payload_digest({"order_id": 42, "status": "ready"}),
+            idempotency_key=challenge.idempotency_key,
+        )
+        self.assertEqual(evidence.capability_id, "orders.update_status")
+        challenge.refresh_from_db()
+        self.assertEqual(challenge.status, ConfirmationChallenge.Status.CONSUMED)
 
     def test_requires_trusted_https_public_base_url(self):
         for url in (
