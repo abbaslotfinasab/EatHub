@@ -99,6 +99,10 @@ class ConfirmationChallenge(models.Model):
     business_id = models.CharField(max_length=64, null=True, blank=True)
     table_session_id = models.CharField(max_length=255, null=True, blank=True)
     idempotency_digest = models.CharField(max_length=64)
+    # Internal deduplication key; never returned to MCP or browser clients.
+    idempotency_key = models.CharField(max_length=128, blank=True, default="")
+    # Only capability-specific allowlisted payloads may populate this field.
+    execution_payload = models.JSONField(null=True, blank=True)
     operation_summary = models.JSONField()
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     expires_at = models.DateTimeField()

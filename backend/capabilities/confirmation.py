@@ -18,13 +18,43 @@ from django.utils import timezone
 from capabilities.models import ConfirmationChallenge
 from capabilities.types import (
     ActorContext,
+    ActorType,
     CapabilityError,
     OperationEvidence,
     TenantContext,
+    payload_digest,
 )
 
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
+
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0")}
+_ORDER_STATUSES = frozenset({
+    "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
+})
+
+
+def _canonical_execution_payload(*, capability_id: str, version: str, payload: dict) -> dict:
+    if (capability_id, version) not in _SUPPORTED_EXECUTION_CAPABILITIES:
+        raise CapabilityError(
+            "CONFIRMATION_EXECUTION_UNSUPPORTED",
+            "This capability cannot be resumed through confirmation yet.",
+        )
+    if not isinstance(payload, dict) or set(payload) != {"order_id", "status"}:
+        raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+    order_id, status = payload.get("order_id"), payload.get("status")
+    if type(order_id) is not int or order_id < 1 or not isinstance(status, str) or status not in _ORDER_STATUSES:
+        raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+    return {"order_id": order_id, "status": status}
+
+
+def _operation_summary(payload: dict) -> dict:
+    return {
+        "title": "Update order status",
+        "order_id": payload["order_id"],
+        "target_status": payload["status"],
+    }
+
 
 
 def _digest(value: str) -> str:
@@ -64,28 +94,50 @@ class ConfirmationEvidenceService:
         input_digest: str,
         actor: ActorContext,
         tenant: TenantContext,
-        idempotency_key: str,
-        operation_summary: dict,
+        idempotency_key: str | None = None,
+        operation_summary: dict | None = None,
+        execution_payload: dict | None = None,
     ) -> tuple[str, ConfirmationChallenge]:
-        if not actor.actor_id or not isinstance(idempotency_key, str) or not idempotency_key:
-            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified actor and idempotency key are required.")
-        if len(input_digest) != 64 or not capability_id or not version:
+        if not actor.actor_id or len(input_digest) != 64 or not capability_id or not version:
             raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
-        _validate_summary(operation_summary)
+
+        canonical_payload = None
+        if execution_payload is not None:
+            if actor.actor_type != ActorType.RESTAURANT_MEMBER or not tenant.business_id or tenant.table_session_id is not None:
+                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified restaurant member and business are required.")
+            canonical_payload = _canonical_execution_payload(
+                capability_id=capability_id, version=version, payload=execution_payload,
+            )
+            if payload_digest(canonical_payload) != input_digest:
+                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
+            operation_summary = _operation_summary(canonical_payload)
+            idempotency_key = None
+        else:
+            if not isinstance(idempotency_key, str) or not idempotency_key:
+                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified actor and idempotency key are required.")
+            _validate_summary(operation_summary)
 
         locator = secrets.token_urlsafe(32)
-        challenge = ConfirmationChallenge.objects.create(
-            locator_digest=_digest(locator),
-            capability_id=capability_id,
-            capability_version=version,
-            input_digest=input_digest,
-            actor_id=actor.actor_id,
-            business_id=tenant.business_id,
-            table_session_id=tenant.table_session_id,
-            idempotency_digest=_digest(idempotency_key),
-            operation_summary=operation_summary,
-            expires_at=timezone.now() + self._ttl,
-        )
+        with transaction.atomic():
+            challenge = ConfirmationChallenge.objects.create(
+                locator_digest=_digest(locator),
+                capability_id=capability_id,
+                capability_version=version,
+                input_digest=input_digest,
+                actor_id=actor.actor_id,
+                business_id=tenant.business_id,
+                table_session_id=tenant.table_session_id,
+                idempotency_digest=_digest(idempotency_key) if idempotency_key else "0" * 64,
+                idempotency_key=idempotency_key or "",
+                execution_payload=canonical_payload,
+                operation_summary=operation_summary,
+                expires_at=timezone.now() + self._ttl,
+            )
+            if canonical_payload is not None:
+                # Server-owned challenge-specific key: internal deduplication only.
+                challenge.idempotency_key = f"confirmation:{challenge.pk}:{secrets.token_urlsafe(24)}"
+                challenge.idempotency_digest = _digest(challenge.idempotency_key)
+                challenge.save(update_fields=("idempotency_key", "idempotency_digest"))
         return locator, challenge
 
     def approve(
@@ -243,6 +295,7 @@ class ConfirmationEvidenceService:
             or challenge.capability_version != version
             or challenge.input_digest != input_digest
             or challenge.idempotency_digest != _digest(idempotency_key)
+            or (challenge.idempotency_key and challenge.idempotency_key != idempotency_key)
             or challenge.approved_at is None
             or challenge.consumed_at is None
         ):
@@ -288,6 +341,7 @@ class ConfirmationEvidenceService:
             or challenge.capability_version != version
             or challenge.input_digest != input_digest
             or challenge.idempotency_digest != _digest(idempotency_key)
+            or (challenge.idempotency_key and challenge.idempotency_key != idempotency_key)
         ):
             raise CapabilityError("CONFIRMATION_BINDING_MISMATCH", "The confirmation does not match this exact operation.")
 
