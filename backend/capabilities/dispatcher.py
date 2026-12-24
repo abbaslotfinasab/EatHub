@@ -128,6 +128,18 @@ class CapabilityDispatcher:
                 "Capability execution is temporarily unavailable.",
                 retryable=True,
             )
+        if self._idempotency_store is None:
+            raise CapabilityError(
+                "IDEMPOTENCY_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        if self._atomic_unit_of_work is None:
+            raise CapabilityError(
+                "AUDIT_TRANSACTION_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
         return definition, normalized_input
 
     def record_confirmation_pending(
