@@ -192,6 +192,69 @@ class CapabilityRuntimeTests(SimpleTestCase):
         )
         self.assertEqual(self.calls, [])
 
+    def test_confirmation_only_write_executes_only_with_exact_approval_evidence(self):
+        self.register(
+            allowed_actor_types=frozenset({ActorType.RESTAURANT_MEMBER}),
+            tenant_mode=TenantMode.REQUIRED,
+            effect=Effect.WRITE,
+            confirmation=ConfirmationMode.EXPLICIT_USER,
+            idempotency=IdempotencyMode.REQUIRED,
+            required_scopes=frozenset({"orders.update"}),
+            allowed_disclosure_purposes=frozenset({"restaurant_order_management"}),
+            availability=Availability.CONFIRMATION_ONLY,
+            preflight_handler=lambda data, context: None,
+        )
+        actor = ActorContext(
+            ActorType.RESTAURANT_MEMBER,
+            actor_id="17",
+            permissions=frozenset({"orders.update"}),
+        )
+        tenant = TenantContext(business_id="9")
+        evidence = OperationEvidence(
+            capability_id="restaurant.get_profile",
+            version="1.0.0",
+            input_digest=payload_digest(self.input_data),
+            actor_id="17",
+            business_id="9",
+            verified_by_actor_id="17",
+        )
+        context = ExecutionContext(
+            actor=actor,
+            tenant=tenant,
+            channel="mcp",
+            disclosure_purpose="restaurant_order_management",
+            request_id="confirmed-write",
+            correlation_id="confirmed-write-correlation",
+            idempotency_key="confirmation:challenge:secret",
+            confirmation=evidence,
+        )
+
+        self.assert_code(
+            "CAPABILITY_DISABLED",
+            lambda: self.dispatcher.invoke(
+                capability_id="restaurant.get_profile",
+                version="1.0.0",
+                input_data=self.input_data,
+                context=ExecutionContext(
+                    actor=actor,
+                    tenant=tenant,
+                    channel="mcp",
+                    disclosure_purpose="restaurant_order_management",
+                    request_id="unconfirmed-write",
+                    correlation_id="unconfirmed-write-correlation",
+                    idempotency_key="confirmation:missing",
+                ),
+            ),
+        )
+        result = self.dispatcher.invoke(
+            capability_id="restaurant.get_profile",
+            version="1.0.0",
+            input_data=self.input_data,
+            context=context,
+        )
+        self.assertEqual(result.data, {"message": "hello guest"})
+        self.assertEqual(len(self.calls), 1)
+
     def test_confirmation_preflight_fails_closed_without_pure_preflight(self):
         self.register(
             effect=Effect.WRITE,
