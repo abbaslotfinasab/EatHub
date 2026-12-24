@@ -11,7 +11,7 @@ class CapabilityPolicy:
     """Fail-closed actor, tenant, permission, consent and confirmation checks."""
 
     def authorize(self, definition: CapabilityDefinition, context: ExecutionContext,
-                  input_data: dict) -> None:
+                  input_data: dict, *, require_confirmation: bool = True) -> None:
         if definition.availability != Availability.IMPLEMENTED:
             raise CapabilityError("CAPABILITY_DISABLED", "The capability is not enabled.")
 
@@ -50,14 +50,14 @@ class CapabilityPolicy:
             ):
                 raise CapabilityError("CONSENT_REQUIRED", "Valid consent for this exact operation is required.")
 
-        if definition.confirmation == ConfirmationMode.EXPLICIT_USER:
+        if require_confirmation and definition.confirmation == ConfirmationMode.EXPLICIT_USER:
             evidence = context.confirmation
             if evidence is None or not evidence.matches(
                 capability_id=definition.capability_id, version=definition.version,
                 input_digest=digest, actor=context.actor, tenant=tenant,
             ) or evidence.verified_by_actor_id != context.actor.actor_id:
                 raise CapabilityError("CONFIRMATION_REQUIRED", "Explicit confirmation for this operation is required.")
-        elif definition.confirmation == ConfirmationMode.OPERATOR:
+        elif require_confirmation and definition.confirmation == ConfirmationMode.OPERATOR:
             evidence = context.confirmation
             if (context.actor.actor_type != ActorType.RESTAURANT_MEMBER or evidence is None
                 or not evidence.matches(
