@@ -8,9 +8,12 @@ principal resolver, configured rate limiter and explicit publication allow-list.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
 
 from capabilities.django_composition import build_django_capability_dispatcher
-from capabilities.confirmation_coordinator import ConfirmationCoordinator
 from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
@@ -223,6 +226,8 @@ def build_restaurant_member_order_status_update_mcp_capability_adapter(
     from products.capabilities.orders_update_status import (
         build_restaurant_member_order_status_update_registry,
     )
+
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
 
     coordinator = ConfirmationCoordinator(
         public_base_url=confirmation_public_base_url,
