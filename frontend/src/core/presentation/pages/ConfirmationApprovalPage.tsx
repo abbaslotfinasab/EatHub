@@ -11,7 +11,7 @@ import {
     Stack,
     Typography,
 } from "@mui/material";
-import { CheckCircleOutline, LockOutlined } from "@mui/icons-material";
+import { CheckCircleOutlined, LockOutlined } from "@mui/icons-material";
 
 import { apiClient } from "../../data/http/http-client";
 import { useAuthStore } from "../store/auth.store";
@@ -156,7 +156,7 @@ export function ConfirmationApprovalPage() {
             <Card sx={{ width: "100%", maxWidth: 560, borderRadius: 3 }}>
                 <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
                     <Stack spacing={3}>
-                        <Stack direction="row" spacing={1.5} alignItems="center">
+                        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
                             <LockOutlined color="primary" />
                             <Typography variant="overline" color="text.secondary">
                                 تأیید امن EatHub
@@ -164,7 +164,7 @@ export function ConfirmationApprovalPage() {
                         </Stack>
 
                         {view.kind === "loading" && (
-                            <Stack alignItems="center" spacing={2} py={5}>
+                            <Stack sx={{ alignItems: "center" }} spacing={2} py={5}>
                                 <CircularProgress />
                                 <Typography color="text.secondary">در حال بررسی درخواست…</Typography>
                             </Stack>
@@ -173,7 +173,7 @@ export function ConfirmationApprovalPage() {
                         {view.kind === "pending" && (
                             <>
                                 <Box>
-                                    <Typography variant="h5" fontWeight={800} gutterBottom>
+                                    <Typography variant="h5" sx={{ fontWeight: 800 }} gutterBottom>
                                         تأیید عملیات
                                     </Typography>
                                     <Typography color="text.secondary">
@@ -183,7 +183,7 @@ export function ConfirmationApprovalPage() {
                                 <Divider />
                                 <Stack spacing={1}>
                                     <Typography variant="caption" color="text.secondary">شرح عملیات</Typography>
-                                    <Typography fontWeight={700}>
+                                    <Typography sx={{ fontWeight: 700 }}>
                                         {view.summary.operation.title}
                                     </Typography>
                                     <Typography variant="body2">
@@ -216,17 +216,17 @@ export function ConfirmationApprovalPage() {
 
                         {view.kind === "completed" && (
                             <>
-                                <Stack direction="row" spacing={1} alignItems="center">
-                                    <CheckCircleOutline color="success" fontSize="large" />
-                                    <Typography variant="h5" fontWeight={800}>عملیات با موفقیت انجام شد</Typography>
+                                <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                                    <CheckCircleOutlined color="success" fontSize="large" />
+                                    <Typography variant="h5" sx={{ fontWeight: 800 }}>عملیات با موفقیت انجام شد</Typography>
                                 </Stack>
                                 <Alert severity="success">نتیجه از ثبت قطعی سمت سرور بازیابی شده است.</Alert>
                                 <Divider />
                                 <Stack spacing={1}>
                                     <Typography variant="caption" color="text.secondary">شناسه سفارش</Typography>
-                                    <Typography fontWeight={700}>{view.result.result.id}</Typography>
+                                    <Typography sx={{ fontWeight: 700 }}>{view.result.result.id}</Typography>
                                     <Typography variant="caption" color="text.secondary">وضعیت نهایی</Typography>
-                                    <Typography fontWeight={700}>{view.result.result.status}</Typography>
+                                    <Typography sx={{ fontWeight: 700 }}>{view.result.result.status}</Typography>
                                 </Stack>
                             </>
                         )}
