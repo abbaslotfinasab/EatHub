@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from capabilities.django_composition import build_django_capability_dispatcher
+from capabilities.confirmation_coordinator import ConfirmationCoordinator
 from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
@@ -34,6 +35,7 @@ def build_django_mcp_capability_adapter(
     oauth_scope_policy: OAuthScopePolicy,
     publication_allowlist: Mapping[str, tuple[str, str]],
     rate_limiter=None,
+    confirmation_coordinator: ConfirmationCoordinator | None = None,
 ) -> McpCapabilityAdapter:
     """Compose the Django-backed adapter; never silently omit guest dispatch guard."""
     context_factory = build_trusted_mcp_context_factory(
@@ -55,6 +57,7 @@ def build_django_mcp_capability_adapter(
         schema_validator=JsonSchema202012Validator(),
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=publication_allowlist,
+        confirmation_coordinator=confirmation_coordinator,
     )
 
 
@@ -191,4 +194,49 @@ def build_restaurant_member_orders_mcp_capability_adapter(
         oauth_scope_policy=scope_policy,
         publication_allowlist=RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
         rate_limiter=rate_limiter,
+    )
+
+
+
+RESTAURANT_MEMBER_ORDER_STATUS_PUBLICATION_ALLOWLIST = {
+    "orders.update_status": ("orders.update_status", "1.0.0"),
+}
+
+
+def build_restaurant_member_order_status_update_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    oauth_scope_policy: OAuthScopePolicy,
+    confirmation_public_base_url: str,
+    rate_limiter=None,
+):
+    """Compose the pending-confirmation order-status MCP tool for test/staging use.
+
+    The capability is published only when a trusted HTTPS confirmation URL is
+    explicitly configured. This does not mount an MCP HTTP route or provision
+    production OAuth grants.
+    """
+    from products.capabilities.orders_update_status import (
+        build_restaurant_member_order_status_update_registry,
+    )
+
+    coordinator = ConfirmationCoordinator(
+        public_base_url=confirmation_public_base_url,
+    )
+    return build_django_mcp_capability_adapter(
+        registry=build_restaurant_member_order_status_update_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose="restaurant_order_management",
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=RESTAURANT_MEMBER_ORDER_STATUS_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+        confirmation_coordinator=coordinator,
     )
