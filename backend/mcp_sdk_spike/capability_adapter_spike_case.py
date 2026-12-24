@@ -60,7 +60,6 @@ class _Dispatcher:
         return _Result(data={"items": [{"id": "menu-1"}]})
 
 
-
 class _ConfirmationCoordinator:
     def __init__(self):
         self.calls = []
@@ -137,6 +136,7 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 effect=Effect.WRITE,
                 confirmation=ConfirmationMode.EXPLICIT_USER,
                 idempotency=IdempotencyMode.REQUIRED,
+                availability=Availability.CONFIRMATION_ONLY,
                 preflight_handler=lambda _data, _context: None,
             )
         else:
