@@ -1,0 +1,229 @@
+"""Durable, EatHub-owned confirmation challenge lifecycle.
+
+The opaque locator is only a lookup handle, never an authorization credential.
+Callers must derive actor identity from an authenticated EatHub session before
+calling approve(); MCP transport input, elicitation responses and URL visits
+must never be treated as approval evidence.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
+
+from capabilities.models import ConfirmationChallenge
+from capabilities.types import (
+    ActorContext,
+    CapabilityError,
+    OperationEvidence,
+    TenantContext,
+)
+
+
+DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _locator_digest(locator: str) -> str:
+    if not isinstance(locator, str) or len(locator) < 32 or len(locator) > 256:
+        raise CapabilityError("CONFIRMATION_CHALLENGE_INVALID", "The confirmation challenge is invalid.")
+    return _digest(locator)
+
+
+def _validate_summary(summary: dict) -> None:
+    if not isinstance(summary, dict) or not summary:
+        raise CapabilityError("CONFIRMATION_SUMMARY_INVALID", "A server-generated operation summary is required.")
+    try:
+        encoded = json.dumps(summary, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError) as exc:
+        raise CapabilityError("CONFIRMATION_SUMMARY_INVALID", "The operation summary is invalid.") from exc
+    if len(encoded.encode("utf-8")) > 8192:
+        raise CapabilityError("CONFIRMATION_SUMMARY_INVALID", "The operation summary is too large.")
+
+
+class ConfirmationEvidenceService:
+    """Issue, approve and consume exact-operation challenges in PostgreSQL."""
+
+    def __init__(self, *, ttl=DEFAULT_CONFIRMATION_TTL):
+        if not isinstance(ttl, timedelta) or ttl <= timedelta(0) or ttl > timedelta(minutes=15):
+            raise ValueError("Confirmation challenge TTL must be positive and no longer than 15 minutes.")
+        self._ttl = ttl
+
+    def issue(
+        self,
+        *,
+        capability_id: str,
+        version: str,
+        input_digest: str,
+        actor: ActorContext,
+        tenant: TenantContext,
+        idempotency_key: str,
+        operation_summary: dict,
+    ) -> tuple[str, ConfirmationChallenge]:
+        if not actor.actor_id or not isinstance(idempotency_key, str) or not idempotency_key:
+            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified actor and idempotency key are required.")
+        if len(input_digest) != 64 or not capability_id or not version:
+            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
+        _validate_summary(operation_summary)
+
+        locator = secrets.token_urlsafe(32)
+        challenge = ConfirmationChallenge.objects.create(
+            locator_digest=_digest(locator),
+            capability_id=capability_id,
+            capability_version=version,
+            input_digest=input_digest,
+            actor_id=actor.actor_id,
+            business_id=tenant.business_id,
+            table_session_id=tenant.table_session_id,
+            idempotency_digest=_digest(idempotency_key),
+            operation_summary=operation_summary,
+            expires_at=timezone.now() + self._ttl,
+        )
+        return locator, challenge
+
+    def approve(
+        self,
+        *,
+        locator: str,
+        authenticated_actor: ActorContext,
+        tenant: TenantContext,
+    ) -> ConfirmationChallenge:
+        """Approve only when caller supplies identity from an authenticated EatHub session."""
+        if not authenticated_actor.actor_id:
+            raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "Sign in to confirm this operation.")
+        expired = False
+        with transaction.atomic():
+            try:
+                challenge = ConfirmationChallenge.objects.select_for_update().get(
+                    locator_digest=_locator_digest(locator)
+                )
+            except ConfirmationChallenge.DoesNotExist as exc:
+                raise CapabilityError("CONFIRMATION_CHALLENGE_INVALID", "The confirmation challenge is invalid.") from exc
+
+            now = timezone.now()
+            if challenge.expires_at <= now:
+                if challenge.status == ConfirmationChallenge.Status.PENDING:
+                    challenge.status = ConfirmationChallenge.Status.EXPIRED
+                    challenge.save(update_fields=("status",))
+                expired = True
+            elif challenge.status != ConfirmationChallenge.Status.PENDING:
+                raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request is no longer available.")
+            if not expired and (
+                challenge.actor_id != authenticated_actor.actor_id
+                or challenge.business_id != tenant.business_id
+                or challenge.table_session_id != tenant.table_session_id
+            ):
+                raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "This confirmation belongs to another account or context.")
+
+            if not expired:
+                    challenge.approved_at = now
+                challenge.approved_by_actor_id = authenticated_actor.actor_id
+                challenge.save(update_fields=("status", "approved_at", "approved_by_actor_id"))
+        if expired:
+            raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
+        return challenge
+
+    def revoke(
+        self,
+        *,
+        locator: str,
+        authenticated_actor: ActorContext,
+        tenant: TenantContext,
+    ) -> ConfirmationChallenge:
+        """Allow the same authenticated actor to invalidate an unconsumed challenge."""
+        if not authenticated_actor.actor_id:
+            raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "Sign in to revoke this operation.")
+        expired = False
+        with transaction.atomic():
+            try:
+                challenge = ConfirmationChallenge.objects.select_for_update().get(
+                    locator_digest=_locator_digest(locator)
+                )
+            except ConfirmationChallenge.DoesNotExist as exc:
+                raise CapabilityError("CONFIRMATION_CHALLENGE_INVALID", "The confirmation challenge is invalid.") from exc
+
+            if (
+                challenge.actor_id != authenticated_actor.actor_id
+                or challenge.business_id != tenant.business_id
+                or challenge.table_session_id != tenant.table_session_id
+            ):
+                raise CapabilityError("CONFIRMATION_ACTOR_MISMATCH", "This confirmation belongs to another account or context.")
+            if challenge.expires_at <= timezone.now():
+                if challenge.status in (ConfirmationChallenge.Status.PENDING, ConfirmationChallenge.Status.APPROVED):
+                    challenge.status = ConfirmationChallenge.Status.EXPIRED
+                    challenge.save(update_fields=("status",))
+                expired = True
+            if expired:
+                pass
+            elif challenge.status not in (
+                ConfirmationChallenge.Status.PENDING,
+                ConfirmationChallenge.Status.APPROVED,
+            ):
+                raise CapabilityError("CONFIRMATION_CHALLENGE_UNAVAILABLE", "The confirmation request can no longer be revoked.")
+
+            if not expired:
+                challenge.status = ConfirmationChallenge.Status.REVOKED
+                challenge.save(update_fields=("status",))
+        if expired:
+            raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
+        return challenge
+
+    def consume_for_execution(
+        self,
+        *,
+        locator: str,
+        actor: ActorContext,
+        tenant: TenantContext,
+        capability_id: str,
+        version: str,
+        input_digest: str,
+        idempotency_key: str,
+    ) -> OperationEvidence:
+        """Consume once; caller MUST invoke dispatcher in this same outer transaction."""
+        if not transaction.get_connection().in_atomic_block:
+            raise RuntimeError("Confirmation consumption must run inside the domain execution transaction.")
+        try:
+            challenge = ConfirmationChallenge.objects.select_for_update().get(
+                locator_digest=_locator_digest(locator)
+            )
+        except ConfirmationChallenge.DoesNotExist as exc:
+            raise CapabilityError("CONFIRMATION_CHALLENGE_INVALID", "The confirmation challenge is invalid.") from exc
+
+        now = timezone.now()
+        if challenge.expires_at <= now:
+            # The caller owns the outer transaction; raising rolls it back.
+            # Expiry is enforced by expires_at, and a separate cleanup may mark the row.
+            raise CapabilityError("CONFIRMATION_EXPIRED", "The confirmation request has expired.")
+        if challenge.status != ConfirmationChallenge.Status.APPROVED:
+            raise CapabilityError("CONFIRMATION_REQUIRED", "A fresh approved confirmation is required.")
+        if (
+            challenge.actor_id != actor.actor_id
+            or challenge.approved_by_actor_id != actor.actor_id
+            or challenge.business_id != tenant.business_id
+            or challenge.table_session_id != tenant.table_session_id
+            or challenge.capability_id != capability_id
+            or challenge.capability_version != version
+            or challenge.input_digest != input_digest
+            or challenge.idempotency_digest != _digest(idempotency_key)
+        ):
+            raise CapabilityError("CONFIRMATION_BINDING_MISMATCH", "The confirmation does not match this exact operation.")
+
+        challenge.status = ConfirmationChallenge.Status.CONSUMED
+        challenge.consumed_at = now
+        challenge.save(update_fields=("status", "consumed_at"))
+        return OperationEvidence(
+            capability_id=capability_id,
+            version=version,
+            input_digest=input_digest,
+            actor_id=actor.actor_id,
+            business_id=tenant.business_id,
+            table_session_id=tenant.table_session_id,
+            verified_by_actor_id=actor.actor_id,
+        )
