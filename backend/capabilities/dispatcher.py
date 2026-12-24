@@ -9,7 +9,8 @@ from capabilities.ports import AuditSink, IdempotencyStore, RateLimiter, audit_e
 from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from capabilities.types import (
-    ActorType, CapabilityError, Effect, IdempotencyMode, TenantMode, ExecutionContext, payload_digest,
+    ActorType, Availability, CapabilityError, ConfirmationMode, Effect, IdempotencyMode,
+    TenantMode, ExecutionContext, payload_digest,
 )
 
 
@@ -69,6 +70,80 @@ class CapabilityDispatcher:
     def resolve_definition(self, *, capability_id: str, version: str):
         """Resolve an exact capability contract for trusted orchestration adapters."""
         return self._registry.resolve(capability_id, version)
+
+    def prepare_confirmation_request(
+        self,
+        *,
+        capability_id: str,
+        version: str,
+        input_data: Mapping[str, Any],
+        context: ExecutionContext,
+    ):
+        """Validate a confirmation-only write without executing its handler.
+
+        The capability must provide a pure preflight handler so transition-
+        specific authorization is checked before a confirmation challenge is
+        created. The returned payload is normalized but not mutated.
+        """
+        definition = self._registry.resolve(capability_id, version)
+        if (
+            definition.availability != Availability.CONFIRMATION_ONLY
+            or definition.effect != Effect.WRITE
+            or definition.confirmation == ConfirmationMode.NONE
+            or definition.preflight_handler is None
+        ):
+            raise CapabilityError(
+                "CONFIRMATION_NOT_AVAILABLE",
+                "This capability has no reviewed confirmation-only execution path.",
+            )
+        if not context.request_id or not context.correlation_id or not context.channel:
+            raise CapabilityError("INVOCATION_CONTEXT_INVALID", "Trusted invocation metadata is incomplete.")
+        if not isinstance(input_data, Mapping):
+            raise CapabilityError("VALIDATION_ERROR", "Capability input must be an object.")
+        _enforce_payload_limits(input_data)
+        normalized_input = dict(input_data)
+        self._validator.validate(normalized_input, definition.input_schema)
+        self._policy.authorize(
+            definition,
+            context,
+            normalized_input,
+            require_confirmation=False,
+            allow_confirmation_only=True,
+            require_idempotency=False,
+        )
+        definition.preflight_handler(normalized_input, context)
+        if self._rate_limiter is None:
+            raise CapabilityError(
+                "RATE_LIMIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        self._rate_limiter.check(
+            rate_limit_class=definition.rate_limit_class,
+            context=context,
+        )
+        if self._audit_sink is None:
+            raise CapabilityError(
+                "AUDIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        return definition, normalized_input
+
+    def record_confirmation_pending(
+        self,
+        *,
+        definition,
+        context: ExecutionContext,
+    ) -> None:
+        """Record that an authenticated MCP caller received a pending challenge."""
+        if self._audit_sink is None:
+            raise CapabilityError(
+                "AUDIT_BACKEND_UNAVAILABLE",
+                "Capability execution is temporarily unavailable.",
+                retryable=True,
+            )
+        self._audit_sink.record(audit_event(definition, context, "confirmation_pending"))
 
     def record_failure(self, *, definition, context: ExecutionContext, error: Exception) -> None:
         """Persist a failure after an enclosing transaction has rolled back."""
