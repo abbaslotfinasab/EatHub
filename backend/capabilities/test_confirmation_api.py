@@ -2,6 +2,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
@@ -341,6 +342,14 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         record_get.assert_not_called()
 
 
+@override_settings(
+    CAPABILITY_RATE_LIMIT_REDIS_URL="redis://127.0.0.1:6379/1",
+    CAPABILITY_RATE_LIMIT_POLICIES={
+        "restaurant_order_mutation": {
+            "capacity": 10, "refill_per_second": 1,
+        },
+    },
+)
 class ConfirmedOrderStatusEndToEndTests(APITestCase):
     """Exercise the durable challenge, authenticated web approval, domain write and readback."""
 
