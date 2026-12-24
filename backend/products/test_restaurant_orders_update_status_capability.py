@@ -113,6 +113,27 @@ class RestaurantMemberOrdersUpdateStatusCapabilityTests(SimpleTestCase):
         self.assertFalse(OUTPUT_SCHEMA["additionalProperties"])
         self.assertEqual(set(OUTPUT_SCHEMA["properties"]), {"id", "status"})
 
+    def test_preflight_checks_transition_permissions_without_mutating_order(self):
+        capability = build_restaurant_member_order_status_update_capability(
+            update_status=lambda **kwargs: self.fail("preflight must not mutate"),
+        )
+        self.assertIsNotNone(capability.preflight_handler)
+        from capabilities.types import CapabilityError
+
+        with self.assertRaises(CapabilityError) as raised:
+            capability.preflight_handler(
+                {"order_id": 91, "status": "cancelled"},
+                make_context(permissions={"orders.update", "orders.cancel"}),
+            )
+        self.assertEqual(raised.exception.code, "PERMISSION_DENIED")
+
+        capability.preflight_handler(
+            {"order_id": 91, "status": "cancelled"},
+            make_context(permissions={
+                "orders.update", "orders.cancel", "inventory.order.fulfill",
+            }),
+        )
+
     def test_definition_requires_confirmation_and_idempotency(self):
         capability = build_restaurant_member_order_status_update_capability()
         self.assertEqual(capability.effect, Effect.WRITE)

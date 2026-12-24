@@ -61,7 +61,7 @@ def build_restaurant_member_order_status_update_capability(
     """
     update = update_status or update_order_status
 
-    def handler(payload, context):
+    def validate_transition(payload, context):
         business_id = context.tenant.business_id
         actor_id = context.actor.actor_id
         if (
@@ -90,11 +90,13 @@ def build_restaurant_member_order_status_update_capability(
                 "The restaurant member lacks permission for this order transition.",
             )
 
+    def handler(payload, context):
+        validate_transition(payload, context)
         result = update(
-            business_id=int(business_id),
+            business_id=int(context.tenant.business_id),
             order_id=payload["order_id"],
-            actor_id=int(actor_id),
-            status=target,
+            actor_id=int(context.actor.actor_id),
+            status=payload["status"],
         )
         return {"id": result.order_id, "status": result.status}
 
@@ -121,6 +123,7 @@ def build_restaurant_member_order_status_update_capability(
         allowed_disclosure_purposes=frozenset({"restaurant_order_management"}),
         rate_limit_class="restaurant_order_mutation",
         availability=Availability.CONFIRMATION_ONLY,
+        preflight_handler=validate_transition,
     )
 
 
