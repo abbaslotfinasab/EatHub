@@ -152,7 +152,8 @@ def _completed_result_for_challenge(*, challenge, actor, tenant):
         or set(record.result) != {"id", "status"}
         or type(record.result.get("id")) is not int
         or record.result["id"] < 1
-        or record.result.get("status") not in {
+        or not isinstance(record.result.get("status"), str)
+        or record.result["status"] not in {
             "pending", "confirmed", "preparing", "ready",
             "completed", "cancelled", "failed",
         }
