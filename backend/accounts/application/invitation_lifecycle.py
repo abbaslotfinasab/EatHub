@@ -31,7 +31,8 @@ class InvitationLifecycle:
     @staticmethod
     def _require_employee_admin(*, actor_id: int, business_id: int) -> None:
         membership = (
-            Membership.objects.select_related("business", "role")
+            Membership.objects.select_for_update(of=("self",))
+            .select_related("business", "role")
             .filter(
                 user_id=actor_id,
                 business_id=business_id,
@@ -101,6 +102,11 @@ class InvitationLifecycle:
             )
 
     def list_my_pending(self, *, user_id: int) -> tuple[Invitation, ...]:
+        """Return all pending invitations for legacy application callers.
+
+        New transport adapters should use list_my_pending_page to keep responses
+        bounded and expose pagination metadata.
+        """
         now = timezone.now()
         return tuple(
             Invitation.objects.select_related("business", "role")
@@ -112,6 +118,33 @@ class InvitationLifecycle:
             )
             .order_by("created_at", "pk")
         )
+
+    def list_my_pending_page(
+        self, *, user_id: int, page: int = 1, page_size: int = 100
+    ) -> tuple[tuple[Invitation, ...], bool]:
+        """Return one bounded inbox page and whether another page exists."""
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            raise ValueError("page must be a positive integer")
+        if (
+            isinstance(page_size, bool)
+            or not isinstance(page_size, int)
+            or not 1 <= page_size <= 100
+        ):
+            raise ValueError("page_size must be between 1 and 100")
+
+        now = timezone.now()
+        offset = (page - 1) * page_size
+        rows = tuple(
+            Invitation.objects.select_related("business", "role")
+            .filter(
+                invited_user_id=user_id,
+                status=InvitationStatus.PENDING,
+                expires_at__gt=now,
+                business__is_active=True,
+            )
+            .order_by("created_at", "pk")[offset : offset + page_size + 1]
+        )
+        return rows[:page_size], len(rows) > page_size
 
     def accept(self, *, user_id: int, invitation_id: int) -> int:
         expired = False

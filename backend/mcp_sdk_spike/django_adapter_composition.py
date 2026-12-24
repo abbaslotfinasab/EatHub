@@ -58,6 +58,67 @@ def build_django_mcp_capability_adapter(
     )
 
 
+def build_invitation_oauth_scope_policy() -> OAuthScopePolicy:
+    """Canonical OAuth scope mapping for EatHub invitation tools."""
+    return OAuthScopePolicy((
+        OAuthScopeRequirement(
+            capability_id="invitations.list_mine",
+            required_scopes=frozenset({"invitation:read"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.accept",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.decline",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.create",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+        OAuthScopeRequirement(
+            capability_id="invitations.revoke",
+            required_scopes=frozenset({"invitation:write"}),
+        ),
+    ))
+
+
+def build_invitation_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    oauth_scope_policy: OAuthScopePolicy | None = None,
+    rate_limiter=None,
+):
+    """Compose the five account/business invitation tools without mounting HTTP.
+
+    Uses the canonical invitation:read/write mapping unless a reviewed policy
+    is explicitly injected. EatHub RBAC remains a separate gate.
+    """
+    from accounts.capabilities.invitations import (
+        DISCLOSURE_PURPOSE,
+        INVITATION_PUBLICATION_ALLOWLIST,
+        build_invitation_capability_registry,
+    )
+
+    return build_django_mcp_capability_adapter(
+        registry=build_invitation_capability_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose=DISCLOSURE_PURPOSE,
+        oauth_scope_policy=oauth_scope_policy or build_invitation_oauth_scope_policy(),
+        publication_allowlist=INVITATION_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+    )
+
+
 GUEST_MENU_PUBLICATION_ALLOWLIST = {
     "menu.search_items": ("menu.search_items", "1.0.0"),
 }

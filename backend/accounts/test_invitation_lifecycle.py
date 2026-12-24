@@ -200,3 +200,52 @@ class InvitationLifecycleTests(TestCase):
         )
         self.assertNotEqual(old.pk, new.pk)
         self.assertEqual(new.status, InvitationStatus.PENDING)
+
+
+    def test_pending_invitation_inbox_is_bounded_and_paginates_beyond_1000(self):
+        now = timezone.now()
+        businesses = Business.objects.bulk_create([
+            Business(name=f"Invitation Inbox {index}", slug=f"invitation-inbox-{index}")
+            for index in range(1001)
+        ])
+        roles = Role.objects.bulk_create([
+            Role(
+                business=business,
+                name="Cashier",
+                code=RoleCode.CASHIER,
+                is_system=True,
+            )
+            for business in businesses
+        ])
+        Invitation.objects.bulk_create([
+            Invitation(
+                business=business,
+                invited_user=self.invitee,
+                email=self.invitee.email,
+                role=role,
+                invited_by=self.owner,
+                expires_at=now + timedelta(days=3),
+                status=InvitationStatus.PENDING,
+            )
+            for business, role in zip(businesses, roles)
+        ])
+
+        first_page, first_has_more = self.service.list_my_pending_page(
+            user_id=self.invitee.pk, page=1, page_size=100
+        )
+        self.assertEqual(len(first_page), 100)
+        self.assertTrue(first_has_more)
+
+        final_page, final_has_more = self.service.list_my_pending_page(
+            user_id=self.invitee.pk, page=11, page_size=100
+        )
+        self.assertEqual(len(final_page), 1)
+        self.assertFalse(final_has_more)
+
+    def test_pending_invitation_pagination_rejects_invalid_bounds(self):
+        for page, page_size in ((0, 50), (True, 50), (1, 0), (1, 101), (1, True)):
+            with self.subTest(page=page, page_size=page_size):
+                with self.assertRaises(ValueError):
+                    self.service.list_my_pending_page(
+                        user_id=self.invitee.pk, page=page, page_size=page_size
+                    )
