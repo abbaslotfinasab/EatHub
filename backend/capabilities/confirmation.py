@@ -22,6 +22,7 @@ from capabilities.types import (
     CapabilityError,
     OperationEvidence,
     TenantContext,
+    payload_digest,
 )
 
 
@@ -107,11 +108,8 @@ class ConfirmationEvidenceService:
             canonical_payload = _canonical_execution_payload(
                 capability_id=capability_id, version=version, payload=execution_payload,
             )
-            if _digest(json.dumps(canonical_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)) != input_digest:
-                # Match payload_digest's canonical JSON representation without accepting a caller digest.
-                from capabilities.types import payload_digest
-                if payload_digest(canonical_payload) != input_digest:
-                    raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
+            if payload_digest(canonical_payload) != input_digest:
+                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
             operation_summary = _operation_summary(canonical_payload)
             idempotency_key = None
         else:
@@ -120,25 +118,26 @@ class ConfirmationEvidenceService:
             _validate_summary(operation_summary)
 
         locator = secrets.token_urlsafe(32)
-        challenge = ConfirmationChallenge.objects.create(
-            locator_digest=_digest(locator),
-            capability_id=capability_id,
-            capability_version=version,
-            input_digest=input_digest,
-            actor_id=actor.actor_id,
-            business_id=tenant.business_id,
-            table_session_id=tenant.table_session_id,
-            idempotency_digest=_digest(idempotency_key) if idempotency_key else "0" * 64,
-            idempotency_key=idempotency_key or "",
-            execution_payload=canonical_payload,
-            operation_summary=operation_summary,
-            expires_at=timezone.now() + self._ttl,
-        )
-        if canonical_payload is not None:
-            # Server-owned challenge-specific key: internal deduplication only.
-            challenge.idempotency_key = f"confirmation:{challenge.pk}:{secrets.token_urlsafe(24)}"
-            challenge.idempotency_digest = _digest(challenge.idempotency_key)
-            challenge.save(update_fields=("idempotency_key", "idempotency_digest"))
+        with transaction.atomic():
+            challenge = ConfirmationChallenge.objects.create(
+                locator_digest=_digest(locator),
+                capability_id=capability_id,
+                capability_version=version,
+                input_digest=input_digest,
+                actor_id=actor.actor_id,
+                business_id=tenant.business_id,
+                table_session_id=tenant.table_session_id,
+                idempotency_digest=_digest(idempotency_key) if idempotency_key else "0" * 64,
+                idempotency_key=idempotency_key or "",
+                execution_payload=canonical_payload,
+                operation_summary=operation_summary,
+                expires_at=timezone.now() + self._ttl,
+            )
+            if canonical_payload is not None:
+                # Server-owned challenge-specific key: internal deduplication only.
+                challenge.idempotency_key = f"confirmation:{challenge.pk}:{secrets.token_urlsafe(24)}"
+                challenge.idempotency_digest = _digest(challenge.idempotency_key)
+                challenge.save(update_fields=("idempotency_key", "idempotency_digest"))
         return locator, challenge
 
     def approve(
