@@ -323,6 +323,11 @@ class McpCapabilityAdapterTests(unittest.TestCase):
                 async with Client(adapter.build_server(), mode="auto") as client:
                     listed = await client.list_tools()
                     self.assertEqual([tool.name for tool in listed.tools], ["menu.search_items"])
+                    self.assertIn("confirmation_url", listed.tools[0].output_schema["properties"])
+                    self.assertEqual(
+                        listed.tools[0].output_schema["properties"]["status"]["const"],
+                        "confirmation_required",
+                    )
                     result = await client.call_tool("menu.search_items", {"query": "pizza"})
             self.assertFalse(result.is_error)
             self.assertEqual(result.structured_content["status"], "confirmation_required")
