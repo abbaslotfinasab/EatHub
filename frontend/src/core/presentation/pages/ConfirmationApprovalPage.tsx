@@ -164,7 +164,7 @@ export function ConfirmationApprovalPage() {
                         </Stack>
 
                         {view.kind === "loading" && (
-                            <Stack sx={{ alignItems: "center" }} spacing={2} py={5}>
+                            <Stack sx={{ alignItems: "center", py: 5 }} spacing={2}>
                                 <CircularProgress />
                                 <Typography color="text.secondary">در حال بررسی درخواست…</Typography>
                             </Stack>
