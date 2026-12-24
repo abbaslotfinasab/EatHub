@@ -34,6 +34,9 @@ class IdempotencyStore(Protocol):
     def execute_once(self, *, scope: str, key: str, fingerprint: str,
                      operation: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]: ...
 
+    def get_completed_result(self, *, scope: str, key: str,
+                             fingerprint: str) -> Mapping[str, Any] | None: ...
+
 
 def audit_event(definition: CapabilityDefinition, context: ExecutionContext,
                 outcome: str) -> InvocationAuditEvent:

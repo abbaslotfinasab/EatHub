@@ -46,6 +46,48 @@ class DjangoIdempotencyStore:
     LLM requests, POS calls, or other irreversible external side effects.
     """
 
+    def get_completed_result(
+        self,
+        *,
+        scope: str,
+        key: str,
+        fingerprint: str,
+    ) -> Mapping[str, Any] | None:
+        """Read a committed result without creating a record or re-running a handler.
+
+        The caller must hold the surrounding transaction and, for confirmation
+        replay, the row lock on the matching confirmation challenge.
+        """
+        if not transaction.get_connection().in_atomic_block:
+            raise RuntimeError("Completed idempotency replay lookup requires an outer transaction.")
+        if not scope or len(scope) > 512 or not key or len(key) > 255 or len(fingerprint) != 64:
+            raise CapabilityError(
+                "IDEMPOTENCY_KEY_INVALID",
+                "The idempotency scope, key or fingerprint is invalid.",
+            )
+        try:
+            record = IdempotencyRecord.objects.select_for_update().get(scope=scope, key=key)
+        except IdempotencyRecord.DoesNotExist:
+            return None
+        if record.fingerprint != fingerprint:
+            raise CapabilityError(
+                "IDEMPOTENCY_CONFLICT",
+                "The idempotency key was reused with a different request.",
+            )
+        if record.completed_at is None:
+            raise CapabilityError(
+                "IDEMPOTENCY_STATE_INVALID",
+                "The previous operation has an incomplete idempotency record.",
+                retryable=True,
+            )
+        if not isinstance(record.result, dict):
+            raise CapabilityError(
+                "IDEMPOTENCY_RESULT_INVALID",
+                "The stored idempotency result is unavailable.",
+                retryable=True,
+            )
+        return record.result
+
     def execute_once(
         self,
         *,
