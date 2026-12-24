@@ -109,7 +109,7 @@ class ConfirmationEvidenceService:
             now = timezone.now()
             expired = challenge.expires_at <= now
             if expired:
-                if challenge.status == ConfirmationChallenge.Status.PENDING:
+                if challenge.status in (ConfirmationChallenge.Status.PENDING, ConfirmationChallenge.Status.APPROVED):
                     challenge.status = ConfirmationChallenge.Status.EXPIRED
                     challenge.save(update_fields=("status",))
             elif challenge.status != ConfirmationChallenge.Status.PENDING:
