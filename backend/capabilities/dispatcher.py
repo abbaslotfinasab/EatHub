@@ -193,6 +193,7 @@ class CapabilityDispatcher:
         self._validator.validate(normalized_input, definition.input_schema)
         self._policy.authorize(
             definition, context, normalized_input, require_confirmation=False,
+            allow_confirmation_only=True,
         )
         if self._rate_limiter is None:
             raise CapabilityError(
