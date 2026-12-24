@@ -1,7 +1,7 @@
 import { Box } from "@mui/material";
 import { useState } from "react";
 
-import {IdentifierField} from "./IdentifierField.tsx";
+import { IdentifierField } from "./IdentifierField.tsx";
 import { PasswordField } from "./PasswordField";
 import { ForgotPasswordLink } from "./ForgotPasswordLink";
 import { LoginButton } from "./LoginButton";
@@ -9,13 +9,12 @@ import { RegisterLink } from "./RegisterLink";
 
 import { useLogin } from "../../hooks/useLogin";
 
-import { useNavigate } from "react-router-dom";
-import {useAuthStore} from "../../store/auth.store.ts";
-
+import { useLocation, useNavigate } from "react-router-dom";
 
 export const LoginForm = () => {
     const login = useLogin();
     const navigate = useNavigate();
+    const location = useLocation();
 
     const [identifier, setidentifier] = useState("");
     const [password, setPassword] = useState("");
@@ -26,9 +25,15 @@ export const LoginForm = () => {
         try {
             await login(identifier, password);
 
-            console.log("AFTER LOGIN", useAuthStore.getState());
+            const requestedPath = (location.state as { from?: unknown } | null)?.from;
+            const returnPath =
+                typeof requestedPath === "string" &&
+                requestedPath.startsWith("/") &&
+                !requestedPath.startsWith("//")
+                    ? requestedPath
+                    : "/dashboard";
 
-            navigate("/dashboard"); // ✅ اینجا حالا درست کار می‌کنه
+            navigate(returnPath, { replace: true });
         } catch (err) {
             console.error(err);
         }
