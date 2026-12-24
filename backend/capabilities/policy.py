@@ -11,8 +11,13 @@ class CapabilityPolicy:
     """Fail-closed actor, tenant, permission, consent and confirmation checks."""
 
     def authorize(self, definition: CapabilityDefinition, context: ExecutionContext,
-                  input_data: dict, *, require_confirmation: bool = True) -> None:
-        if definition.availability != Availability.IMPLEMENTED:
+                  input_data: dict, *, require_confirmation: bool = True,
+                  allow_confirmation_only: bool = False,
+                  require_idempotency: bool = True) -> None:
+        available = definition.availability == Availability.IMPLEMENTED or (
+            allow_confirmation_only and definition.availability == Availability.CONFIRMATION_ONLY
+        )
+        if not available:
             raise CapabilityError("CAPABILITY_DISABLED", "The capability is not enabled.")
 
         if context.actor.actor_type not in definition.allowed_actor_types:
@@ -66,5 +71,5 @@ class CapabilityPolicy:
                 ) or evidence.verified_by_actor_id != context.actor.actor_id):
                 raise CapabilityError("CONFIRMATION_REQUIRED", "Authorized operator confirmation is required.")
 
-        if definition.idempotency == IdempotencyMode.REQUIRED and not context.idempotency_key:
+        if require_idempotency and definition.idempotency == IdempotencyMode.REQUIRED and not context.idempotency_key:
             raise CapabilityError("IDEMPOTENCY_KEY_REQUIRED", "An idempotency key is required.")
