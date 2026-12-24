@@ -201,3 +201,141 @@ class ConfirmedChallengeExecutionCompositionTests(APITestCase):
 
         self.assertEqual(raised.exception.code, "CONFIRMATION_EXECUTION_UNSUPPORTED")
         dispatcher_builder.assert_not_called()
+
+
+class ConfirmationCompletedResultAPIViewTests(APITestCase):
+    def setUp(self):
+        import hashlib
+
+        self.user = SimpleNamespace(pk=42, is_authenticated=True)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.locator = "b" * 43
+        self.url = f"/api/capability-confirmations/{self.locator}/result/"
+        self.challenge = SimpleNamespace(
+            actor_id="42",
+            business_id="business-7",
+            table_session_id=None,
+            status=ConfirmationChallenge.Status.CONSUMED,
+            approved_by_actor_id="42",
+            approved_at=timezone.now(),
+            consumed_at=timezone.now(),
+            capability_id="orders.update_status",
+            capability_version="1.0.0",
+            execution_payload={"order_id": 17, "status": "ready"},
+            idempotency_key="confirmation:17:server-generated-key",
+            idempotency_digest=hashlib.sha256(
+                b"confirmation:17:server-generated-key"
+            ).hexdigest(),
+        )
+        self.challenge_lookup = patch(
+            "capabilities.presentation.confirmation_api.ConfirmationChallenge.objects.get",
+            return_value=self.challenge,
+        )
+        self.challenge_lookup.start()
+        self.addCleanup(self.challenge_lookup.stop)
+        self.tenant_resolver = patch(
+            "capabilities.presentation.confirmation_api.resolve_tenant_context",
+            return_value=SimpleNamespace(business_id=7, permissions=("orders.update",)),
+        )
+        self.tenant_resolver_mock = self.tenant_resolver.start()
+        self.addCleanup(self.tenant_resolver.stop)
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_reads_only_exact_committed_result(self, record_get):
+        from capabilities.types import payload_digest
+
+        record_get.return_value = SimpleNamespace(
+            fingerprint=payload_digest(self.challenge.execution_payload),
+            completed_at=timezone.now(),
+            result={"id": 17, "status": "ready"},
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {
+            "status": "completed",
+            "capability": "orders.update_status",
+            "version": "1.0.0",
+            "result": {"id": 17, "status": "ready"},
+        })
+        record_get.assert_called_once_with(
+            scope="orders.update_status@1.0.0:42:7:no-session",
+            key=self.challenge.idempotency_key,
+        )
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response["Referrer-Policy"], "no-referrer")
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_pending_or_unconsumed_challenge_never_reads_result(self, record_get):
+        self.challenge.status = ConfirmationChallenge.Status.APPROVED
+        self.challenge.consumed_at = None
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+        record_get.assert_not_called()
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_other_actor_cannot_read_result(self, record_get):
+        self.user.pk = 99
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 404)
+        record_get.assert_not_called()
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_missing_active_membership_cannot_read_result(self, record_get):
+        self.tenant_resolver_mock.side_effect = BusinessAccessDenied()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 404)
+        record_get.assert_not_called()
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_result_with_mismatched_fingerprint_is_not_disclosed(self, record_get):
+        record_get.return_value = SimpleNamespace(
+            fingerprint="0" * 64,
+            completed_at=timezone.now(),
+            result={"id": 17, "status": "ready"},
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_missing_or_incomplete_record_is_not_disclosed(self, record_get):
+        from capabilities.models import IdempotencyRecord
+
+        record_get.side_effect = IdempotencyRecord.DoesNotExist
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_malformed_non_string_status_fails_closed(self, record_get):
+        from capabilities.types import payload_digest
+
+        record_get.return_value = SimpleNamespace(
+            fingerprint=payload_digest(self.challenge.execution_payload),
+            completed_at=timezone.now(),
+            result={"id": 17, "status": ["ready"]},
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_anonymous_request_cannot_read_result(self, record_get):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 401)
+        record_get.assert_not_called()

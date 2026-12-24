@@ -11,13 +11,14 @@ from rest_framework.views import APIView
 
 from accounts.tenant_context import BusinessAccessDenied, resolve_tenant_context
 from capabilities.confirmation import ConfirmationEvidenceService
-from capabilities.models import ConfirmationChallenge
+from capabilities.models import ConfirmationChallenge, IdempotencyRecord
 from capabilities.types import (
     ActorContext,
     ActorType,
     CapabilityError,
     ExecutionContext,
     TenantContext,
+    payload_digest,
 )
 
 
@@ -116,6 +117,51 @@ def _no_store(response):
     return response
 
 
+def _completed_result_for_challenge(*, challenge, actor, tenant):
+    """Read an already-committed result; this function never creates or executes."""
+    if (
+        challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or challenge.consumed_at is None
+        or challenge.approved_by_actor_id != actor.actor_id
+        or challenge.approved_at is None
+        or challenge.capability_id != "orders.update_status"
+        or challenge.capability_version != "1.0.0"
+        or not isinstance(challenge.execution_payload, dict)
+        or not challenge.idempotency_key
+    ):
+        return None
+
+    key_digest = hashlib.sha256(challenge.idempotency_key.encode("utf-8")).hexdigest()
+    if key_digest != challenge.idempotency_digest:
+        return None
+
+    scope = (
+        f"{challenge.capability_id}@{challenge.capability_version}:"
+        f"{actor.actor_id}:{tenant.business_id}:no-session"
+    )
+    fingerprint = payload_digest(challenge.execution_payload)
+    try:
+        record = IdempotencyRecord.objects.get(scope=scope, key=challenge.idempotency_key)
+    except IdempotencyRecord.DoesNotExist:
+        return None
+
+    if (
+        record.fingerprint != fingerprint
+        or record.completed_at is None
+        or not isinstance(record.result, dict)
+        or set(record.result) != {"id", "status"}
+        or type(record.result.get("id")) is not int
+        or record.result["id"] < 1
+        or not isinstance(record.result.get("status"), str)
+        or record.result["status"] not in {
+            "pending", "confirmed", "preparing", "ready",
+            "completed", "cancelled", "failed",
+        }
+    ):
+        return None
+    return dict(record.result)
+
+
 class ConfirmationChallengeAPIView(APIView):
     """Authenticated EatHub confirmation surface; the locator is never authority."""
 
@@ -167,4 +213,30 @@ class ConfirmationChallengeAPIView(APIView):
             "capability": approved.capability_id,
             "version": approved.capability_version,
             "result": dict(result.data),
+        }))
+
+
+class ConfirmationCompletedResultAPIView(APIView):
+    """Read only the committed result bound to this consumed challenge."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, locator: str):
+        challenge = _load_challenge(locator)
+        actor, tenant = _trusted_context(request=request, challenge=challenge)
+        result = _completed_result_for_challenge(
+            challenge=challenge,
+            actor=actor,
+            tenant=tenant,
+        )
+        if result is None:
+            return _no_store(Response(
+                {"code": "CONFIRMATION_RESULT_UNAVAILABLE", "detail": "No completed result is available for this confirmation."},
+                status=409,
+            ))
+        return _no_store(Response({
+            "status": "completed",
+            "capability": challenge.capability_id,
+            "version": challenge.capability_version,
+            "result": result,
         }))
