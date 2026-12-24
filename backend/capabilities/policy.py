@@ -14,8 +14,14 @@ class CapabilityPolicy:
                   input_data: dict, *, require_confirmation: bool = True,
                   allow_confirmation_only: bool = False,
                   require_idempotency: bool = True) -> None:
+        confirmed_only_execution = (
+            definition.availability == Availability.CONFIRMATION_ONLY
+            and require_confirmation
+            and context.confirmation is not None
+        )
         available = definition.availability == Availability.IMPLEMENTED or (
-            allow_confirmation_only and definition.availability == Availability.CONFIRMATION_ONLY
+            definition.availability == Availability.CONFIRMATION_ONLY
+            and (allow_confirmation_only or confirmed_only_execution)
         )
         if not available:
             raise CapabilityError("CAPABILITY_DISABLED", "The capability is not enabled.")
