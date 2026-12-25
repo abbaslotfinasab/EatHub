@@ -87,9 +87,14 @@ def activate_signing_key(*, actor, key_id, now=None):
     key = SigningKey.objects.select_for_update().get(key_id=key_id)
     if key.status != SigningKey.Status.STAGED:
         raise ValidationError("Only staged signing keys can be activated.")
-    SigningKey.objects.select_for_update().filter(status=SigningKey.Status.ACTIVE).update(
-        status=SigningKey.Status.VERIFY_ONLY, verify_until=current_time + timedelta(minutes=30)
-    )
+    previous_keys = list(SigningKey.objects.select_for_update().filter(status=SigningKey.Status.ACTIVE))
+    for previous in previous_keys:
+        previous.status = SigningKey.Status.VERIFY_ONLY
+        previous.verify_until = current_time + timedelta(minutes=30)
+        previous.full_clean()
+        previous.save(update_fields=["status", "verify_until", "updated_at"])
+        SigningKeyAuditEvent.objects.create(key=previous, actor=actor, action="verify_only",
+            details={"verify_until": previous.verify_until.isoformat()})
     key.status = SigningKey.Status.ACTIVE
     key.activated_by = actor
     key.activated_at = current_time
