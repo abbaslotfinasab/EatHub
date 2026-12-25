@@ -194,7 +194,7 @@ class SigningKeyLifecycleTests(TestCase):
         event = key.audit_events.first()
         if connection.vendor != "postgresql":
             self.skipTest("PostgreSQL trigger enforcement is required.")
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(DatabaseError):
             with transaction.atomic():
                 type(event).objects.filter(pk=event.pk).update(action="tampered")
 
