@@ -2,11 +2,14 @@ import base64
 import json
 from pathlib import Path
 import tempfile
+from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test import TestCase, override_settings, skipUnlessDBFeature
+from django.utils import timezone
 
 from .models import SigningKey
 from .recovery import (
@@ -192,6 +195,36 @@ class SigningKeyRecoveryTests(TestCase):
                 backup_file=self.backup_file,
                 application_release="release-test-1",
             )
+
+    def test_public_jwks_snapshot_is_stable_after_verify_only_overlap_expires(self):
+        _, active, _ = self._create_inventory()
+        next_pem, next_jwk = _recovery_keypair("recovery-next")
+        next_key = stage_signing_key(
+            actor=self.operator,
+            key_id="recovery-next",
+            public_jwk=next_jwk,
+            private_key_pem=next_pem,
+        )
+        rotation_time = timezone.now()
+        activate_signing_key(actor=self.operator, key_id=next_key.key_id, now=rotation_time)
+        manifest_time = rotation_time + timedelta(minutes=5)
+        with patch("mcp_signing_keys.recovery.timezone.now", return_value=manifest_time):
+            manifest = create_backup_manifest(
+                backup_id="jwks-time-snapshot",
+                backup_file=self.backup_file,
+                application_release="release-test-1",
+            )
+        # Verification may happen after the previous key's verify-only window has
+        # expired. It must compare the public projection at manifest time.
+        with patch("mcp_signing_keys.recovery.timezone.now", return_value=manifest_time + timedelta(minutes=60)):
+            report = verify_backup_recovery(
+                manifest=manifest,
+                backup_file=self.backup_file,
+                application_release="release-test-1",
+            )
+        self.assertTrue(report["verified"])
+        self.assertEqual(report["active_key_ids"], [next_key.key_id])
+        self.assertEqual(active.status, SigningKey.Status.STAGED)
 
     def test_manifest_rejects_unexpected_or_secret_fields(self):
         self._create_inventory()
