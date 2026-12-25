@@ -11,7 +11,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .encryption import encrypt_private_key
+from .encryption import decrypt_private_key, encrypt_private_key
 from .models import SigningKey, SigningKeyAuditEvent
 
 _KEY_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -112,3 +112,30 @@ def get_published_public_jwks(*, now=None):
     if len(ids) != len(set(ids)):
         raise ValidationError("Published JWKS contains duplicate key IDs.")
     return {"keys": [validate_public_jwk(key_id=key.key_id, public_jwk=key.public_jwk) for key in keys]}
+
+
+
+def load_active_private_key(*, key_id):
+    """Decrypt and validate the currently active private key for token signing."""
+    key = SigningKey.objects.get(key_id=key_id, status=SigningKey.Status.ACTIVE)
+    pem = decrypt_private_key(
+        encrypted_private_key=key.encrypted_private_key,
+        key_id=key.key_id,
+        algorithm=key.algorithm,
+        version=key.encryption_key_version,
+    )
+    try:
+        private_key = serialization.load_pem_private_key(pem, password=None)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("Persisted signing-key ciphertext did not contain a valid private key.") from exc
+    if not isinstance(private_key, RSAPrivateKey) or private_key.key_size < 2048:
+        raise ValidationError("Persisted signing key is not a supported RSA private key.")
+    numbers = private_key.public_key().public_numbers()
+    actual = {
+        "kty": "RSA", "use": "sig", "alg": "RS256", "kid": key.key_id,
+        "n": base64.urlsafe_b64encode(numbers.n.to_bytes((numbers.n.bit_length()+7)//8, "big")).rstrip(b"=").decode("ascii"),
+        "e": base64.urlsafe_b64encode(numbers.e.to_bytes((numbers.e.bit_length()+7)//8, "big")).rstrip(b"=").decode("ascii"),
+    }
+    if actual != key.public_jwk:
+        raise ValidationError("Decrypted signing key does not match its stored public JWK.")
+    return private_key
