@@ -90,12 +90,17 @@ def _verified_inventory() -> dict:
         envelope_versions.add(envelope_version)
         root_versions.add(key.encryption_key_version)
 
-        plaintext = decrypt_private_key(
-            encrypted_private_key=key.encrypted_private_key,
-            key_id=key.key_id,
-            algorithm=key.algorithm,
-            version=key.encryption_key_version,
-        )
+        try:
+            plaintext = decrypt_private_key(
+                encrypted_private_key=key.encrypted_private_key,
+                key_id=key.key_id,
+                algorithm=key.algorithm,
+                version=key.encryption_key_version,
+            )
+        except Exception as exc:
+            raise RecoveryVerificationError(
+                f"Signing key {key.key_id} could not be authenticated with its recorded root-key version."
+            ) from exc
         try:
             private_key = serialization.load_pem_private_key(plaintext, password=None)
         except (TypeError, ValueError) as exc:
