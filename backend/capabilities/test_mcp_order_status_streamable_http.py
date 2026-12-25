@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import httpx2
 import uvicorn
 from django.core.asgi import get_asgi_application
-from django.db import connections
+from django.db import connection, connections
 from django.test import TransactionTestCase, override_settings
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -199,7 +199,26 @@ class ConfirmedOrderStatusStreamableHTTPTests(TransactionTestCase):
 
     def tearDown(self) -> None:
         self._stop_loopback_server()
+        self._terminate_test_database_worker_connections()
         super().tearDown()
+
+    def _terminate_test_database_worker_connections(self) -> None:
+        # Django ORM calls made by the ASGI app may run in asgiref's persistent
+        # sync thread pool. Closing the Uvicorn event-loop thread's connections
+        # does not close those worker-thread connections. The server is fully
+        # stopped here, so terminate only remaining sessions attached to this
+        # isolated test database before TransactionTestCase drops it.
+        if connection.vendor != "postgresql":
+            return
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT pg_terminate_backend(pid)
+                FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND pid <> pg_backend_pid()
+                """
+            )
 
     def _start_loopback_server(self) -> None:
         self.port = _reserve_loopback_port()
