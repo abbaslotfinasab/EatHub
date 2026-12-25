@@ -1,8 +1,8 @@
-"""Real DOT bearer through MCP Streamable HTTP into tenant-scoped orders.list.
+"""Real DOT PKCE bearer through HTTPS JWKS and MCP HTTP into tenant/RBAC.
 
-Exercises live Membership + RolePermission resolution and canonical dispatcher
-authorization using a real OAuth Toolkit PKCE token. The MCP app and signing
-keys are test-only and loopback-bound; no production route is mounted.
+The test-only JWKS origin and MCP server bind to loopback. It exercises live
+DOT revocation, cryptographic verification, member resolution, tenant scoping,
+and dispatcher authorization without mounting production routes.
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from unittest import skipUnless
 
-import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography import x509
@@ -92,7 +91,7 @@ class _RateLimiter:
     importlib.util.find_spec("oauth2_provider") is not None,
     "OAuth spike dependencies are installed only in the isolated OAuth CI job.",
 )
-class RealDotMcpTenantRbacTests(TransactionTestCase):
+class RealDotMcpLiveJwksTenantRbacTests(TransactionTestCase):
     reset_sequences = True
 
     def setUp(self):
@@ -395,7 +394,7 @@ class RealDotMcpTenantRbacTests(TransactionTestCase):
             },
         )
 
-    def test_real_dot_mcp_orders_list_enforces_live_tenant_membership_and_rbac(self):
+    def test_real_dot_mcp_uses_live_https_jwks_revocation_and_tenant_rbac(self):
         bearer = self._issue_access_token()
         adapter = self._build_adapter()
         app = adapter.build_server().streamable_http_app(
