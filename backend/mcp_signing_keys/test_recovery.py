@@ -147,6 +147,7 @@ class SigningKeyRecoveryTests(TestCase):
                 backup_file=self.backup_file,
                 application_release="release-test-2",
             )
+        manifest["schema_identifier"] = "django-migrations-sha256:" + ("0" * 64)
         with self.assertRaises(RecoveryVerificationError):
             verify_backup_recovery(
                 manifest=manifest,
