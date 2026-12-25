@@ -61,12 +61,12 @@ class SigningKeyLifecycleTests(TestCase):
         activate_signing_key(actor=self.user, key_id=key.key_id)
         published = get_published_public_jwks()
         self.assertEqual(published, {"keys": [jwk]})
+        self.assertEqual(set(published["keys"][0]), {"kty", "use", "alg", "kid", "n", "e"})
         loaded = load_active_private_key(key_id=key.key_id)
         self.assertEqual(loaded.public_key().public_numbers().n, int.from_bytes(base64.urlsafe_b64decode(jwk["n"] + "=" * (-len(jwk["n"]) % 4)), "big"))
-        self.assertNotIn("d", str(published))
 
     def test_non_operator_cannot_stage(self):
-        other = get_user_model().objects.create_user(email="other@example.test", password="unused", name="Other")
+        other = get_user_model().objects.create_user(email="other@example.test", password="unused", name="Other", number="operator-test-2")
         pem, jwk = _keypair()
         with self.assertRaises(PermissionDenied):
             stage_signing_key(actor=other, key_id="test-key", public_jwk=jwk, private_key_pem=pem)
