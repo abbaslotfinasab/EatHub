@@ -10,12 +10,13 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from datetime import timezone as datetime_timezone
+from datetime import datetime, timezone as datetime_timezone
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from django.core.exceptions import ValidationError
 from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
 from .encryption import decrypt_private_key
@@ -37,6 +38,18 @@ def _require_postgresql():
         raise RecoveryVerificationError(
             "Signing-key backup recovery verification requires PostgreSQL."
         )
+
+
+def _schema_identifier() -> str:
+    """Fingerprint the exact applied Django migration set on this database."""
+    applied = sorted(
+        f"{app_label}:{migration_name}"
+        for app_label, migration_name in MigrationRecorder(connection).applied_migrations()
+    )
+    if not applied:
+        raise RecoveryVerificationError("The restored database has no recorded Django migrations.")
+    payload = json.dumps(applied, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return "django-migrations-sha256:" + hashlib.sha256(payload).hexdigest()
 
 
 def _hash_artifact(path: str | Path) -> dict[str, int | str]:
@@ -137,16 +150,12 @@ def create_backup_manifest(
     backup_id: str,
     backup_file: str | Path,
     application_release: str,
-    schema_identifier: str,
 ) -> dict:
     """Create a manifest from a restored backup database after verifying every key."""
     if not isinstance(backup_id, str) or not _BACKUP_ID.fullmatch(backup_id):
         raise RecoveryVerificationError("A valid backup identifier is required.")
     if not isinstance(application_release, str) or not application_release.strip():
         raise RecoveryVerificationError("An application release identifier is required.")
-    if not isinstance(schema_identifier, str) or not schema_identifier.strip():
-        raise RecoveryVerificationError("A schema compatibility identifier is required.")
-
     artifact = _hash_artifact(backup_file)
     inventory = _verified_inventory()
     created_at = timezone.now().astimezone(datetime_timezone.utc).isoformat()
@@ -157,7 +166,7 @@ def create_backup_manifest(
         "created_at": created_at,
         "artifact": artifact,
         "application_release": application_release.strip(),
-        "schema_identifier": schema_identifier.strip(),
+        "schema_identifier": _schema_identifier(),
         "signing_keys": inventory,
     }
 
@@ -167,7 +176,6 @@ def verify_backup_recovery(
     manifest: dict,
     backup_file: str | Path,
     application_release: str,
-    schema_identifier: str,
 ) -> dict:
     """Verify artifact identity and all signing-key material on an isolated restore."""
     expected_top_level = {
@@ -187,8 +195,14 @@ def verify_backup_recovery(
         raise RecoveryVerificationError("Recovery manifest backup identifier is invalid.")
     if manifest["application_release"] != application_release:
         raise RecoveryVerificationError("Application release does not match the recovery manifest.")
-    if manifest["schema_identifier"] != schema_identifier:
-        raise RecoveryVerificationError("Schema identifier does not match the recovery manifest.")
+    if manifest["schema_identifier"] != _schema_identifier():
+        raise RecoveryVerificationError("Restored Django migration state does not match the recovery manifest.")
+    try:
+        created_at = datetime.fromisoformat(manifest["created_at"])
+    except (TypeError, ValueError) as exc:
+        raise RecoveryVerificationError("Recovery manifest creation timestamp is invalid.") from exc
+    if created_at.tzinfo is None or created_at.utcoffset() is None:
+        raise RecoveryVerificationError("Recovery manifest timestamp must include a timezone.")
 
     expected_artifact = manifest["artifact"]
     if (
