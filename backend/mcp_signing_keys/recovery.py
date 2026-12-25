@@ -129,7 +129,12 @@ def _verified_inventory() -> dict:
                 f"Signing key {key.key_id} does not match its stored public JWK."
             )
 
-    public_jwks = get_published_public_jwks()
+    try:
+        public_jwks = get_published_public_jwks()
+    except Exception as exc:
+        raise RecoveryVerificationError(
+            "Published public-JWKS projection could not be validated."
+        ) from exc
     public_jwks_digest = hashlib.sha256(
         json.dumps(public_jwks, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -189,13 +194,24 @@ def verify_backup_recovery(
     }
     if not isinstance(manifest, dict) or set(manifest) != expected_top_level:
         raise RecoveryVerificationError("Recovery manifest has an invalid structure.")
-    if manifest["manifest_schema_version"] != _MANIFEST_SCHEMA_VERSION:
+    if (
+        isinstance(manifest["manifest_schema_version"], bool)
+        or manifest["manifest_schema_version"] != _MANIFEST_SCHEMA_VERSION
+    ):
         raise RecoveryVerificationError("Unsupported recovery manifest schema version.")
     if not isinstance(manifest["backup_id"], str) or not _BACKUP_ID.fullmatch(manifest["backup_id"]):
         raise RecoveryVerificationError("Recovery manifest backup identifier is invalid.")
-    if manifest["application_release"] != application_release:
+    if (
+        not isinstance(application_release, str)
+        or not application_release.strip()
+        or not isinstance(manifest["application_release"], str)
+        or manifest["application_release"] != application_release
+    ):
         raise RecoveryVerificationError("Application release does not match the recovery manifest.")
-    if manifest["schema_identifier"] != _schema_identifier():
+    if (
+        not isinstance(manifest["schema_identifier"], str)
+        or manifest["schema_identifier"] != _schema_identifier()
+    ):
         raise RecoveryVerificationError("Restored Django migration state does not match the recovery manifest.")
     try:
         created_at = datetime.fromisoformat(manifest["created_at"])
