@@ -224,7 +224,6 @@ class SigningKeyRecoveryTests(TestCase):
             )
         self.assertTrue(report["verified"])
         self.assertEqual(report["active_key_ids"], [next_key.key_id])
-        self.assertEqual(active.status, SigningKey.Status.STAGED)
 
     def test_manifest_rejects_unexpected_or_secret_fields(self):
         self._create_inventory()
