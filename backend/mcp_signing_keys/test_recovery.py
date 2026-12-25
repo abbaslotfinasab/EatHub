@@ -158,15 +158,18 @@ class SigningKeyRecoveryTests(TestCase):
                 application_release="release-test-1",
             )
 
-    def test_missing_manifest_root_key_version_fails_closed(self):
+    def test_missing_referenced_root_key_version_fails_closed(self):
         self._create_inventory()
         manifest = create_backup_manifest(
             backup_id="missing-root-version",
             backup_file=self.backup_file,
             application_release="release-test-1",
         )
+        encoded = base64.b64encode(b"x" * 32).decode("ascii")
         with override_settings(
-            MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"x" * 32).decode("ascii")
+            MCP_SIGNING_KEYS_ROOT_KEY="",
+            MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"2":"' + encoded + '"}',
+            MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="2",
         ):
             with self.assertRaises(RecoveryVerificationError):
                 verify_backup_recovery(
