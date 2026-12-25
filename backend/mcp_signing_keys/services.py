@@ -153,9 +153,9 @@ def rewrap_signing_key(*, actor, key_id):
     _require_operator(actor)
     key = SigningKey.objects.select_for_update().get(key_id=key_id)
     # Resolve active configuration before decrypting or writing anything.
-    from .encryption import _load_keyring
+    from .encryption import get_active_root_key_version
 
-    _, active_version = _load_keyring()
+    active_version = get_active_root_key_version()
     if key.encryption_key_version == active_version:
         return key
 
@@ -191,11 +191,12 @@ def rewrap_signing_key(*, actor, key_id):
 
     # The DB trigger permits this exact cryptographic-material-only update
     # only when the transaction also writes its matching audit event.
-    connection.cursor().execute(
-        "SELECT set_config('eathub.signing_key_rewrap_key_id', %s, true), "
-        "set_config('eathub.signing_key_rewrap_actor_id', %s, true)",
-        [key.key_id, str(actor.pk)],
-    )
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT set_config('eathub.signing_key_rewrap_key_id', %s, true), "
+            "set_config('eathub.signing_key_rewrap_actor_id', %s, true)",
+            [key.key_id, str(actor.pk)],
+        )
     SigningKey.objects.filter(pk=key.pk).update(
         encrypted_private_key=new_ciphertext,
         encryption_key_version=persisted_version,
