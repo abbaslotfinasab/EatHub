@@ -6,6 +6,7 @@ keys are test-only and loopback-bound; no production route is mounted.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import importlib.util
@@ -21,7 +22,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase, override_settings
-from asgiref.sync import sync_to_async
 
 from accounts.application.tenant_context import TenantContextResolver
 from accounts.infrastructure.django.first_party_member_subject_resolver import (
@@ -330,17 +330,19 @@ class RealDotMcpTenantRbacTests(TransactionTestCase):
         listener.bind(("127.0.0.1", 0))
         listener.listen(128)
         port = listener.getsockname()[1]
+        import uvicorn
+
         server = None
         thread = None
 
         def run_server():
             from django.db import connections
             try:
-                server.run()
+                server.run(sockets=[listener])
             finally:
                 connections.close_all()
 
-        server = __import__("uvicorn").Server(__import__("uvicorn").Config(
+        server = uvicorn.Server(uvicorn.Config(
             app,
             host="127.0.0.1",
             port=port,
@@ -349,7 +351,6 @@ class RealDotMcpTenantRbacTests(TransactionTestCase):
         ))
         thread = threading.Thread(
             target=run_server,
-            kwargs={},
             daemon=True,
         )
         thread.start()
