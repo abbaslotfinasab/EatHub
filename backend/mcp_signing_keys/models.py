@@ -51,8 +51,6 @@ class SigningKey(models.Model):
             raise ValidationError({"public_jwk": "The public JWK does not match key metadata."})
         if not isinstance(self.encrypted_private_key, str) or not self.encrypted_private_key.startswith("v1:"):
             raise ValidationError({"encrypted_private_key": "Authenticated ciphertext is required."})
-        if self.encryption_key_version != 1:
-            raise ValidationError({"encryption_key_version": "Unsupported encryption-key version."})
         if self.status == self.Status.ACTIVE and (self.activated_at is None or self.activated_by_id is None):
             raise ValidationError({"activated_at": "An active key requires an activation actor and timestamp."})
         if self.status in {self.Status.RETIRED, self.Status.REVOKED} and self.retired_at is None:
