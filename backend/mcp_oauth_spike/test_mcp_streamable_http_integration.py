@@ -16,12 +16,11 @@ from urllib.parse import parse_qs, urlparse
 from unittest import skipUnless
 
 import jwt
-import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase, override_settings
-from mcp import Client
+from asgiref.sync import sync_to_async
 
 from accounts.application.tenant_context import TenantContextResolver
 from accounts.infrastructure.django.first_party_member_subject_resolver import (
@@ -295,6 +294,8 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
 
     def test_real_dot_bearer_crosses_loopback_mcp_http_and_dispatcher_then_revocation_denies(self):
         from oauth2_provider.models import AccessToken, revoke_access_token
+        import uvicorn
+        from mcp import Client
 
         bearer = self._issue_access_token()
         adapter = self._build_adapter()
@@ -342,10 +343,16 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
                         {"actor_id": str(self.user.pk), "channel": "mcp"},
                     )
 
-                    checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
-                    stored = AccessToken.objects.get(token_checksum=checksum)
-                    self.assertEqual(stored.token, "")
-                    revoke_access_token(stored)
+                    def revoke_issued_token():
+                        checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
+                        stored = AccessToken.objects.get(token_checksum=checksum)
+                        if stored.token != "":
+                            raise AssertionError("DOT bearer must be checksum-only at rest.")
+                        revoke_access_token(stored)
+
+                    await sync_to_async(
+                        revoke_issued_token, thread_sensitive=True,
+                    )()
 
                     denied = await client.call_tool(CAPABILITY_ID, {})
                     self.assertTrue(denied.is_error)
