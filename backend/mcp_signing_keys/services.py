@@ -139,3 +139,73 @@ def load_active_private_key(*, key_id):
     if actual != key.public_jwk:
         raise ValidationError("Decrypted signing key does not match its stored public JWK.")
     return private_key
+
+
+@transaction.atomic
+def rewrap_signing_key(*, actor, key_id):
+    """Re-encrypt one stored private key under the active root-key version.
+
+    The RSA identity and lifecycle state are unchanged. Repeated calls are
+    safe: a key already encrypted under the active version is returned as-is.
+    """
+    from django.db import connection
+
+    _require_operator(actor)
+    key = SigningKey.objects.select_for_update().get(key_id=key_id)
+    # Resolve active configuration before decrypting or writing anything.
+    from .encryption import _load_keyring
+
+    _, active_version = _load_keyring()
+    if key.encryption_key_version == active_version:
+        return key
+
+    old_version = key.encryption_key_version
+    plaintext = decrypt_private_key(
+        encrypted_private_key=key.encrypted_private_key,
+        key_id=key.key_id,
+        algorithm=key.algorithm,
+        version=old_version,
+    )
+    try:
+        private_key = serialization.load_pem_private_key(plaintext, password=None)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("Stored signing-key ciphertext is not a valid private key.") from exc
+    if not isinstance(private_key, RSAPrivateKey) or private_key.key_size < 2048:
+        raise ValidationError("Stored signing key is not a supported RSA private key.")
+    numbers = private_key.public_key().public_numbers()
+    actual = {
+        "kty": "RSA", "use": "sig", "alg": "RS256", "kid": key.key_id,
+        "n": base64.urlsafe_b64encode(numbers.n.to_bytes((numbers.n.bit_length()+7)//8, "big")).rstrip(b"=").decode("ascii"),
+        "e": base64.urlsafe_b64encode(numbers.e.to_bytes((numbers.e.bit_length()+7)//8, "big")).rstrip(b"=").decode("ascii"),
+    }
+    if actual != key.public_jwk:
+        raise ValidationError("Decrypted signing key does not match its stored public JWK.")
+
+    new_ciphertext, persisted_version = encrypt_private_key(
+        private_key_pem=plaintext,
+        key_id=key.key_id,
+        algorithm=key.algorithm,
+    )
+    if persisted_version != active_version:
+        raise ValidationError("Active root-key version changed during signing-key rewrap.")
+
+    # The DB trigger permits this exact cryptographic-material-only update
+    # only when the transaction also writes its matching audit event.
+    connection.cursor().execute(
+        "SELECT set_config('eathub.signing_key_rewrap_key_id', %s, true), "
+        "set_config('eathub.signing_key_rewrap_actor_id', %s, true)",
+        [key.key_id, str(actor.pk)],
+    )
+    SigningKey.objects.filter(pk=key.pk).update(
+        encrypted_private_key=new_ciphertext,
+        encryption_key_version=persisted_version,
+        updated_at=timezone.now(),
+    )
+    SigningKeyAuditEvent.objects.create(
+        key=key,
+        actor=actor,
+        action="root_key_rewrapped",
+        details={"from_version": old_version, "to_version": persisted_version},
+    )
+    key.refresh_from_db(fields=["encrypted_private_key", "encryption_key_version", "updated_at"])
+    return key
