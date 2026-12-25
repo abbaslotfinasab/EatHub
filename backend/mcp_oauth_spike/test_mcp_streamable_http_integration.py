@@ -295,7 +295,9 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
     def test_real_dot_bearer_crosses_loopback_mcp_http_and_dispatcher_then_revocation_denies(self):
         from oauth2_provider.models import AccessToken, revoke_access_token
         import uvicorn
+        import httpx2
         from mcp import Client
+        from mcp.client.streamable_http import streamable_http_client
 
         bearer = self._issue_access_token()
         adapter = self._build_adapter()
@@ -329,37 +331,41 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
             self.assertTrue(server.started, "Loopback MCP ASGI server did not start.")
 
             async def exercise():
-                async with Client(
-                    f"http://127.0.0.1:{port}/mcp",
-                    mode="auto",
+                async with httpx2.AsyncClient(
                     headers={"Authorization": f"Bearer {bearer}"},
-                ) as client:
-                    listed = await client.list_tools()
-                    self.assertEqual([tool.name for tool in listed.tools], [CAPABILITY_ID])
-                    result = await client.call_tool(CAPABILITY_ID, {})
-                    self.assertFalse(result.is_error)
-                    self.assertEqual(
-                        result.structured_content,
-                        {"actor_id": str(self.user.pk), "channel": "mcp"},
+                    timeout=httpx2.Timeout(30.0, read=300.0),
+                ) as http_client:
+                    transport = streamable_http_client(
+                        f"http://127.0.0.1:{port}/mcp",
+                        http_client=http_client,
                     )
+                    async with Client(transport, mode="auto") as client:
+                        listed = await client.list_tools()
+                        self.assertEqual([tool.name for tool in listed.tools], [CAPABILITY_ID])
+                        result = await client.call_tool(CAPABILITY_ID, {})
+                        self.assertFalse(result.is_error)
+                        self.assertEqual(
+                            result.structured_content,
+                            {"actor_id": str(self.user.pk), "channel": "mcp"},
+                        )
 
-                    def revoke_issued_token():
-                        checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
-                        stored = AccessToken.objects.get(token_checksum=checksum)
-                        if stored.token != "":
-                            raise AssertionError("DOT bearer must be checksum-only at rest.")
-                        revoke_access_token(stored)
+                        def revoke_issued_token():
+                            checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
+                            stored = AccessToken.objects.get(token_checksum=checksum)
+                            if stored.token != "":
+                                raise AssertionError("DOT bearer must be checksum-only at rest.")
+                            revoke_access_token(stored)
 
-                    await sync_to_async(
-                        revoke_issued_token, thread_sensitive=True,
-                    )()
+                        await sync_to_async(
+                            revoke_issued_token, thread_sensitive=True,
+                        )()
 
-                    denied = await client.call_tool(CAPABILITY_ID, {})
-                    self.assertTrue(denied.is_error)
-                    self.assertEqual(
-                        denied.structured_content["error"]["code"],
-                        "AUTHENTICATION_REQUIRED",
-                    )
+                        denied = await client.call_tool(CAPABILITY_ID, {})
+                        self.assertTrue(denied.is_error)
+                        self.assertEqual(
+                            denied.structured_content["error"]["code"],
+                            "AUTHENTICATION_REQUIRED",
+                        )
 
             import asyncio
             asyncio.run(exercise())
