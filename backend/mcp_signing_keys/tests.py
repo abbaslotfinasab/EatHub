@@ -147,6 +147,7 @@ class SigningKeyLifecycleTests(TestCase):
         old_pem, old_jwk = _keypair("rewrap-key")
         key = stage_signing_key(actor=self.user, key_id="rewrap-key", public_jwk=old_jwk, private_key_pem=old_pem)
         activate_signing_key(actor=self.user, key_id=key.key_id)
+        key.refresh_from_db()
         original_ciphertext = key.encrypted_private_key
         original_status = key.status
         original_activated_at = key.activated_at
