@@ -2,6 +2,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
@@ -339,3 +340,182 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
 
         self.assertEqual(response.status_code, 401)
         record_get.assert_not_called()
+
+
+@override_settings(
+    CAPABILITY_RATE_LIMIT_REDIS_URL="redis://127.0.0.1:6379/1",
+    CAPABILITY_RATE_LIMIT_POLICIES={
+        "restaurant_order_mutation": {
+            "capacity": 10, "refill_per_second": 1,
+        },
+    },
+)
+class ConfirmedOrderStatusEndToEndTests(APITestCase):
+    """Exercise the durable challenge, authenticated web approval, domain write and readback."""
+
+    def setUp(self):
+        from accounts.models import (
+            Business, Membership, Permission, Role, RolePermission, User,
+        )
+        from products.models import Order
+
+        self.user = User.objects.create_user(
+            email="confirmation-e2e@example.test",
+            password="test-password-only",
+            name="Confirmation E2E",
+        )
+        self.business = Business.objects.create(
+            name="Confirmation E2E Restaurant",
+            slug="confirmation-e2e-restaurant",
+        )
+        role = Role.objects.create(
+            business=self.business,
+            name="E2E Manager",
+            code="e2e_manager",
+            is_system=False,
+        )
+        for code in ("orders.update",):
+            permission, _ = Permission.objects.get_or_create(
+                code=code,
+                defaults={"name": code, "description": "E2E test permission"},
+            )
+            RolePermission.objects.create(role=role, permission=permission)
+        Membership.objects.create(
+            user=self.user,
+            business=self.business,
+            role=role,
+            is_active=True,
+        )
+        self.order = Order.objects.create(
+            business=self.business,
+            order_type=Order.OrderType.TAKEAWAY,
+            status=Order.Status.CONFIRMED,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def _create_pending_order_status_confirmation(self):
+        from urllib.parse import urlsplit
+
+        from capabilities.confirmation_coordinator import ConfirmationCoordinator
+        from capabilities.types import (
+            ActorContext, ActorType, Effect, ExecutionContext, TenantContext,
+        )
+
+        context = ExecutionContext(
+            actor=ActorContext(
+                actor_type=ActorType.RESTAURANT_MEMBER,
+                actor_id=str(self.user.pk),
+                permissions=frozenset({"orders.update"}),
+            ),
+            tenant=TenantContext(business_id=str(self.business.pk)),
+            channel="mcp",
+            disclosure_purpose="restaurant_order_management",
+            request_id="confirmation-e2e-request",
+            correlation_id="confirmation-e2e-correlation",
+            idempotency_key="mcp-request-idempotency",
+        )
+        pending = ConfirmationCoordinator(
+            public_base_url="https://eathub.example",
+        ).create_pending_confirmation(
+            capability_id="orders.update_status",
+            version="1.0.0",
+            input_data={"order_id": self.order.pk, "status": "preparing"},
+            context=context,
+            effect=Effect.WRITE,
+        )
+        locator = urlsplit(pending["confirmation_url"]).path.split("/")[-1]
+        return pending, locator
+
+    def test_pending_approval_atomic_order_update_and_result_readback(self):
+        from capabilities.models import AuditEvent, ConfirmationChallenge, IdempotencyRecord
+        from products.models import Order
+
+        pending, locator = self._create_pending_order_status_confirmation()
+        challenge_url = f"/api/capability-confirmations/{locator}/"
+        result_url = f"{challenge_url}result/"
+
+        detail = self.client.get(challenge_url)
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data["operation"], {
+            "title": "Update order status",
+            "order_id": self.order.pk,
+            "target_status": "preparing",
+        })
+
+        # The browser cannot replace the operation or its server-owned replay key.
+        approved = self.client.post(
+            challenge_url,
+            {
+                "order_id": self.order.pk,
+                "status": "cancelled",
+                "idempotency_key": "attacker-controlled-key",
+            },
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.data["result"], {
+            "id": self.order.pk,
+            "status": "preparing",
+        })
+
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PREPARING)
+        self.assertEqual(
+            ConfirmationChallenge.objects.get(
+                locator_digest=__import__("hashlib").sha256(locator.encode()).hexdigest()
+            ).status,
+            ConfirmationChallenge.Status.CONSUMED,
+        )
+        self.assertEqual(IdempotencyRecord.objects.count(), 1)
+        self.assertTrue(AuditEvent.objects.filter(
+            capability_id="orders.update_status",
+            outcome="success",
+            business_id=str(self.business.pk),
+        ).exists())
+
+        # A retry returns the committed result; it must not apply a second transition.
+        retry = self.client.post(
+            challenge_url,
+            {"status": "completed"},
+            format="json",
+        )
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.data["result"]["status"], "preparing")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PREPARING)
+        self.assertEqual(IdempotencyRecord.objects.count(), 1)
+
+        readback = self.client.get(result_url)
+        self.assertEqual(readback.status_code, 200)
+        self.assertEqual(readback.data["result"], {
+            "id": self.order.pk,
+            "status": "preparing",
+        })
+        self.assertEqual(IdempotencyRecord.objects.count(), 1)
+
+    def test_another_authenticated_user_cannot_approve_pending_operation(self):
+        from accounts.models import User
+        from capabilities.models import ConfirmationChallenge
+
+        _pending, locator = self._create_pending_order_status_confirmation()
+        other_user = User.objects.create_user(
+            email="other-confirmation-e2e@example.test",
+            password="test-password-only",
+            name="Other User",
+            number="e2e-other-0001",
+        )
+        self.client.force_authenticate(user=other_user)
+
+        response = self.client.post(
+            f"/api/capability-confirmations/{locator}/",
+            {},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            ConfirmationChallenge.objects.get(
+                locator_digest=__import__("hashlib").sha256(locator.encode()).hexdigest()
+            ).status,
+            ConfirmationChallenge.Status.PENDING,
+        )
