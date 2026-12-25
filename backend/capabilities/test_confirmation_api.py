@@ -503,7 +503,7 @@ class ConfirmedOrderStatusEndToEndTests(APITestCase):
             email="other-confirmation-e2e@example.test",
             password="test-password-only",
             name="Other User",
-            number="e2e-other-confirmation-0001",
+            number="e2e-other-0001",
         )
         self.client.force_authenticate(user=other_user)
 
