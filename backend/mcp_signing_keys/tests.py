@@ -4,7 +4,7 @@ from datetime import timedelta
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -47,8 +47,7 @@ class SigningKeyEncryptionTests(TestCase):
 @override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"z" * 32).decode("ascii"))
 class SigningKeyLifecycleTests(TestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(email="operator@example.test", password="unused")
-        self.user.user_permissions.add(*[])
+        self.user = get_user_model().objects.create_user(email="operator@example.test", password="unused", name="Operator")
         from django.contrib.auth.models import Permission
         permission = Permission.objects.get(codename="manage_signing_keys", content_type__app_label="mcp_signing_keys")
         self.user.user_permissions.add(permission)
@@ -65,9 +64,9 @@ class SigningKeyLifecycleTests(TestCase):
         self.assertNotIn("d", str(published))
 
     def test_non_operator_cannot_stage(self):
-        other = get_user_model().objects.create_user(email="other@example.test", password="unused")
+        other = get_user_model().objects.create_user(email="other@example.test", password="unused", name="Other")
         pem, jwk = _keypair()
-        with self.assertRaises(Exception):
+        with self.assertRaises(PermissionDenied):
             stage_signing_key(actor=other, key_id="test-key", public_jwk=jwk, private_key_pem=pem)
 
     def test_private_material_is_immutable(self):
