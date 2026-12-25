@@ -88,6 +88,7 @@ class LiveHttpsJwksTransportTests(TestCase):
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
         tls_context.load_cert_chain(cert_path, key_path)
         self.server.socket = tls_context.wrap_socket(self.server.socket, server_side=True)
         self.port = self.server.server_address[1]
