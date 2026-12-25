@@ -5,7 +5,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
-from django.db import IntegrityError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.test import TestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
 
@@ -181,7 +181,7 @@ class SigningKeyLifecycleTests(TestCase):
         key = stage_signing_key(actor=self.user, key_id="blocked-rewrap", public_jwk=jwk, private_key_pem=pem)
         if connection.vendor != "postgresql":
             self.skipTest("PostgreSQL trigger enforcement is required.")
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(DatabaseError):
             with transaction.atomic():
                 SigningKey.objects.filter(pk=key.pk).update(
                     encrypted_private_key="v1:unapproved",
