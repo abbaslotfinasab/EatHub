@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import httpx2
 import uvicorn
 from django.core.asgi import get_asgi_application
+from django.db import connections
 from django.test import TransactionTestCase, override_settings
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -212,7 +213,7 @@ class ConfirmedOrderStatusStreamableHTTPTests(TransactionTestCase):
         )
         self._server = uvicorn.Server(config)
         self._server_thread = threading.Thread(
-            target=self._server.run,
+            target=self._run_server,
             name="eathub-mcp-protocol-e2e",
             daemon=True,
         )
@@ -228,6 +229,14 @@ class ConfirmedOrderStatusStreamableHTTPTests(TransactionTestCase):
         self._server.should_exit = True
         self._server_thread.join(timeout=5)
         raise TimeoutError("Loopback MCP ASGI server did not become ready.")
+
+    def _run_server(self) -> None:
+        try:
+            self._server.run()
+        finally:
+            # ASGI work runs on this thread; close its thread-local Django DB
+            # connections before TransactionTestCase drops the test database.
+            connections.close_all()
 
     def _stop_loopback_server(self) -> None:
         server = getattr(self, "_server", None)
