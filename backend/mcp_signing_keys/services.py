@@ -150,6 +150,8 @@ def rewrap_signing_key(*, actor, key_id):
     """
     from django.db import connection
 
+    if connection.vendor != "postgresql":
+        raise ValidationError("Signing-key root rewrap requires PostgreSQL trigger enforcement.")
     _require_operator(actor)
     key = SigningKey.objects.select_for_update().get(key_id=key_id)
     # Resolve active configuration before decrypting or writing anything.
