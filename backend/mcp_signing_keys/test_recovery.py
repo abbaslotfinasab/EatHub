@@ -96,7 +96,6 @@ class SigningKeyRecoveryTests(TestCase):
             backup_id="restore-drill-2026-12-25",
             backup_file=self.backup_file,
             application_release="release-test-1",
-            schema_identifier="schema-test-1",
         )
 
         self.assertEqual(manifest["signing_keys"]["key_count"], 2)
@@ -136,7 +135,6 @@ class SigningKeyRecoveryTests(TestCase):
                 manifest=manifest,
                 backup_file=self.backup_file,
                 application_release="release-test-1",
-                schema_identifier="schema-test-1",
             )
 
     def test_release_or_schema_mismatch_fails_verification(self):
@@ -159,7 +157,6 @@ class SigningKeyRecoveryTests(TestCase):
                 manifest=manifest,
                 backup_file=self.backup_file,
                 application_release="release-test-1",
-                schema_identifier="schema-test-2",
             )
 
     def test_missing_manifest_root_key_version_fails_closed(self):
