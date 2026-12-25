@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import timedelta
 import re
 
 from cryptography.hazmat.primitives import serialization
@@ -87,7 +88,7 @@ def activate_signing_key(*, actor, key_id, now=None):
     if key.status != SigningKey.Status.STAGED:
         raise ValidationError("Only staged signing keys can be activated.")
     SigningKey.objects.select_for_update().filter(status=SigningKey.Status.ACTIVE).update(
-        status=SigningKey.Status.VERIFY_ONLY, verify_until=current_time + timezone.timedelta(minutes=30)
+        status=SigningKey.Status.VERIFY_ONLY, verify_until=current_time + timedelta(minutes=30)
     )
     key.status = SigningKey.Status.ACTIVE
     key.activated_by = actor
