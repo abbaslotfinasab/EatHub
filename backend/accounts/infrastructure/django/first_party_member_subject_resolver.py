@@ -1,9 +1,10 @@
-Resolve first-party EatHub member JWT subjects to active local Users.
+"""Resolve first-party EatHub member JWT subjects to active local Users.
 
 The first-party OAuth issuer signs sub as the authenticated Django User
 primary key. This adapter is intentionally distinct from ExternalIdentity
 persistence: external IdP subjects must use the separately approved,
 provider+issuer+subject linking workflow.
+"""
 
 from __future__ import annotations
 
