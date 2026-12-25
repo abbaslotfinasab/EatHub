@@ -5,12 +5,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
-from django.test import TestCase, override_settings
+from django.db import IntegrityError, connection, transaction
+from django.test import TestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
 
 from .encryption import SigningKeyEncryptionError, decrypt_private_key, encrypt_private_key
 from .models import SigningKey
-from .services import activate_signing_key, get_published_public_jwks, load_active_private_key, stage_signing_key
+from .services import activate_signing_key, get_published_public_jwks, load_active_private_key, rewrap_signing_key, stage_signing_key
 
 
 def _keypair(key_id="test-key"):
@@ -138,6 +139,64 @@ class SigningKeyLifecycleTests(TestCase):
         key.encrypted_private_key = "v1:tampered"
         with self.assertRaises(ValidationError):
             key.save()
+
+
+
+    @skipUnlessDBFeature("supports_transactions")
+    def test_root_key_rewrap_preserves_signing_identity_and_is_idempotent(self):
+        old_pem, old_jwk = _keypair("rewrap-key")
+        key = stage_signing_key(actor=self.user, key_id="rewrap-key", public_jwk=old_jwk, private_key_pem=old_pem)
+        activate_signing_key(actor=self.user, key_id=key.key_id)
+        original_ciphertext = key.encrypted_private_key
+        original_status = key.status
+        original_activated_at = key.activated_at
+
+        ring = (
+            '{"1":"' + base64.b64encode(b"z" * 32).decode("ascii")
+            + '","2":"' + base64.b64encode(b"w" * 32).decode("ascii") + '"}'
+        )
+        with override_settings(
+            MCP_SIGNING_KEYS_ROOT_KEY="",
+            MCP_SIGNING_KEYS_ROOT_KEYRING_JSON=ring,
+            MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="2",
+        ):
+            updated = rewrap_signing_key(actor=self.user, key_id=key.key_id)
+            self.assertEqual(updated.encryption_key_version, 2)
+            self.assertNotEqual(updated.encrypted_private_key, original_ciphertext)
+            self.assertEqual(updated.status, original_status)
+            self.assertEqual(updated.key_id, "rewrap-key")
+            self.assertEqual(updated.public_jwk, old_jwk)
+            self.assertEqual(updated.activated_at, original_activated_at)
+            loaded = load_active_private_key(key_id=key.key_id)
+            self.assertEqual(loaded.public_key().public_numbers(), serialization.load_pem_private_key(old_pem, password=None).public_key().public_numbers())
+            event = updated.audit_events.get(action="root_key_rewrapped")
+            self.assertEqual(event.details, {"from_version": 1, "to_version": 2})
+            count = updated.audit_events.count()
+            again = rewrap_signing_key(actor=self.user, key_id=key.key_id)
+            self.assertEqual(again.encrypted_private_key, updated.encrypted_private_key)
+            self.assertEqual(again.audit_events.count(), count)
+
+    def test_database_rejects_unapproved_ciphertext_update(self):
+        pem, jwk = _keypair("blocked-rewrap")
+        key = stage_signing_key(actor=self.user, key_id="blocked-rewrap", public_jwk=jwk, private_key_pem=pem)
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL trigger enforcement is required.")
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                SigningKey.objects.filter(pk=key.pk).update(
+                    encrypted_private_key="v1:unapproved",
+                    encryption_key_version=2,
+                )
+
+    def test_database_audit_events_are_append_only(self):
+        pem, jwk = _keypair("audit-immutable")
+        key = stage_signing_key(actor=self.user, key_id="audit-immutable", public_jwk=jwk, private_key_pem=pem)
+        event = key.audit_events.first()
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL trigger enforcement is required.")
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                type(event).objects.filter(pk=event.pk).update(action="tampered")
 
     def test_rotation_keeps_previous_public_key_only_during_overlap(self):
         first_pem, first_jwk = _keypair("first-key")
