@@ -17,7 +17,6 @@ class Command(BaseCommand):
         parser.add_argument("--manifest", required=True)
         parser.add_argument("--backup-file", required=True)
         parser.add_argument("--application-release", required=True)
-        parser.add_argument("--schema-identifier", required=True)
 
     def handle(self, *args, **options):
         try:
@@ -30,7 +29,6 @@ class Command(BaseCommand):
                 manifest=manifest,
                 backup_file=options["backup_file"],
                 application_release=options["application_release"],
-                schema_identifier=options["schema_identifier"],
             )
         except (OSError, UnicodeError, json.JSONDecodeError, RecoveryVerificationError) as exc:
             raise CommandError(str(exc)) from exc
