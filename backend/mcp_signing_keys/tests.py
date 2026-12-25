@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from .encryption import SigningKeyEncryptionError, decrypt_private_key, encrypt_private_key
 from .models import SigningKey
-from .services import activate_signing_key, get_published_public_jwks, stage_signing_key
+from .services import activate_signing_key, get_published_public_jwks, load_active_private_key, stage_signing_key
 
 
 def _keypair(key_id="test-key"):
@@ -61,6 +61,8 @@ class SigningKeyLifecycleTests(TestCase):
         activate_signing_key(actor=self.user, key_id=key.key_id)
         published = get_published_public_jwks()
         self.assertEqual(published, {"keys": [jwk]})
+        loaded = load_active_private_key(key_id=key.key_id)
+        self.assertEqual(loaded.public_key().public_numbers().n, int.from_bytes(base64.urlsafe_b64decode(jwk["n"] + "=" * (-len(jwk["n"]) % 4)), "big"))
         self.assertNotIn("d", str(published))
 
     def test_non_operator_cannot_stage(self):
