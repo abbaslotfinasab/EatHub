@@ -87,7 +87,7 @@ def _public_jwk_for_private_key(private_key: RSAPrivateKey, key_id: str) -> dict
     }
 
 
-def _verified_inventory() -> dict:
+def _verified_inventory(*, now=None) -> dict:
     _require_postgresql()
     keys = list(SigningKey.objects.order_by("key_id"))
     root_versions = set()
@@ -130,7 +130,7 @@ def _verified_inventory() -> dict:
             )
 
     try:
-        public_jwks = get_published_public_jwks()
+        public_jwks = get_published_public_jwks(now=now)
     except Exception as exc:
         raise RecoveryVerificationError(
             "Published public-JWKS projection could not be validated."
@@ -162,8 +162,9 @@ def create_backup_manifest(
     if not isinstance(application_release, str) or not application_release.strip():
         raise RecoveryVerificationError("An application release identifier is required.")
     artifact = _hash_artifact(backup_file)
-    inventory = _verified_inventory()
-    created_at = timezone.now().astimezone(datetime_timezone.utc).isoformat()
+    manifest_time = timezone.now()
+    inventory = _verified_inventory(now=manifest_time)
+    created_at = manifest_time.astimezone(datetime_timezone.utc).isoformat()
 
     return {
         "manifest_schema_version": _MANIFEST_SCHEMA_VERSION,
@@ -235,7 +236,7 @@ def verify_backup_recovery(
     if actual_artifact != expected_artifact:
         raise RecoveryVerificationError("Backup artifact digest or size does not match the manifest.")
 
-    actual_inventory = _verified_inventory()
+    actual_inventory = _verified_inventory(now=created_at)
     if manifest["signing_keys"] != actual_inventory:
         raise RecoveryVerificationError(
             "Restored signing-key inventory does not match the recovery manifest."
