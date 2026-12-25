@@ -177,3 +177,9 @@ def decrypt_private_key(
         raise
     except Exception as exc:
         raise SigningKeyEncryptionError("Signing-key ciphertext authentication failed.") from exc
+
+
+def get_active_root_key_version() -> int:
+    """Return the validated active write-key version without exposing key bytes."""
+    _, active_version = _load_keyring()
+    return active_version
