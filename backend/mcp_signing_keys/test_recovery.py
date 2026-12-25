@@ -5,7 +5,6 @@ import tempfile
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase, override_settings, skipUnlessDBFeature
 
@@ -114,7 +113,6 @@ class SigningKeyRecoveryTests(TestCase):
             manifest=manifest,
             backup_file=self.backup_file,
             application_release="release-test-1",
-            schema_identifier="schema-test-1",
         )
         self.assertTrue(report["verified"])
         self.assertEqual(report["key_count"], 2)
@@ -127,7 +125,6 @@ class SigningKeyRecoveryTests(TestCase):
             backup_id="artifact-tamper",
             backup_file=self.backup_file,
             application_release="release-test-1",
-            schema_identifier="schema-test-1",
         )
         self.backup_file.write_bytes(b"changed artifact")
         with self.assertRaises(RecoveryVerificationError):
@@ -143,14 +140,12 @@ class SigningKeyRecoveryTests(TestCase):
             backup_id="compatibility-check",
             backup_file=self.backup_file,
             application_release="release-test-1",
-            schema_identifier="schema-test-1",
         )
         with self.assertRaises(RecoveryVerificationError):
             verify_backup_recovery(
                 manifest=manifest,
                 backup_file=self.backup_file,
                 application_release="release-test-2",
-                schema_identifier="schema-test-1",
             )
         with self.assertRaises(RecoveryVerificationError):
             verify_backup_recovery(
@@ -165,7 +160,6 @@ class SigningKeyRecoveryTests(TestCase):
             backup_id="missing-root-version",
             backup_file=self.backup_file,
             application_release="release-test-1",
-            schema_identifier="schema-test-1",
         )
         with override_settings(
             MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"x" * 32).decode("ascii")
@@ -175,7 +169,6 @@ class SigningKeyRecoveryTests(TestCase):
                     manifest=manifest,
                     backup_file=self.backup_file,
                     application_release="release-test-1",
-                    schema_identifier="schema-test-1",
                 )
 
     def test_inventory_drift_after_manifest_creation_fails_verification(self):
@@ -184,7 +177,6 @@ class SigningKeyRecoveryTests(TestCase):
             backup_id="inventory-drift",
             backup_file=self.backup_file,
             application_release="release-test-1",
-            schema_identifier="schema-test-1",
         )
         extra_pem, extra_jwk = _recovery_keypair("added-after-manifest")
         stage_signing_key(
@@ -198,7 +190,6 @@ class SigningKeyRecoveryTests(TestCase):
                 manifest=manifest,
                 backup_file=self.backup_file,
                 application_release="release-test-1",
-                schema_identifier="schema-test-1",
             )
 
     def test_manifest_rejects_unexpected_or_secret_fields(self):
@@ -207,7 +198,6 @@ class SigningKeyRecoveryTests(TestCase):
             backup_id="strict-schema",
             backup_file=self.backup_file,
             application_release="release-test-1",
-            schema_identifier="schema-test-1",
         )
         manifest["root_key_bytes"] = base64.b64encode(b"r" * 32).decode("ascii")
         with self.assertRaises(RecoveryVerificationError):
@@ -215,5 +205,4 @@ class SigningKeyRecoveryTests(TestCase):
                 manifest=manifest,
                 backup_file=self.backup_file,
                 application_release="release-test-1",
-                schema_identifier="schema-test-1",
             )
