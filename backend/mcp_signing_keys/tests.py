@@ -13,12 +13,12 @@ from .models import SigningKey
 from .services import activate_signing_key, get_published_public_jwks, stage_signing_key
 
 
-def _keypair():
+def _keypair(key_id="test-key"):
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     numbers = private.public_key().public_numbers()
     b64 = lambda n: base64.urlsafe_b64encode(n.to_bytes((n.bit_length()+7)//8, "big")).rstrip(b"=").decode("ascii")
-    jwk = {"kty":"RSA","use":"sig","alg":"RS256","kid":"test-key","n":b64(numbers.n),"e":b64(numbers.e)}
+    jwk = {"kty":"RSA","use":"sig","alg":"RS256","kid":key_id,"n":b64(numbers.n),"e":b64(numbers.e)}
     return pem, jwk
 
 
@@ -76,9 +76,15 @@ class SigningKeyLifecycleTests(TestCase):
         with self.assertRaises(ValidationError):
             key.save()
 
-    def test_verification_overlap_expires_from_jwks(self):
-        pem, jwk = _keypair()
-        key = stage_signing_key(actor=self.user, key_id="test-key", public_jwk=jwk, private_key_pem=pem)
-        activate_signing_key(actor=self.user, key_id=key.key_id)
-        later = timezone.now() + timedelta(minutes=31)
-        self.assertEqual(get_published_public_jwks(now=later), {"keys": []})
+    def test_rotation_keeps_previous_public_key_only_during_overlap(self):
+        first_pem, first_jwk = _keypair("first-key")
+        first = stage_signing_key(actor=self.user, key_id="first-key", public_jwk=first_jwk, private_key_pem=first_pem)
+        activate_signing_key(actor=self.user, key_id=first.key_id)
+        second_pem, second_jwk = _keypair("second-key")
+        second = stage_signing_key(actor=self.user, key_id="second-key", public_jwk=second_jwk, private_key_pem=second_pem)
+        activated_at = timezone.now()
+        activate_signing_key(actor=self.user, key_id=second.key_id, now=activated_at)
+        during = get_published_public_jwks(now=activated_at + timedelta(minutes=29))
+        self.assertEqual({item["kid"] for item in during["keys"]}, {"first-key", "second-key"})
+        after = get_published_public_jwks(now=activated_at + timedelta(minutes=31))
+        self.assertEqual(after, {"keys": [second_jwk]})
