@@ -14,7 +14,6 @@ from unittest import skipUnless
 import jwt
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
-from oauth2_provider.models import Application, AccessToken, revoke_access_token
 
 from accounts.application.tenant_context import TenantContextResolver
 from accounts.infrastructure.django.first_party_member_subject_resolver import (
@@ -74,12 +73,13 @@ class _DjangoActiveUserReader:
 
 
 @skipUnless(
-    importlib.util.find_spec("oauthlib") is not None,
+    importlib.util.find_spec("oauth2_provider") is not None,
     "OAuth spike dependencies are installed only in the isolated OAuth CI job.",
 )
 class RealDotJwksMcpAuthenticatorTests(TestCase):
     @classmethod
     def setUpTestData(cls):
+        from oauth2_provider.models import Application
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -224,6 +224,8 @@ class RealDotJwksMcpAuthenticatorTests(TestCase):
         )
 
     def test_real_pkce_token_is_verified_resolved_and_blocked_after_dot_revocation(self):
+        from oauth2_provider.models import AccessToken, revoke_access_token
+
         bearer = self._issue_access_token()
         header = jwt.get_unverified_header(bearer)
         self.assertEqual(header["alg"], "RS256")
