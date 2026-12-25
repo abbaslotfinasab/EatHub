@@ -144,6 +144,8 @@ class SigningKeyLifecycleTests(TestCase):
 
     @skipUnlessDBFeature("supports_transactions")
     def test_root_key_rewrap_preserves_signing_identity_and_is_idempotent(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("Signing-key rewrap requires PostgreSQL trigger enforcement.")
         old_pem, old_jwk = _keypair("rewrap-key")
         key = stage_signing_key(actor=self.user, key_id="rewrap-key", public_jwk=old_jwk, private_key_pem=old_pem)
         activate_signing_key(actor=self.user, key_id=key.key_id)
