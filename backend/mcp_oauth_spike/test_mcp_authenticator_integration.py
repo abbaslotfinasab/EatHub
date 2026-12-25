@@ -23,7 +23,6 @@ from accounts.infrastructure.django.membership_read_repository import (
     DjangoMembershipReadRepository,
 )
 from mcp_oauth_server.signing import build_jwks, load_active_signing_key
-from mcp_oauth_spike.dot_revocation import DotAccessTokenActivityChecker
 from mcp_sdk_spike.jwks_token_validator import (
     JwksAccessTokenValidator,
     JwksValidationConfig,
@@ -179,6 +178,8 @@ class RealDotJwksMcpAuthenticatorTests(TestCase):
         return exchanged.json()["access_token"]
 
     def _build_authenticator(self):
+        from mcp_oauth_spike.dot_revocation import DotAccessTokenActivityChecker
+
         signing_key = load_active_signing_key(
             private_key_pem=self.private_pem,
             key_id="real-dot-jwks-test-key",
