@@ -22,7 +22,7 @@ def _keypair(key_id="test-key"):
     return pem, jwk
 
 
-@override_settings(MCP_SIGNING_KEYS_ROOT_KEY="")
+@override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="")
 class SigningKeyEncryptionTests(TestCase):
     def test_missing_runtime_root_key_fails_closed(self):
         with self.assertRaises(ImproperlyConfigured):
@@ -105,7 +105,7 @@ class SigningKeyEncryptionTests(TestCase):
                 decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1", version=2)
 
 
-@override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"z" * 32).decode("ascii"))
+@override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"z" * 32).decode("ascii"), MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="")
 class SigningKeyLifecycleTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(email="operator@example.test", password="unused", name="Operator")
