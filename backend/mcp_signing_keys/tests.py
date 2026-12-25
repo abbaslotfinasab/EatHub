@@ -22,29 +22,90 @@ def _keypair(key_id="test-key"):
     return pem, jwk
 
 
-@override_settings(MCP_SIGNING_KEYS_ROOT_KEY="")
+@override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="")
 class SigningKeyEncryptionTests(TestCase):
     def test_missing_runtime_root_key_fails_closed(self):
         with self.assertRaises(ImproperlyConfigured):
             encrypt_private_key(private_key_pem=b"pem", key_id="k1")
 
     @override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"x" * 32).decode("ascii"))
-    def test_round_trip_and_aad_binding(self):
+    def test_legacy_single_key_maps_to_version_one(self):
         encrypted, version = encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
         self.assertEqual(version, 1)
-        self.assertEqual(decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1"), b"private pem")
-        with self.assertRaises(SigningKeyEncryptionError):
-            decrypt_private_key(encrypted_private_key=encrypted, key_id="different-key")
+        self.assertEqual(decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1", version=1), b"private pem")
 
-    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"x" * 32).decode("ascii"))
+    @override_settings(
+        MCP_SIGNING_KEYS_ROOT_KEY="",
+        MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"' + base64.b64encode(b"x" * 32).decode("ascii") + '","2":"' + base64.b64encode(b"y" * 32).decode("ascii") + '"}',
+        MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="2",
+    )
+    def test_encrypt_uses_active_version_and_decrypts_exact_recorded_version(self):
+        encrypted, version = encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+        self.assertEqual(version, 2)
+        self.assertEqual(decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1", version=2), b"private pem")
+        with self.assertRaises(SigningKeyEncryptionError):
+            decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1", version=1)
+
+    @override_settings(
+        MCP_SIGNING_KEYS_ROOT_KEY="",
+        MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"' + base64.b64encode(b"x" * 32).decode("ascii") + '","2":"' + base64.b64encode(b"y" * 32).decode("ascii") + '"}',
+        MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="2",
+    )
+    def test_decrypt_uses_old_version_even_when_new_version_is_active(self):
+        with override_settings(MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="1"):
+            encrypted, version = encrypt_private_key(private_key_pem=b"old pem", key_id="old-key")
+        self.assertEqual(version, 1)
+        self.assertEqual(decrypt_private_key(encrypted_private_key=encrypted, key_id="old-key", version=1), b"old pem")
+
+    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"bad","1":"duplicate"}', MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="1")
+    def test_duplicate_json_labels_fail_closed(self):
+        with self.assertRaises(ImproperlyConfigured):
+            encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+
+    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="{", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="1")
+    def test_malformed_json_fails_closed(self):
+        with self.assertRaises(ImproperlyConfigured):
+            encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+
+    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="{}", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="1")
+    def test_empty_keyring_fails_closed(self):
+        with self.assertRaises(ImproperlyConfigured):
+            encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+
+    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"01":"' + base64.b64encode(b"x" * 32).decode("ascii") + '"}', MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="1")
+    def test_noncanonical_version_label_fails_closed(self):
+        with self.assertRaises(ImproperlyConfigured):
+            encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+
+    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"' + base64.b64encode(b"x" * 16).decode("ascii") + '"}', MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="1")
+    def test_wrong_root_key_size_fails_closed(self):
+        with self.assertRaises(ImproperlyConfigured):
+            encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+
+    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"' + base64.b64encode(b"x" * 32).decode("ascii") + '"}', MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="2")
+    def test_active_version_missing_from_keyring_fails_closed(self):
+        with self.assertRaises(ImproperlyConfigured):
+            encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+
+    @override_settings(MCP_SIGNING_KEYS_ROOT_KEY="", MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"' + base64.b64encode(b"x" * 32).decode("ascii") + '"}', MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="1")
+    def test_referenced_unknown_root_key_version_fails_closed(self):
+        encrypted, _ = encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
+        with self.assertRaises(ImproperlyConfigured):
+            decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1", version=2)
+
+    @override_settings(
+        MCP_SIGNING_KEYS_ROOT_KEY="",
+        MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"' + base64.b64encode(b"x" * 32).decode("ascii") + '","2":"' + base64.b64encode(b"y" * 32).decode("ascii") + '"}',
+        MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="2",
+    )
     def test_wrong_root_key_fails_authentication(self):
         encrypted, _ = encrypt_private_key(private_key_pem=b"private pem", key_id="key-1")
-        with override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"y" * 32).decode("ascii")):
+        with override_settings(MCP_SIGNING_KEYS_ROOT_KEYRING_JSON='{"1":"' + base64.b64encode(b"x" * 32).decode("ascii") + '","2":"' + base64.b64encode(b"z" * 32).decode("ascii") + '"}'):
             with self.assertRaises(SigningKeyEncryptionError):
-                decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1")
+                decrypt_private_key(encrypted_private_key=encrypted, key_id="key-1", version=2)
 
 
-@override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"z" * 32).decode("ascii"))
+@override_settings(MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"z" * 32).decode("ascii"), MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="")
 class SigningKeyLifecycleTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(email="operator@example.test", password="unused", name="Operator")
