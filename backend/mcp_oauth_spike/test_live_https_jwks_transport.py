@@ -114,6 +114,10 @@ class LiveHttpsJwksTransportTests(TestCase):
         context = ssl.create_default_context(cafile=self.ca_path) if trusted else None
         client = PyJWKClient(
             self.url, cache_keys=True, lifespan=60, timeout=2, ssl_context=context,
+            # PyJWT intentionally rate-limits unknown-kid refreshes after a successful
+            # fetch. Disable that cooldown only in this focused transport test so the
+            # forced-refresh path is exercised deterministically.
+            cooldown_duration=0,
         )
         return JwksAccessTokenValidator(config=self.config, jwks_client=client)
 
