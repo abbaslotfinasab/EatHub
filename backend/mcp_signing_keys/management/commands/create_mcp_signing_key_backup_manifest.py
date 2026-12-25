@@ -19,7 +19,6 @@ class Command(BaseCommand):
         parser.add_argument("--backup-id", required=True)
         parser.add_argument("--backup-file", required=True)
         parser.add_argument("--application-release", required=True)
-        parser.add_argument("--schema-identifier", required=True)
         parser.add_argument("--output", required=True)
 
     def handle(self, *args, **options):
@@ -31,7 +30,6 @@ class Command(BaseCommand):
                 backup_id=options["backup_id"],
                 backup_file=options["backup_file"],
                 application_release=options["application_release"],
-                schema_identifier=options["schema_identifier"],
             )
             output.parent.mkdir(parents=False, exist_ok=True)
             fd, temporary_name = tempfile.mkstemp(
