@@ -57,7 +57,7 @@ def _canonical_version(value) -> int:
     if not isinstance(value, str) or not _VERSION_LABEL.fullmatch(value):
         raise ImproperlyConfigured("MCP signing-key root-key version configuration is invalid.")
     version = int(value)
-    if version > 2**31 - 1:
+    if version > 32767:
         raise ImproperlyConfigured("MCP signing-key root-key version configuration is invalid.")
     return version
 
