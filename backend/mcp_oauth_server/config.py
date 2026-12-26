@@ -35,7 +35,7 @@ def _https_origin_or_resource(value: Any, setting_name: str) -> str:
         parsed.port
     except ValueError as exc:
         raise IssuerConfigurationError(f"{setting_name} contains an invalid port.") from exc
-    return value.rstrip("/")
+    return value
 
 
 @dataclass(frozen=True, slots=True)
