@@ -37,6 +37,7 @@ class DotAccessTokenActivityChecker:
             or not isinstance(expected_audience, str)
             or not expected_audience.strip()
             or not isinstance(expected_scopes, frozenset)
+            or not expected_scopes
         ):
             return False
 
@@ -46,7 +47,10 @@ class DotAccessTokenActivityChecker:
         except (ImportError, RuntimeError):
             return False
 
-        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        try:
+            enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        except Exception:
+            return False
         if (
             not isinstance(enabled_clients, dict)
             or enabled_clients.get(expected_client_id) is not True
