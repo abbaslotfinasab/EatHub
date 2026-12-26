@@ -19,6 +19,8 @@ on:
     paths:
       - "backend/mcp_sdk_spike/**"
       - "backend/mcp_runtime/sdk_app.py"
+      - "backend/mcp_runtime/production_composition.py"
+      - "backend/mcp_runtime/test_production_composition.py"
       - "backend/mcp_runtime/test_sdk_app.py"
       - "backend/requirements-mcp-spike.txt"
       - ".github/workflows/mcp-sdk-spike.yml"
