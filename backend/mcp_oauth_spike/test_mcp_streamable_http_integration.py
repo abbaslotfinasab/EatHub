@@ -128,7 +128,7 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
             MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={self.application.client_id: (SCOPE,)},
             MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(
-                b"mcp-streamable-http-db-root-key!!"
+                bytes(range(32))
             ).decode("ascii"),
             MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="",
             MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="",
