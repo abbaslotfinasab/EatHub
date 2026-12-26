@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from urllib.parse import urlsplit
 
 from mcp_oauth_server.config import IssuerConfig
-from mcp_oauth_server.signing import SigningKey, build_jwks
+from mcp_oauth_server.signing import PublicSigningKey, SigningKey, build_jwks
 
 
 class MetadataConfigurationError(ValueError):
@@ -33,7 +33,7 @@ def _https_url(value: str, field: str):
     return value, origin
 
 
-def build_jwks_document(signing_keys: Iterable[SigningKey]) -> dict[str, list[dict[str, str]]]:
+def build_jwks_document(signing_keys: Iterable[SigningKey | PublicSigningKey]) -> dict[str, list[dict[str, str]]]:
     """Build the public JWKS document; private key parameters are never serialized."""
     return build_jwks(signing_keys)
 
