@@ -6,7 +6,7 @@ The application composition root must pass a trusted settings mapping.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 from typing import Any
@@ -35,7 +35,7 @@ def _https_origin_or_resource(value: Any, setting_name: str) -> str:
         parsed.port
     except ValueError as exc:
         raise IssuerConfigurationError(f"{setting_name} contains an invalid port.") from exc
-    return value.rstrip("/")
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,21 +81,31 @@ def load_issuer_config(settings_values: Mapping[str, Any]) -> IssuerConfig:
     )
 
 
-def load_persisted_issuer_config(settings_values: Mapping[str, Any]) -> IssuerConfig:
-    """Build production-shaped issuer config using only the active PostgreSQL key.
+def load_persisted_issuer_config(
+    settings_values: Mapping[str, Any],
+    *,
+    key_loader: Callable[..., SigningKey] | None = None,
+) -> IssuerConfig:
+    """Build issuer config using only the active PostgreSQL key.
 
     The caller supplies trusted, already-resolved settings. Private key PEM is
-    never accepted here; the persisted adapter decrypts the exact active key
+    never accepted here; the default adapter decrypts the exact active key
     using the configured runtime root-key keyring and fails closed otherwise.
+    key_loader is a trusted dependency seam for composition and tests; it does
+    not change the default persisted-store behavior.
     """
     issuer, audience, lifetime = _validated_issuer_values(settings_values)
     key_id = settings_values.get("MCP_OAUTH_SIGNING_KEY_ID")
     if not isinstance(key_id, str) or not key_id.strip() or key_id != key_id.strip():
         raise IssuerConfigurationError("MCP_OAUTH_SIGNING_KEY_ID must identify an active persisted key.")
-    try:
+    if key_loader is None:
         from mcp_oauth_server.persisted_keys import load_active_signing_key_from_store
 
-        key = load_active_signing_key_from_store(key_id=key_id)
+        key_loader = load_active_signing_key_from_store
+    if not callable(key_loader):
+        raise IssuerConfigurationError("A trusted persisted signing-key loader is required.")
+    try:
+        key = key_loader(key_id=key_id)
     except Exception as exc:
         raise IssuerConfigurationError("The configured active persisted OAuth signing key is unavailable.") from exc
     if not isinstance(key, SigningKey) or key.key_id != key_id:

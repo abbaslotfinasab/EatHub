@@ -21,6 +21,20 @@ class PersistedIssuerConfigTests(SimpleTestCase):
         }
 
     @patch("mcp_oauth_server.persisted_keys.load_active_signing_key_from_store")
+    def test_preserves_exact_issuer_and_resource_identifiers(self, load_key):
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        load_key.return_value = SigningKey(
+            key_id="active-production-key",
+            private_key=rsa.generate_private_key(public_exponent=65537, key_size=2048),
+        )
+        self.settings["MCP_OAUTH_ISSUER"] = "https://auth.eathub.ir/oauth/"
+        self.settings["MCP_OAUTH_RESOURCE_AUDIENCE"] = "https://mcp.eathub.ir/v1/"
+        config = load_persisted_issuer_config(self.settings)
+        self.assertEqual(config.issuer, "https://auth.eathub.ir/oauth/")
+        self.assertEqual(config.resource_audience, "https://mcp.eathub.ir/v1/")
+
+    @patch("mcp_oauth_server.persisted_keys.load_active_signing_key_from_store")
     def test_loads_exact_active_key_from_persisted_store(self, load_key):
         from cryptography.hazmat.primitives.asymmetric import rsa
 
