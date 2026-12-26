@@ -12,7 +12,12 @@ from typing import Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from mcp_oauth_server.signing import (\n    SigningConfigurationError,\n    SigningKey,\n    build_jwks,\n    sign_access_token,\n)
+from mcp_oauth_server.signing import (
+    SigningConfigurationError,
+    SigningKey,
+    build_jwks,
+    sign_access_token,
+)
 
 
 GUEST_MENU_SCOPE = "eathub:menu:search"
