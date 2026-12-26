@@ -36,7 +36,6 @@ from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.types import (
     ActorType, Availability, Effect, Risk, TenantMode,
 )
-from mcp_oauth_spike.jwt_issuer import published_member_jwks
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.jwks_token_validator import (
     JwksAccessTokenValidator, JwksValidationConfig,
@@ -223,6 +222,7 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
         return exchanged.json()["access_token"]
 
     def _build_adapter(self):
+        from mcp_oauth_spike.jwt_issuer import published_member_jwks
         from mcp_oauth_spike.dot_revocation import DotAccessTokenActivityChecker
 
         cryptographic_validator = JwksAccessTokenValidator(
