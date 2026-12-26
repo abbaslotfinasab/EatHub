@@ -25,7 +25,8 @@ class SigningConfigurationError(ValueError):
 def _base64url_uint(value: int) -> str:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise SigningConfigurationError("RSA public-key parameters must be positive integers.")
-    return base64.urlsafe_b64encode(value.to_bytes((value.bit_length() + 7) // 8, "big")).rstrip(b"=").decode("ascii")
+    length = (value.bit_length() + 7) // 8
+    return base64.urlsafe_b64encode(value.to_bytes(length, "big")).rstrip(b"=").decode("ascii")
 
 
 def _decode_base64url_uint(value: Any) -> int:
@@ -46,10 +47,15 @@ def _validate_public_jwk(*, key_id: str, public_jwk: Mapping[str, Any]) -> dict[
         raise SigningConfigurationError("A valid public signing key ID is required.")
     if not isinstance(public_jwk, Mapping) or set(public_jwk) != {"kty", "use", "alg", "kid", "n", "e"}:
         raise SigningConfigurationError("A public-only RSA JWK with the exact supported members is required.")
-    if (public_jwk.get("kty"), public_jwk.get("use"), public_jwk.get("alg"), public_jwk.get("kid")) != ("RSA", "sig", "RS256", key_id):
+    if (public_jwk.get("kty"), public_jwk.get("use"), public_jwk.get("alg"), public_jwk.get("kid")) != (
+        "RSA", "sig", "RS256", key_id
+    ):
         raise SigningConfigurationError("Public JWK metadata does not match the signing key.")
     try:
-        public_key = RSAPublicNumbers(_decode_base64url_uint(public_jwk["e"]), _decode_base64url_uint(public_jwk["n"])).public_key()
+        public_key = RSAPublicNumbers(
+            _decode_base64url_uint(public_jwk["e"]),
+            _decode_base64url_uint(public_jwk["n"]),
+        ).public_key()
     except (ValueError, TypeError) as exc:
         raise SigningConfigurationError("The public RSA JWK is invalid.") from exc
     if public_key.key_size < _MIN_RSA_BITS:
@@ -66,8 +72,10 @@ class SigningKey:
     @property
     def public_jwk(self) -> dict[str, str]:
         numbers = self.private_key.public_key().public_numbers()
-        return {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": self.key_id,
-                "n": _base64url_uint(numbers.n), "e": _base64url_uint(numbers.e)}
+        return {
+            "kty": "RSA", "use": "sig", "alg": "RS256", "kid": self.key_id,
+            "n": _base64url_uint(numbers.n), "e": _base64url_uint(numbers.e),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +85,8 @@ class PublicSigningKey:
     public_jwk: Mapping[str, Any]
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "public_jwk", _validate_public_jwk(key_id=self.key_id, public_jwk=self.public_jwk))
+        validated = _validate_public_jwk(key_id=self.key_id, public_jwk=self.public_jwk)
+        object.__setattr__(self, "public_jwk", validated)
 
 
 def load_active_signing_key(*, private_key_pem: str | bytes, key_id: str, algorithm: str = "RS256") -> SigningKey:
@@ -100,8 +109,10 @@ def load_active_signing_key(*, private_key_pem: str | bytes, key_id: str, algori
     return SigningKey(key_id=key_id, private_key=key)
 
 
-def validate_access_token_claims(claims: Mapping[str, Any], *, issuer: str, resource_audience: str,
-                                  max_lifetime_seconds: int, now: int | None = None) -> dict[str, Any]:
+def validate_access_token_claims(
+    claims: Mapping[str, Any], *, issuer: str, resource_audience: str,
+    max_lifetime_seconds: int, now: int | None = None,
+) -> dict[str, Any]:
     """Validate the required EatHub RFC 9068 claim contract before signing."""
     if not isinstance(claims, Mapping):
         raise SigningConfigurationError("Access-token claims must be a mapping.")
@@ -109,7 +120,8 @@ def validate_access_token_claims(claims: Mapping[str, Any], *, issuer: str, reso
     if missing:
         raise SigningConfigurationError("Missing required access-token claims: " + ", ".join(missing))
     for name in ("iss", "sub", "jti", "client_id", "scope"):
-        if not isinstance(claims[name], str) or not claims[name].strip():
+        value = claims[name]
+        if not isinstance(value, str) or not value.strip():
             raise SigningConfigurationError(f"Access-token claim {name} must be a non-empty string.")
     if claims["iss"] != issuer:
         raise SigningConfigurationError("Access-token issuer does not match the configured issuer.")
@@ -120,6 +132,8 @@ def validate_access_token_claims(claims: Mapping[str, Any], *, issuer: str, reso
         audiences = list(audience)
     else:
         raise SigningConfigurationError("Access-token audience must be a string or non-empty string list.")
+    # EatHub access tokens are resource-bound: accepting additional audiences
+    # would let the same bearer token cross resource-server trust boundaries.
     if audiences != [resource_audience]:
         raise SigningConfigurationError("Access-token audience must exactly match the configured resource.")
     for name in ("iat", "exp"):
@@ -135,22 +149,30 @@ def validate_access_token_claims(claims: Mapping[str, Any], *, issuer: str, reso
         raise SigningConfigurationError("Access-token expiration must be in the future and after issued-at.")
     if expires_at - issued_at > max_lifetime_seconds:
         raise SigningConfigurationError("Access-token lifetime exceeds the configured maximum.")
-    if "nbf" in claims and (isinstance(claims["nbf"], bool) or not isinstance(claims["nbf"], int)
-                           or claims["nbf"] > expires_at or claims["nbf"] > current_time + 60):
+    if "nbf" in claims and (
+        isinstance(claims["nbf"], bool) or not isinstance(claims["nbf"], int)
+        or claims["nbf"] > expires_at or claims["nbf"] > current_time + 60
+    ):
         raise SigningConfigurationError("Access-token not-before claim is invalid.")
     return dict(claims)
 
 
-def sign_access_token(claims: Mapping[str, Any], signing_key: SigningKey, *, issuer: str,
-                      resource_audience: str, max_lifetime_seconds: int, now: int | None = None) -> str:
+def sign_access_token(
+    claims: Mapping[str, Any], signing_key: SigningKey, *, issuer: str,
+    resource_audience: str, max_lifetime_seconds: int, now: int | None = None,
+) -> str:
     """Sign only claims that satisfy the configured EatHub access-token contract."""
     if not isinstance(signing_key, SigningKey):
         raise SigningConfigurationError("A validated EatHub signing key is required.")
-    validated_claims = validate_access_token_claims(claims, issuer=issuer, resource_audience=resource_audience,
-                                                    max_lifetime_seconds=max_lifetime_seconds, now=now)
+    validated_claims = validate_access_token_claims(
+        claims, issuer=issuer, resource_audience=resource_audience,
+        max_lifetime_seconds=max_lifetime_seconds, now=now,
+    )
     try:
-        return jwt.encode(validated_claims, signing_key.private_key, algorithm="RS256",
-                          headers={"typ": "at+jwt", "kid": signing_key.key_id})
+        return jwt.encode(
+            validated_claims, signing_key.private_key, algorithm="RS256",
+            headers={"typ": "at+jwt", "kid": signing_key.key_id},
+        )
     except (jwt.PyJWTError, TypeError, ValueError) as exc:
         raise SigningConfigurationError("The access token could not be signed.") from exc
 
