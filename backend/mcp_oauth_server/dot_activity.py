@@ -44,7 +44,7 @@ class DotAccessTokenActivityChecker:
         try:
             from django.conf import settings
             from oauth2_provider.models import get_access_token_model
-        except (ImportError, RuntimeError):
+        except Exception:
             return False
 
         try:
