@@ -90,7 +90,7 @@ def load_persisted_issuer_config(settings_values: Mapping[str, Any]) -> IssuerCo
     """
     issuer, audience, lifetime = _validated_issuer_values(settings_values)
     key_id = settings_values.get("MCP_OAUTH_SIGNING_KEY_ID")
-    if not isinstance(key_id, str) or not key_id.strip():
+    if not isinstance(key_id, str) or not key_id.strip() or key_id != key_id.strip():
         raise IssuerConfigurationError("MCP_OAUTH_SIGNING_KEY_ID must identify an active persisted key.")
     try:
         from mcp_oauth_server.persisted_keys import load_active_signing_key_from_store
