@@ -6,7 +6,9 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from mcp_oauth_server.signing import SigningKey, load_active_signing_key\n\nfrom mcp_runtime.guest_issuance import (
+from mcp_oauth_server.signing import SigningKey, load_active_signing_key
+
+from mcp_runtime.guest_issuance import (
     DEFAULT_MAX_LIFETIME_SECONDS,
     GUEST_MENU_SCOPE,
     GuestTokenIssuanceError,
