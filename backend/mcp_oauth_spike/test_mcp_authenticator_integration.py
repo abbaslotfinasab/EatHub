@@ -112,10 +112,7 @@ class RealDotJwksMcpAuthenticatorTests(TestCase):
         from cryptography.hazmat.primitives import serialization
         from mcp_oauth_server.signing import SigningKey
         private_key = serialization.load_pem_private_key(cls.private_pem.encode("ascii"), password=None)
-        cls._signing_loader = patch(
-            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
-            return_value=SigningKey("real-dot-jwks-test-key", private_key),
-        )
+        cls._signing_loader = patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store", return_value=SigningKey("real-dot-jwks-test-key", private_key))
         cls._signing_loader.start()
         cls._client_settings = override_settings(
             MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},

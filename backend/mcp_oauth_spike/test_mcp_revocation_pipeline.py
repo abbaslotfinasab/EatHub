@@ -65,10 +65,7 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         from cryptography.hazmat.primitives import serialization
         from mcp_oauth_server.signing import SigningKey
         private_key = serialization.load_pem_private_key(self.private_pem.encode("ascii"), password=None)
-        self._signing_loader = patch(
-            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
-            return_value=SigningKey("mcp-revocation-integration-key", private_key),
-        )
+        self._signing_loader = patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store", return_value=SigningKey("mcp-revocation-integration-key", private_key))
         self._signing_loader.start()
         self.addCleanup(self._signing_loader.stop)
         self.addCleanup(self._signing_settings.disable)

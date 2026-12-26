@@ -136,10 +136,7 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
         self.settings_override.enable()
         from unittest.mock import patch
         from mcp_oauth_server.signing import SigningKey
-        self._signing_loader = patch(
-            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
-            return_value=SigningKey("real-dot-mcp-http-key", self.private_key),
-        )
+        self._signing_loader = patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store", return_value=SigningKey("real-dot-mcp-http-key", self.private_key))
         self._signing_loader.start()
         self.client.force_login(self.user)
 
