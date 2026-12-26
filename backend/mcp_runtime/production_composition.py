@@ -1,0 +1,116 @@
+"""Dependency-injected production MCP composition; never activates the ASGI route.
+
+The host must call this factory only after the runtime feature gate is explicitly
+enabled and every trusted dependency has been provisioned. This module owns no
+OAuth client provisioning, key loading, route registration, or deployment flag.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Callable
+
+from capabilities.dispatcher import CapabilityDispatcher
+from capabilities.registry import CapabilityRegistry
+from capabilities.schema_validation import SchemaValidator
+from mcp_runtime.config import McpRuntimeConfig
+from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
+from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
+from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
+from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
+from mcp_sdk_spike.guest_session_context import ActiveTableSessionLookup
+
+
+_REQUIRED_DISPATCHER_PORTS = (
+    "_audit_sink",
+    "_rate_limiter",
+    "_idempotency_store",
+    "_atomic_unit_of_work",
+    "_guest_invocation_guard",
+)
+
+
+def _validate_dispatcher(dispatcher: CapabilityDispatcher, registry: CapabilityRegistry) -> None:
+    if not isinstance(dispatcher, CapabilityDispatcher):
+        raise TypeError("A canonical CapabilityDispatcher is required.")
+    if dispatcher._registry is not registry:
+        raise ValueError("The MCP adapter and Dispatcher must share the exact capability registry.")
+    missing = [name for name in _REQUIRED_DISPATCHER_PORTS if getattr(dispatcher, name, None) is None]
+    if missing:
+        raise ValueError("The production Dispatcher is missing required durable ports.")
+
+
+def build_production_mcp_asgi_app(
+    *,
+    runtime_config: McpRuntimeConfig,
+    validators_by_issuer: Mapping[str, Any],
+    guest_issuers: frozenset[str],
+    principal_resolver: McpPrincipalContextResolver,
+    registry: CapabilityRegistry,
+    dispatcher: CapabilityDispatcher,
+    schema_validator: SchemaValidator,
+    oauth_scope_policy: OAuthScopePolicy,
+    publication_allowlist: Mapping[str, tuple[str, str]],
+    dot_activity_checker: Any,
+    session_lookup: ActiveTableSessionLookup,
+    server_factory: Callable[[Any], Any] | None = None,
+) -> Any:
+    """Build the authenticated SDK ASGI app from explicit, trusted dependencies.
+
+    This factory intentionally has no environment-driven defaults. In
+    particular, online member-token revocation and live guest TableSession
+    resolution must be supplied explicitly; an unavailable dependency cannot
+    silently degrade into a permissive implementation.
+    """
+    if not isinstance(runtime_config, McpRuntimeConfig) or runtime_config.enabled is not True:
+        raise ValueError("An explicitly enabled MCP runtime configuration is required.")
+    if not isinstance(validators_by_issuer, Mapping) or not validators_by_issuer:
+        raise ValueError("A non-empty fixed issuer-validator mapping is required.")
+    if not isinstance(guest_issuers, frozenset):
+        raise ValueError("Guest issuers must be supplied as an explicit frozenset.")
+    if runtime_config.issuer not in validators_by_issuer or runtime_config.issuer in guest_issuers:
+        raise ValueError("The configured member issuer must be classified exactly once.")
+    if frozenset(validators_by_issuer) != frozenset({runtime_config.issuer}) | guest_issuers:
+        raise ValueError("Every trusted issuer must be classified exactly once as member or guest.")
+    if principal_resolver is None or not callable(getattr(principal_resolver, "resolve", None)):
+        raise TypeError("A trusted member principal resolver is required.")
+    if dot_activity_checker is None or not callable(getattr(dot_activity_checker, "is_active", None)):
+        raise TypeError("An explicit online member-token activity checker is required.")
+    if session_lookup is None or not callable(getattr(session_lookup, "resolve", None)):
+        raise TypeError("An explicit live TableSession lookup is required.")
+    if not isinstance(registry, CapabilityRegistry):
+        raise TypeError("A canonical CapabilityRegistry is required.")
+    if not isinstance(schema_validator, SchemaValidator):
+        raise TypeError("A canonical capability SchemaValidator is required.")
+    if not isinstance(oauth_scope_policy, OAuthScopePolicy):
+        raise TypeError("An explicit OAuth scope policy is required.")
+    if not isinstance(publication_allowlist, Mapping) or not publication_allowlist:
+        raise ValueError("An explicit non-empty capability publication allow-list is required.")
+
+    for issuer, validator in validators_by_issuer.items():
+        profile = getattr(validator, "config", None)
+        if (
+            profile is None
+            or getattr(profile, "issuer", None) != issuer
+            or getattr(profile, "audience", None) != runtime_config.audience
+        ):
+            raise ValueError("Every issuer validator must pin its exact issuer and configured resource audience.")
+
+    _validate_dispatcher(dispatcher, registry)
+    adapter = build_configured_mcp_capability_adapter(
+        runtime_config=runtime_config,
+        validators_by_issuer=validators_by_issuer,
+        guest_issuers=guest_issuers,
+        principal_resolver=principal_resolver,
+        registry=registry,
+        dispatcher=dispatcher,
+        schema_validator=schema_validator,
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=publication_allowlist,
+        dot_activity_checker=dot_activity_checker,
+        session_lookup=session_lookup,
+    )
+    return build_mcp_sdk_asgi_app(
+        capability_adapter=adapter,
+        path=runtime_config.path,
+        server_factory=server_factory,
+    )
