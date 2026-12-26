@@ -736,3 +736,9 @@ class SharedDotActivityAdapterTests(SimpleTestCase):
             expected_audience="https://mcp.example",
             expected_scopes={"eathub:mcp:read"},
         ))
+        self.assertFalse(checker.is_active(
+            bearer_token="opaque",
+            expected_client_id="client",
+            expected_audience="https://mcp.example",
+            expected_scopes=frozenset(),
+        ))
