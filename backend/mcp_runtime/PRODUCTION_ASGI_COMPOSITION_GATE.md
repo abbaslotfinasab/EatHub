@@ -1,67 +1,84 @@
-# Production MCP ASGI composition gate
+# Production MCP ASGI and OAuth composition gate
 
-**Status:** implementation plan; no production route is mounted by this document.
+**Status:** partially implemented foundation; production OAuth and MCP endpoints remain unmounted. This document describes the current `develop` source after PR #507.
 
 ## Verified baseline on `develop`
 
-- `EatHub.asgi` currently exports Django's ASGI application directly.
-- `mcp_sdk_spike.asgi_composition.McpDjangoASGI` already implements path dispatch and explicit MCP lifespan ownership, but it is an isolated harness and is not imported by the production ASGI entrypoint.
-- `mcp_sdk_spike.server` is a local SDK probe. It is not the EatHub capability server and must not be reused as a production app.
-- `mcp_sdk_spike.production_composition` composes the token trust boundary and Dispatcher-backed capability adapter, but does not create an MCP SDK Server/Streamable HTTP app.
-- `mcp_oauth_server.views` creates dependency-injected discovery and JWKS views, but no production URL routes are registered.
-- Django OAuth Toolkit is currently isolated in `settings_mcp_oauth_spike.py` and `urls_mcp_oauth_spike.py`; it is not installed in the production settings/dependency set.
+- `EatHub.asgi` no longer exports Django directly. It constructs Django, loads `McpRuntimeConfig`, and passes both to `build_feature_gated_asgi`.
+- `EATHUB_MCP_ENABLED` defaults to false. Disabled mode returns the original Django ASGI callable without constructing the MCP SDK app or loading OAuth signing material.
+- Enabled mode fails closed unless an explicit MCP application factory is provided. No production factory is currently installed.
+- `FeatureGatedMcpASGI` routes only HTTP requests on the configured MCP path (and path-segment descendants), delegates other traffic to Django, and explicitly owns the MCP child lifespan.
+- `mcp_runtime.sdk_app.build_mcp_sdk_asgi_app` can construct an SDK Streamable HTTP app from an adapter, but no production composition root currently invokes it.
+- `mcp_sdk_spike.production_composition` composes fixed issuer validation, member revocation checks, principal resolution, guest TableSession resolution, and the canonical Dispatcher-backed adapter. It is dependency-injected and does not construct an SDK server or mount routes.
+- `mcp_sdk_spike.asgi_composition` is a test harness; production uses the stricter `mcp_runtime.asgi` wrapper.
+- `mcp_oauth_server.views` provides dependency-injected GET-only discovery and JWKS view factories. No production discovery/JWKS routes are registered.
+- `mcp_signing_keys` is installed in the main Django settings. It persists key metadata/public JWK and authenticated-encrypted private-key ciphertext in PostgreSQL. `mcp_oauth_server.persisted_keys` adapts the canonical lifecycle to the issuer's signing-key interface.
+- The member OAuth issuer remains isolated in `settings_mcp_oauth_spike.py`, `urls_mcp_oauth_spike.py`, and `requirements-mcp-oauth-spike.txt`. Django OAuth Toolkit is not in the production requirements or production `INSTALLED_APPS`.
+- PR #505 and PR #507 now exercise persisted PostgreSQL signing keys in OAuth token issuance and the DOT PKCE → MCP Streamable HTTP integration path. This proves the isolated test composition, not production route activation or deployment readiness.
+- Exact-head OAuth Toolkit/Django compatibility CI is green for the current isolated stack; that is not equivalent to approving DOT for production installation.
 
 ## Non-negotiable deployment behavior
 
-1. `EATHUB_MCP_ENABLED` defaults to false. Disabled startup must not load OAuth private keys, construct validators, create the MCP SDK app, or register/serve OAuth or MCP routes.
-2. The production ASGI entrypoint must remain ordinary Django when the flag is absent, false, malformed, or otherwise not explicitly enabled. A malformed enabled configuration must fail startup closed; it must never fall back to an unauthenticated MCP app.
-3. Enabling the feature must require a complete validated configuration: exact HTTPS issuer and resource audience, registered client allow-list, signing-key material and key ID, fixed issuer validators, Redis rate-limit backend, audit/idempotency ports, and the approved publication allow-list.
-4. MCP HTTP traffic must be routed only on the exact configured path and its path-segment descendants. Prefix collisions and non-HTTP scopes must continue to be handled correctly.
-5. The SDK app's lifespan must be entered and exited exactly once with the host ASGI lifespan. Startup failure must fail the host startup; it must not silently expose a partial app.
-6. Only the canonical EatHub Dispatcher-backed adapter may execute tools. The SDK layer must not contain direct business handlers or trust client-supplied tenant, actor, role, permission, table, or TableSession metadata.
+1. `EATHUB_MCP_ENABLED` remains false by default. Disabled startup must not load OAuth private keys, construct validators, create the MCP SDK app, or register/serve OAuth or MCP routes.
+2. Malformed enabled configuration must fail startup closed. Never fall back to an unauthenticated MCP app.
+3. Enabling the feature requires a complete validated configuration: exact HTTPS issuer and resource audience, registered client allow-list, provisioned root-key keyring and active persisted signing key, fixed issuer validators, Redis rate-limit backend, explicit audit/idempotency/guest-session dependencies, and an approved publication allow-list.
+4. MCP HTTP traffic is routed only on the exact configured path and its path-segment descendants. Prefix collisions and non-HTTP scopes remain delegated correctly.
+5. The SDK app lifespan is entered and exited exactly once with the host ASGI lifespan. Startup failure fails host startup; it must not expose a partial app.
+6. Only the canonical EatHub Dispatcher-backed adapter may execute tools. The SDK layer must not contain duplicate business handlers or trust client-supplied tenant, actor, role, permission, table, or TableSession metadata.
+7. No production OAuth/MCP route, feature flag, key, migration, or deployment is activated by merging implementation code. Production activation requires a separate explicit release approval.
 
 ## OAuth composition boundary
 
-The existing OAuth building blocks are deliberately not sufficient to enable production:
+The current building blocks are not yet a production issuer:
 
-- The signing/config/metadata/JWKS primitives are implemented and tested, but the views are not routed.
-- The DOT member issuer is currently an isolated spike. Production settings do not install DOT, and the spike URLconf is not used by the production application.
-- The end-to-end Authorization Code + PKCE exchange, consent/authorization policy, resource-indicator binding, member-only claims, client lifecycle, refresh rotation/reuse, online access-token revocation, and JWKS key rotation must be tested together under the production composition.
-- Guest/TableSession token issuance must remain a distinct issuer and principal mode. It must not pass through the member identity resolver or acquire durable customer identity.
-- Descope and WorkOS are not dependencies or fallback providers. EatHub owns the OAuth server and policy.
+- The first-party signing, strict JWT claim validation, public JWKS projection, metadata builders, and dependency-injected discovery/JWKS views exist.
+- The isolated DOT member issuer implements authorization-code/PKCE token signing, resource-indicator binding, approved member scopes, refresh rotation/reuse protection, and same-database online revocation checks.
+- Production settings do not install DOT, production URLs do not mount OAuth endpoints, and no production issuer composition binds DOT to the persisted signing-key adapter.
+- The isolated issuer's client allow-list and scope policy are intentionally empty by default. No production OAuth client provisioning workflow or consent policy is approved here.
+- The member issuer is distinct from guest/TableSession identity. Guest token issuance remains a separate issuer and must not acquire durable customer identity.
+- Root keyring environment names were previously absent on staging. Do not stage/activate keys or issue real tokens until the runtime root keyring is provisioned and approved.
+- DOT compatibility passing in an isolated CI job does not itself authorize promoting the dependency into production.
 
-No OAuth or MCP endpoint may be mounted until this lifecycle is integrated and its tests pass.
+Descope and WorkOS are not dependencies or fallback providers. EatHub owns OAuth issuer policy and signing.
 
 ## Implementation sequence
 
-### A. Runtime composition and feature gate
-- Add a production app factory that builds the low-level MCP SDK Server from the existing capability adapter.
-- Require explicit, typed dependencies; do not silently create permissive audit, rate-limit, idempotency, token-validation, or principal-resolution implementations.
-- Add an ASGI wrapper that delegates to Django unless the validated runtime gate is enabled.
-- Add tests for disabled mode, malformed enabled configuration, path isolation, lifespan startup/shutdown, and startup failure.
+### A. Runtime composition
 
-### B. First-party OAuth lifecycle
-- Move the approved DOT dependency and validator integration into the production dependency/settings path only as part of this reviewed stage.
-- Compose authorization-code + PKCE S256, explicit consent/client policy, exact resource audience, signed RFC 9068 member access tokens, refresh rotation/reuse protection, online revocation, and JWKS publication.
-- Keep discovery/JWKS routes and OAuth authorize/token routes on the issuer origin. Do not expose a route until all URL and issuer metadata values are validated against the same HTTPS origin.
-- Add full exchange tests using real DOT persistence and generated test signing keys; verify token signature, claims, refresh/reuse behavior, disabled-client revocation, and immediate access-token denial after revocation.
+- Build a production factory around the existing `build_configured_mcp_capability_adapter` and `build_mcp_sdk_asgi_app`; do not rewrite the ASGI feature gate.
+- Require explicit, typed dependencies. Do not silently create permissive audit, rate-limit, idempotency, token-validation, principal-resolution, or guest-session implementations.
+- Add tests proving disabled mode imports/constructs no OAuth/MCP runtime, enabled mode requires all dependencies, exact path isolation, lifespan startup/shutdown, and startup failure.
+- Keep the publication allow-list limited to capabilities that have passed their own Backend Ready → MCP Implemented → MCP Tested gates.
+
+### B. First-party member OAuth productionization
+
+- Decide and document the production DOT dependency approval after the compatibility and security review; then add it to production dependencies/settings only in a dedicated PR.
+- Bind DOT's authorization-code + PKCE S256 flow to explicit consent/client policy, exact resource audience, persisted signing keys, RFC 9068 member access tokens, refresh rotation/reuse protection, and online revocation.
+- Add same-origin HTTPS discovery and JWKS routes using the persisted public-only JWKS projection. Keep issuer metadata and all OAuth endpoints on the exact issuer origin.
+- Add end-to-end production-settings tests using generated test keys and disposable PostgreSQL state: authorization, token issuance, claims/signature, refresh rotation/reuse, disabled-client revocation, and immediate access-token denial after revocation.
+- Add an explicit server-side client provisioning and consent workflow. No client may be implicitly enabled or granted scopes.
 
 ### C. MCP request lifecycle
-- Construct the MCP SDK app from the canonical adapter and exact approved tool publication allow-list.
+
+- Construct the SDK app from the canonical adapter and exact approved tool publication allow-list.
 - Keep Guest and Member validation/routing mutually exclusive.
-- For Guest dispatch, hold the established Business → Table → QR Credential → TableSession lock order and revalidate active/revoked/expiry state inside one transaction through the bounded Dispatcher call. Do not split the transaction across worker threads.
+- For Guest dispatch, preserve the established Business → Table → QR Credential → TableSession lock order and revalidate active/revoked/expiry state inside one transaction through the bounded Dispatcher call. Do not split the transaction across worker threads.
 - Verify PostgreSQL revoke/deactivate-vs-dispatch races, plus rate limiting, audit, idempotency, request size/timeouts, and graceful shutdown.
 
-### D. Release gate
-- Keep the flag false in all default and test settings.
-- Run the full backend suite, MCP SDK compatibility suite, security analysis, and PostgreSQL concurrency tests.
-- Require a separate explicit release approval before changing any production environment flag or deploying.
+### D. Key operations and release gate
+
+- Provision root key material only through protected runtime secret injection or a mounted secret file; never put it in PostgreSQL, repository, logs, or backups beside the database.
+- Exercise root-key rotation, retained-key verification, independent version-matched DB/root-key backup restore, and emergency recovery before Production.
+- Keep the feature flag false in all default and test settings.
+- Run full backend, MCP SDK compatibility, security analysis, and PostgreSQL concurrency suites on the exact candidate SHA.
+- Require a separate explicit release approval before changing any production environment flag, provisioning production OAuth clients/keys, running production migrations, or deploying.
 
 ## Acceptance criteria
 
 - Default production ASGI remains Django-only and does not import/load MCP or OAuth signing secrets.
-- Disabled-mode tests prove the MCP and OAuth routes are unreachable.
+- Disabled-mode tests prove MCP and OAuth routes are unreachable.
 - Enabled-mode tests prove only the configured MCP path is routed to the canonical tool server.
-- OAuth discovery, JWKS, authorize, token, refresh, and revocation behavior are tested as one first-party issuer lifecycle.
+- OAuth discovery, JWKS, authorize, token, refresh, and revocation behavior are tested together under the production settings and real PostgreSQL persistence.
 - No client-provided authority fields influence tenant, principal, permissions, or TableSession context.
-- All required CI and PostgreSQL race tests pass before this branch is eligible for merge.
+- Root-key backup/restore and rotation recovery are demonstrated before Production.
+- All required CI and PostgreSQL race tests pass before the branch is eligible for merge.
