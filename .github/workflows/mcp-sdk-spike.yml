@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - "backend/mcp_sdk_spike/**"
+      - "backend/mcp_oauth_server/dot_activity.py"
+      - "backend/mcp_oauth_spike/dot_revocation.py"
+      - "backend/mcp_oauth_spike/tests.py"
       - "backend/mcp_runtime/sdk_app.py"
       - "backend/mcp_runtime/production_composition.py"
       - "backend/mcp_runtime/test_production_composition.py"
@@ -18,6 +21,9 @@ on:
       - develop
     paths:
       - "backend/mcp_sdk_spike/**"
+      - "backend/mcp_oauth_server/dot_activity.py"
+      - "backend/mcp_oauth_spike/dot_revocation.py"
+      - "backend/mcp_oauth_spike/tests.py"
       - "backend/mcp_runtime/sdk_app.py"
       - "backend/mcp_runtime/production_composition.py"
       - "backend/mcp_runtime/test_production_composition.py"
@@ -70,3 +76,4 @@ jobs:
         run: |
           python manage.py test mcp_sdk_spike.test_production_mcp_tool_execution --verbosity 2
           python manage.py test mcp_runtime.test_production_composition --verbosity 2
+          python manage.py test mcp_oauth_spike.tests.SharedDotActivityAdapterTests --verbosity 2

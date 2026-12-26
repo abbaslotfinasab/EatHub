@@ -63,7 +63,7 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
 
 
-@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
+@skipUnless(importlib.util.find_spec("oauth2_provider") is not None, "OAuth Toolkit is installed only in the isolated OAuth CI job")
 class RFC9068MemberTokenConstructionTests(SimpleTestCase):
     """Exercise claim construction without a committed signing key."""
 
@@ -307,7 +307,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             validator._save_bearer_token(token, request)
 
 
-@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
+@skipUnless(importlib.util.find_spec("oauth2_provider") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
 class AuthorizationCodePKCEFlowTests(TestCase):
     """Exercise DOT's real authorization-code exchange with an RFC 9068 issuer."""
 
@@ -712,3 +712,33 @@ class AuthorizationCodePKCEFlowTests(TestCase):
 
         self.assertFalse(checker.is_active(**expected))
         self.assertFalse(AccessToken.objects.filter(token_checksum=checksum).exists())
+
+
+class SharedDotActivityAdapterTests(SimpleTestCase):
+    def test_shared_adapter_imports_without_optional_dot_dependency(self):
+        from mcp_oauth_server.dot_activity import DotAccessTokenActivityChecker
+
+        self.assertTrue(callable(DotAccessTokenActivityChecker().is_active))
+
+    def test_shared_adapter_rejects_malformed_context_before_database_access(self):
+        from mcp_oauth_server.dot_activity import DotAccessTokenActivityChecker
+
+        checker = DotAccessTokenActivityChecker()
+        self.assertFalse(checker.is_active(
+            bearer_token="",
+            expected_client_id="client",
+            expected_audience="https://mcp.example",
+            expected_scopes=frozenset({"eathub:mcp:read"}),
+        ))
+        self.assertFalse(checker.is_active(
+            bearer_token="opaque",
+            expected_client_id="client",
+            expected_audience="https://mcp.example",
+            expected_scopes={"eathub:mcp:read"},
+        ))
+        self.assertFalse(checker.is_active(
+            bearer_token="opaque",
+            expected_client_id="client",
+            expected_audience="https://mcp.example",
+            expected_scopes=frozenset(),
+        ))
