@@ -1,9 +1,8 @@
-"""Provider-neutral claims contract for short-lived TableSession guest tokens.
+"""Constrained TableSession guest-token claims and canonical signing primitive.
 
-This module never signs tokens, consumes handoffs, imports an OAuth provider,
-or exposes an HTTP endpoint. It turns the minimal trusted handoff binding into
-a constrained claims value that a separately reviewed provider adapter may
-sign.
+This module does not consume handoffs, import an OAuth provider, or expose an
+HTTP endpoint. Callers must supply the trusted handoff binding and an active
+persisted SigningKey resolved by the application composition layer.
 """
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from mcp_oauth_server.signing import SigningConfigurationError, SigningKey, build_jwks, sign_access_token
+from mcp_oauth_server.signing import (\n    SigningConfigurationError,\n    SigningKey,\n    build_jwks,\n    sign_access_token,\n)
 
 
 GUEST_MENU_SCOPE = "eathub:menu:search"
