@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 from unittest import skipUnless
 
 import jwt
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django.test import TransactionTestCase, override_settings
@@ -158,9 +159,9 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
             "e": encode(numbers.e),
         }
         private_pem = self.private_key.private_bytes(
-            encoding=__import__("cryptography.hazmat.primitives.serialization", fromlist=["Encoding"]).Encoding.PEM,
-            format=__import__("cryptography.hazmat.primitives.serialization", fromlist=["PrivateFormat"]).PrivateFormat.PKCS8,
-            encryption_algorithm=__import__("cryptography.hazmat.primitives.serialization", fromlist=["NoEncryption"]).NoEncryption(),
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
         )
         stage_signing_key(
             actor=self.user,
