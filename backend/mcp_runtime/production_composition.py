@@ -12,6 +12,7 @@ from typing import Any, Callable
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
+from capabilities.types import Availability
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
@@ -98,6 +99,23 @@ def build_production_mcp_asgi_app(
             or getattr(profile, "audience", None) != runtime_config.audience
         ):
             raise ValueError("Every issuer validator must pin its exact issuer and configured resource audience.")
+
+    for tool_name, capability_ref in publication_allowlist.items():
+        if (
+            not isinstance(tool_name, str)
+            or not tool_name
+            or not isinstance(capability_ref, tuple)
+            or len(capability_ref) != 2
+        ):
+            raise ValueError("Every publication entry must map a canonical tool name to an exact capability ID and version.")
+        capability_id, version = capability_ref
+        if tool_name != capability_id:
+            raise ValueError("MCP tool names must preserve the canonical capability ID.")
+        definition = registry.resolve(capability_id, version)
+        if definition.availability != Availability.IMPLEMENTED:
+            raise ValueError("Only independently implemented capabilities may be published.")
+        if runtime_config.disclosure_purpose not in definition.allowed_disclosure_purposes:
+            raise ValueError("Every published capability must explicitly allow the configured disclosure purpose.")
 
     _validate_dispatcher(dispatcher, registry)
     # Keep the optional MCP SDK import behind the explicit enabled factory call.
