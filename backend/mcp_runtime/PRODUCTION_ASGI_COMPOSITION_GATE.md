@@ -1,6 +1,6 @@
 # Production MCP ASGI and OAuth composition gate
 
-**Status:** partially implemented foundation; production OAuth and MCP endpoints remain unmounted. This document describes the current `develop` source after PR #507 and the dependency-injected runtime composition builder.
+**Status:** partially implemented foundation; production OAuth and MCP endpoints remain unmounted. This document describes the current `develop` source after PR #508 and the dependency-injected runtime composition builder.
 
 ## Verified baseline on `develop`
 
