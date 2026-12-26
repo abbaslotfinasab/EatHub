@@ -71,8 +71,13 @@ def build_production_mcp_asgi_app(
         raise ValueError("The configured member issuer must be classified exactly once.")
     if frozenset(validators_by_issuer) != frozenset({runtime_config.issuer}) | guest_issuers:
         raise ValueError("Every trusted issuer must be classified exactly once as member or guest.")
-    if principal_resolver is None or not callable(getattr(principal_resolver, "resolve", None)):
-        raise TypeError("A trusted member principal resolver is required.")
+    if (
+        principal_resolver is None
+        or not callable(getattr(principal_resolver, "resolve", None))
+        or getattr(principal_resolver, "_expected_issuer", None) != runtime_config.issuer
+        or getattr(principal_resolver, "_expected_audience", None) != runtime_config.audience
+    ):
+        raise TypeError("A member principal resolver pinned to the configured issuer and audience is required.")
     if dot_activity_checker is None or not callable(getattr(dot_activity_checker, "is_active", None)):
         raise TypeError("An explicit online member-token activity checker is required.")
     if session_lookup is None or not callable(getattr(session_lookup, "resolve", None)):
