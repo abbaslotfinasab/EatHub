@@ -14,7 +14,6 @@ from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
-from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
 from mcp_sdk_spike.guest_session_context import ActiveTableSessionLookup
@@ -101,6 +100,9 @@ def build_production_mcp_asgi_app(
             raise ValueError("Every issuer validator must pin its exact issuer and configured resource audience.")
 
     _validate_dispatcher(dispatcher, registry)
+    # Keep the optional MCP SDK import behind the explicit enabled factory call.
+    from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
+
     adapter = build_configured_mcp_capability_adapter(
         runtime_config=runtime_config,
         validators_by_issuer=validators_by_issuer,
