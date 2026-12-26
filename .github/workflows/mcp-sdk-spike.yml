@@ -21,6 +21,9 @@ on:
       - develop
     paths:
       - "backend/mcp_sdk_spike/**"
+      - "backend/mcp_oauth_server/dot_activity.py"
+      - "backend/mcp_oauth_spike/dot_revocation.py"
+      - "backend/mcp_oauth_spike/tests.py"
       - "backend/mcp_runtime/sdk_app.py"
       - "backend/mcp_runtime/production_composition.py"
       - "backend/mcp_runtime/test_production_composition.py"
