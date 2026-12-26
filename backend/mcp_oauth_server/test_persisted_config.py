@@ -43,11 +43,24 @@ class PersistedIssuerConfigTests(SimpleTestCase):
         load_key.assert_not_called()
 
     def test_does_not_accept_inline_private_pem_as_a_fallback(self):
-        self.settings["MCP_OAUTH_SIGNING_PRIVATE_KEY"] = "not-used-and-not-a-fallback"
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        self.settings["MCP_OAUTH_SIGNING_PRIVATE_KEY"] = "not-a-valid-private-key"
+        persisted_key = SigningKey(
+            key_id="active-production-key",
+            private_key=rsa.generate_private_key(public_exponent=65537, key_size=2048),
+        )
+        with patch("mcp_oauth_server.persisted_keys.load_active_signing_key_from_store", return_value=persisted_key) as load_key:
+            config = load_persisted_issuer_config(self.settings)
+        load_key.assert_called_once_with(key_id="active-production-key")
+        self.assertIs(config.signing_key, persisted_key)
+
+    def test_rejects_whitespace_padded_key_id_before_loading_store(self):
+        self.settings["MCP_OAUTH_SIGNING_KEY_ID"] = " active-production-key "
         with patch("mcp_oauth_server.persisted_keys.load_active_signing_key_from_store") as load_key:
             with self.assertRaises(IssuerConfigurationError):
                 load_persisted_issuer_config(self.settings)
-        load_key.assert_called_once_with(key_id="active-production-key")
+        load_key.assert_not_called()
 
     def test_fails_closed_when_persisted_key_is_unavailable(self):
         with patch(
