@@ -79,7 +79,7 @@ def build_production_mcp_asgi_app(
         raise TypeError("An explicit live TableSession lookup is required.")
     if not isinstance(registry, CapabilityRegistry):
         raise TypeError("A canonical CapabilityRegistry is required.")
-    if not isinstance(schema_validator, SchemaValidator):
+    if schema_validator is None or not callable(getattr(schema_validator, "validate", None)):
         raise TypeError("A canonical capability SchemaValidator is required.")
     if not isinstance(oauth_scope_policy, OAuthScopePolicy):
         raise TypeError("An explicit OAuth scope policy is required.")
