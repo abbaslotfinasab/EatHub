@@ -15,9 +15,9 @@ from django.views.decorators.http import require_GET
 
 from mcp_oauth_server.config import IssuerConfig
 from mcp_oauth_server.metadata import build_authorization_server_metadata, build_jwks_document
-from mcp_oauth_server.signing import SigningKey
+from mcp_oauth_server.signing import PublicSigningKey, SigningKey
 
-SigningKeyProvider = Callable[[], Iterable[SigningKey]]
+SigningKeyProvider = Callable[[], Iterable[SigningKey | PublicSigningKey]]
 _MAX_PUBLIC_CACHE_AGE = 300
 
 
@@ -33,16 +33,12 @@ def _json_response(document: dict[str, Any], *, max_age: int) -> JsonResponse:
     return response
 
 
-def create_discovery_view(
-    config: IssuerConfig, *, authorization_endpoint: str, token_endpoint: str,
-    jwks_uri: str, cache_max_age: int = 300,
-):
+def create_discovery_view(config: IssuerConfig, *, authorization_endpoint: str, token_endpoint: str,
+                          jwks_uri: str, cache_max_age: int = 300):
     """Create a GET-only metadata view from validated, explicit issuer inputs."""
     _validate_cache_age(cache_max_age)
-    document = build_authorization_server_metadata(
-        config, authorization_endpoint=authorization_endpoint,
-        token_endpoint=token_endpoint, jwks_uri=jwks_uri,
-    )
+    document = build_authorization_server_metadata(config, authorization_endpoint=authorization_endpoint,
+                                                   token_endpoint=token_endpoint, jwks_uri=jwks_uri)
 
     @require_GET
     @cache_control(public=True, max_age=cache_max_age, must_revalidate=True)
