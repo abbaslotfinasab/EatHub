@@ -75,9 +75,8 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self._override = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
-            MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
-            MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 "public-client-123": ("eathub:mcp:read",),
@@ -98,7 +97,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
         with (
-            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key") as load_key,
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store") as load_key,
             patch(
                 "mcp_oauth_spike.jwt_issuer.sign_access_token",
                 return_value="signed.jwt.value",
@@ -108,11 +107,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             result = issue_member_access_token(self.token, self.request, now=self.now)
 
         self.assertEqual(result, "signed.jwt.value")
-        load_key.assert_called_once_with(
-            private_key_pem="test-only-private-key",
-            key_id="ci-test-key",
-            algorithm="RS256",
-        )
+        load_key.assert_called_once_with(key_id="ci-test-key")
         claims, actual_key = sign.call_args.args
         self.assertIs(actual_key, signing_key)
         self.assertEqual(claims["iss"], "https://auth.eathub.example/o")
@@ -150,7 +145,12 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         )
 
         issued_at = datetime.now(timezone.utc)
-        with override_settings(MCP_OAUTH_JWT_PRIVATE_KEY=private_pem.decode("ascii")):
+        from unittest.mock import patch
+        from mcp_oauth_server.signing import SigningKey
+        with patch(
+            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
+            return_value=SigningKey("ci-test-key", private_key),
+        ):
             encoded = issue_member_access_token(self.token, self.request, now=issued_at)
 
         header = jwt.get_unverified_header(encoded)
@@ -243,7 +243,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
 
         self.token["scope"] = "eathub:mcp:read"
         with (
-            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key"),
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store"),
             patch("mcp_oauth_spike.jwt_issuer.sign_access_token", return_value="signed.jwt"),
         ):
             self.assertEqual(
@@ -344,14 +344,44 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             redirect_uris=cls.redirect_uri,
             skip_authorization=True,
         )
+        import base64
+        from django.contrib.auth.models import Permission
+        from mcp_signing_keys.services import stage_signing_key, activate_signing_key
+
         cls._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
-            MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="integration-test-key",
-            MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
+            MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"oauth-db-e2e-root-key-32-bytes!!").decode("ascii"),
+            MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="",
+            MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="",
         )
         cls._signing_settings.enable()
+        permission = Permission.objects.get(
+            codename="manage_signing_keys",
+            content_type__app_label="mcp_signing_keys",
+        )
+        cls.user.user_permissions.add(permission)
+        numbers = key.public_key().public_numbers()
+        encode = lambda value: base64.urlsafe_b64encode(
+            value.to_bytes((value.bit_length() + 7) // 8, "big")
+        ).rstrip(b"=").decode("ascii")
+        public_jwk = {
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "RS256",
+            "kid": "integration-test-key",
+            "n": encode(numbers.n),
+            "e": encode(numbers.e),
+        }
+        stage_signing_key(
+            actor=cls.user,
+            key_id="integration-test-key",
+            public_jwk=public_jwk,
+            private_key_pem=cls.private_pem,
+        )
+        activate_signing_key(actor=cls.user, key_id="integration-test-key")
         cls._scope_settings = override_settings(
             MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
@@ -368,6 +398,28 @@ class AuthorizationCodePKCEFlowTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.user)
+
+    def test_published_member_jwks_uses_database_public_projection(self):
+        from mcp_oauth_spike.jwt_issuer import published_member_jwks
+
+        document = published_member_jwks()
+        self.assertEqual(len(document["keys"]), 1)
+        self.assertEqual(document["keys"][0]["kid"], "integration-test-key")
+        self.assertEqual(set(document["keys"][0]), {"kty", "use", "alg", "kid", "n", "e"})
+
+    def test_issuer_fails_closed_when_runtime_root_keyring_is_missing(self):
+        from django.test import override_settings
+        from mcp_oauth_server.persisted_keys import load_active_signing_key_from_store
+        from mcp_oauth_server.signing import SigningConfigurationError
+
+        with override_settings(
+            MCP_SIGNING_KEYS_ROOT_KEY="",
+            MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="",
+            MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="",
+        ):
+            with self.assertRaises(SigningConfigurationError):
+                load_active_signing_key_from_store(key_id="integration-test-key")
+
 
     @staticmethod
     def _pkce_pair():

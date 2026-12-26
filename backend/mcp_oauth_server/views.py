@@ -15,9 +15,9 @@ from django.views.decorators.http import require_GET
 
 from mcp_oauth_server.config import IssuerConfig
 from mcp_oauth_server.metadata import build_authorization_server_metadata, build_jwks_document
-from mcp_oauth_server.signing import SigningKey
+from mcp_oauth_server.signing import PublicSigningKey, SigningKey
 
-SigningKeyProvider = Callable[[], Iterable[SigningKey]]
+SigningKeyProvider = Callable[[], Iterable[SigningKey | PublicSigningKey]]
 _MAX_PUBLIC_CACHE_AGE = 300
 
 
