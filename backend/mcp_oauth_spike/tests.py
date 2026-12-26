@@ -344,22 +344,44 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             redirect_uris=cls.redirect_uri,
             skip_authorization=True,
         )
+        import base64
+        from django.contrib.auth.models import Permission
+        from mcp_signing_keys.services import stage_signing_key, activate_signing_key
+
         cls._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
             MCP_OAUTH_JWT_KEY_ID="integration-test-key",
             MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
+            MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(b"oauth-db-e2e-root-key-32-bytes!!").decode("ascii"),
+            MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="",
+            MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="",
         )
         cls._signing_settings.enable()
-        from unittest.mock import patch
-        from cryptography.hazmat.primitives import serialization
-        from mcp_oauth_server.signing import SigningKey
-        private_key = serialization.load_pem_private_key(cls.private_pem.encode("ascii"), password=None)
-        cls._signing_loader = patch(
-            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
-            return_value=SigningKey("integration-test-key", private_key),
+        permission = Permission.objects.get(
+            codename="manage_signing_keys",
+            content_type__app_label="mcp_signing_keys",
         )
-        cls._signing_loader.start()
+        cls.user.user_permissions.add(permission)
+        numbers = key.public_key().public_numbers()
+        encode = lambda value: base64.urlsafe_b64encode(
+            value.to_bytes((value.bit_length() + 7) // 8, "big")
+        ).rstrip(b"=").decode("ascii")
+        public_jwk = {
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "RS256",
+            "kid": "integration-test-key",
+            "n": encode(numbers.n),
+            "e": encode(numbers.e),
+        }
+        stage_signing_key(
+            actor=cls.user,
+            key_id="integration-test-key",
+            public_jwk=public_jwk,
+            private_key_pem=cls.private_pem,
+        )
+        activate_signing_key(actor=cls.user, key_id="integration-test-key")
         cls._scope_settings = override_settings(
             MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
@@ -371,12 +393,33 @@ class AuthorizationCodePKCEFlowTests(TestCase):
     @classmethod
     def tearDownClass(cls):
         cls._scope_settings.disable()
-        cls._signing_loader.stop()
         cls._signing_settings.disable()
         super().tearDownClass()
 
     def setUp(self):
         self.client.force_login(self.user)
+
+    def test_published_member_jwks_uses_database_public_projection(self):
+        from mcp_oauth_spike.jwt_issuer import published_member_jwks
+
+        document = published_member_jwks()
+        self.assertEqual(len(document["keys"]), 1)
+        self.assertEqual(document["keys"][0]["kid"], "integration-test-key")
+        self.assertEqual(set(document["keys"][0]), {"kty", "use", "alg", "kid", "n", "e"})
+
+    def test_issuer_fails_closed_when_runtime_root_keyring_is_missing(self):
+        from django.test import override_settings
+        from mcp_oauth_server.persisted_keys import load_active_signing_key_from_store
+        from mcp_oauth_server.signing import SigningConfigurationError
+
+        with override_settings(
+            MCP_SIGNING_KEYS_ROOT_KEY="",
+            MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="",
+            MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="",
+        ):
+            with self.assertRaises(SigningConfigurationError):
+                load_active_signing_key_from_store(key_id="integration-test-key")
+
 
     @staticmethod
     def _pkce_pair():
