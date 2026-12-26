@@ -94,16 +94,24 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
 
     def test_issues_at_jwt_with_only_trusted_oauth_context(self):
         from unittest.mock import patch
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from mcp_oauth_server.signing import SigningKey
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
+        signing_key = SigningKey(
+            "ci-test-key",
+            rsa.generate_private_key(public_exponent=65537, key_size=2048),
+        )
         with (
-            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store") as load_key,
+            patch(
+                "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
+                return_value=signing_key,
+            ) as load_key,
             patch(
                 "mcp_oauth_spike.jwt_issuer.sign_access_token",
                 return_value="signed.jwt.value",
             ) as sign,
         ):
-            signing_key = load_key.return_value
             result = issue_member_access_token(self.token, self.request, now=self.now)
 
         self.assertEqual(result, "signed.jwt.value")
@@ -239,11 +247,20 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
 
     def test_member_issuer_accepts_only_the_explicit_read_scope(self):
         from unittest.mock import patch
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from mcp_oauth_server.signing import SigningKey
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
         self.token["scope"] = "eathub:mcp:read"
+        signing_key = SigningKey(
+            "ci-test-key",
+            rsa.generate_private_key(public_exponent=65537, key_size=2048),
+        )
         with (
-            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store"),
+            patch(
+                "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
+                return_value=signing_key,
+            ),
             patch("mcp_oauth_spike.jwt_issuer.sign_access_token", return_value="signed.jwt"),
         ):
             self.assertEqual(
