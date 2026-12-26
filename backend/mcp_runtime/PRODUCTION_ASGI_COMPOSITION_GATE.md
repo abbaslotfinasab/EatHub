@@ -1,6 +1,6 @@
 # Production MCP ASGI and OAuth composition gate
 
-**Status:** partially implemented foundation; production OAuth and MCP endpoints remain unmounted. This document describes the current `develop` source after PR #507.
+**Status:** partially implemented foundation; production OAuth and MCP endpoints remain unmounted. This document describes the current `develop` source after PR #508 and the dependency-injected runtime composition builder.
 
 ## Verified baseline on `develop`
 
@@ -8,7 +8,7 @@
 - `EATHUB_MCP_ENABLED` defaults to false. Disabled mode returns the original Django ASGI callable without constructing the MCP SDK app or loading OAuth signing material.
 - Enabled mode fails closed unless an explicit MCP application factory is provided. No production factory is currently installed.
 - `FeatureGatedMcpASGI` routes only HTTP requests on the configured MCP path (and path-segment descendants), delegates other traffic to Django, and explicitly owns the MCP child lifespan.
-- `mcp_runtime.sdk_app.build_mcp_sdk_asgi_app` can construct an SDK Streamable HTTP app from an adapter, but no production composition root currently invokes it.
+- `mcp_runtime.sdk_app.build_mcp_sdk_asgi_app` constructs the SDK Streamable HTTP app from an adapter. `mcp_runtime.production_composition.build_production_mcp_asgi_app` now composes it with the trusted Dispatcher adapter from explicit dependencies. This factory is not yet wired into `EatHub.asgi`; no production dependency/settings/client provisioning composition currently supplies its inputs.
 - `mcp_sdk_spike.production_composition` composes fixed issuer validation, member revocation checks, principal resolution, guest TableSession resolution, and the canonical Dispatcher-backed adapter. It is dependency-injected and does not construct an SDK server or mount routes.
 - `mcp_sdk_spike.asgi_composition` is a test harness; production uses the stricter `mcp_runtime.asgi` wrapper.
 - `mcp_oauth_server.views` provides dependency-injected GET-only discovery and JWKS view factories. No production discovery/JWKS routes are registered.
@@ -45,7 +45,7 @@ Descope and WorkOS are not dependencies or fallback providers. EatHub owns OAuth
 
 ### A. Runtime composition
 
-- Build a production factory around the existing `build_configured_mcp_capability_adapter` and `build_mcp_sdk_asgi_app`; do not rewrite the ASGI feature gate.
+- Wire `mcp_runtime.production_composition.build_production_mcp_asgi_app` into the existing ASGI Feature Gate only after first-party member and guest issuers, production dependencies, client policies, Redis quotas, and every durable runtime port are provisioned and tested; do not rewrite the ASGI feature gate.
 - Require explicit, typed dependencies. Do not silently create permissive audit, rate-limit, idempotency, token-validation, principal-resolution, or guest-session implementations.
 - Add tests proving disabled mode imports/constructs no OAuth/MCP runtime, enabled mode requires all dependencies, exact path isolation, lifespan startup/shutdown, and startup failure.
 - Keep the publication allow-list limited to capabilities that have passed their own Backend Ready → MCP Implemented → MCP Tested gates.

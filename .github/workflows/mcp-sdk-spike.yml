@@ -8,6 +8,8 @@ on:
     paths:
       - "backend/mcp_sdk_spike/**"
       - "backend/mcp_runtime/sdk_app.py"
+      - "backend/mcp_runtime/production_composition.py"
+      - "backend/mcp_runtime/test_production_composition.py"
       - "backend/mcp_runtime/test_sdk_app.py"
       - "backend/requirements-mcp-spike.txt"
       - ".github/workflows/mcp-sdk-spike.yml"
@@ -17,6 +19,8 @@ on:
     paths:
       - "backend/mcp_sdk_spike/**"
       - "backend/mcp_runtime/sdk_app.py"
+      - "backend/mcp_runtime/production_composition.py"
+      - "backend/mcp_runtime/test_production_composition.py"
       - "backend/mcp_runtime/test_sdk_app.py"
       - "backend/requirements-mcp-spike.txt"
       - ".github/workflows/mcp-sdk-spike.yml"
@@ -63,4 +67,6 @@ jobs:
           DEBUG: "False"
           USE_SQLITE: "True"
           DJANGO_SETTINGS_MODULE: EatHub.settings
-        run: python manage.py test mcp_sdk_spike.test_production_mcp_tool_execution --verbosity 2
+        run: |
+          python manage.py test mcp_sdk_spike.test_production_mcp_tool_execution --verbosity 2
+          python manage.py test mcp_runtime.test_production_composition --verbosity 2
