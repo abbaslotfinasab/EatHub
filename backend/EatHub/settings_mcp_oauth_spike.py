@@ -36,12 +36,9 @@ OAUTH2_PROVIDER = {
 # No private key or production issuer is committed to the repository.
 MCP_OAUTH_JWT_ISSUER = os.environ.get("MCP_OAUTH_JWT_ISSUER", "")
 MCP_OAUTH_JWT_RESOURCE_AUDIENCE = os.environ.get("MCP_OAUTH_JWT_RESOURCE_AUDIENCE", "")
-# Persisted signing stays disabled until an operator provisions the root keyring
-# and explicitly enables this isolated issuer. No PEM private key is accepted.
+MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
-MCP_OAUTH_PERSISTED_SIGNING_ENABLED = (
-    os.environ.get("MCP_OAUTH_PERSISTED_SIGNING_ENABLED", "").lower() == "true"
-)
+MCP_OAUTH_JWT_ALGORITHM = "RS256"
 
 # Empty by default: no OAuth client may request scopes until explicitly
 # provisioned by trusted server-side configuration.

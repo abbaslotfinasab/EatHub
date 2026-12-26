@@ -15,12 +15,8 @@ from oauthlib.oauth2.rfc6749.errors import FatalClientError
 
 from mcp_oauth_server.signing import (
     SigningConfigurationError,
-    build_jwks,
+    load_active_signing_key,
     sign_access_token,
-)
-from mcp_oauth_server.persisted_keys import (
-    load_active_signing_key_from_store,
-    load_published_public_signing_keys_from_store,
 )
 
 
@@ -73,13 +69,11 @@ def issue_member_access_token(token, request, *, now=None):
         raise FatalClientError("The OAuth client is not enabled for EatHub MCP.")
 
     issuer = _https_uri(getattr(settings, "MCP_OAUTH_JWT_ISSUER", ""), "issuer")
+    private_key = getattr(settings, "MCP_OAUTH_JWT_PRIVATE_KEY", "")
     key_id = getattr(settings, "MCP_OAUTH_JWT_KEY_ID", "")
-    if (
-        getattr(settings, "MCP_OAUTH_PERSISTED_SIGNING_ENABLED", False) is not True
-        or not isinstance(key_id, str)
-        or not key_id.strip()
-    ):
-        raise FatalClientError("Persisted RFC 9068 signing is disabled or unavailable.")
+    algorithm = getattr(settings, "MCP_OAUTH_JWT_ALGORITHM", "RS256")
+    if not private_key or not key_id or algorithm != "RS256":
+        raise FatalClientError("RFC 9068 signing configuration is unavailable.")
 
     expires_in = token.get("expires_in")
     if isinstance(expires_in, bool) or not isinstance(expires_in, int) or not 1 <= expires_in <= 900:
@@ -123,25 +117,15 @@ def issue_member_access_token(token, request, *, now=None):
         "token_use": "access",
     }
     try:
-        signing_key = load_active_signing_key_from_store(key_id=key_id)
+        signing_key = load_active_signing_key(
+            private_key_pem=private_key, key_id=key_id, algorithm=algorithm,
+        )
         return sign_access_token(
             claims, signing_key, issuer=issuer, resource_audience=audience,
             max_lifetime_seconds=900, now=issued_at,
         )
     except SigningConfigurationError as exc:
         raise FatalClientError("The configured access-token signing policy rejected issuance.") from exc
-
-
-
-def published_member_jwks():
-    """Build the public-only JWKS document from persisted active/verify-only keys.
-
-    This callable is intentionally not mounted as a URL by the isolated spike.
-    A future reviewed composition root may expose it after root-keyring setup.
-    """
-    if getattr(settings, "MCP_OAUTH_PERSISTED_SIGNING_ENABLED", False) is not True:
-        raise SigningConfigurationError("Persisted OAuth signing is disabled.")
-    return build_jwks(load_published_public_signing_keys_from_store())
 
 
 class EatHubMemberJWTValidator(OAuth2Validator):

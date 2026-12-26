@@ -104,11 +104,19 @@ class RealDotJwksMcpAuthenticatorTests(TestCase):
         cls._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER=ISSUER,
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE=AUDIENCE,
-            MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="real-dot-jwks-test-key",
-            MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
         )
         cls._signing_settings.enable()
+        from unittest.mock import patch
+        from cryptography.hazmat.primitives import serialization
+        from mcp_oauth_server.signing import SigningKey
+        private_key = serialization.load_pem_private_key(cls.private_pem.encode("ascii"), password=None)
+        cls._signing_loader = patch(
+            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
+            return_value=SigningKey("real-dot-jwks-test-key", private_key),
+        )
+        cls._signing_loader.start()
         cls._client_settings = override_settings(
             MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
@@ -120,6 +128,7 @@ class RealDotJwksMcpAuthenticatorTests(TestCase):
     @classmethod
     def tearDownClass(cls):
         cls._client_settings.disable()
+        cls._signing_loader.stop()
         cls._signing_settings.disable()
         super().tearDownClass()
 

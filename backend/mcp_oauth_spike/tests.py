@@ -75,8 +75,9 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self._override = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
+            MCP_OAUTH_JWT_PRIVATE_KEY="test-only-private-key",
             MCP_OAUTH_JWT_KEY_ID="ci-test-key",
-            MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
+            MCP_OAUTH_JWT_ALGORITHM="RS256",
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
                 "public-client-123": ("eathub:mcp:read",),
@@ -97,7 +98,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
         with (
-            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store") as load_key,
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key") as load_key,
             patch(
                 "mcp_oauth_spike.jwt_issuer.sign_access_token",
                 return_value="signed.jwt.value",
@@ -107,7 +108,11 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             result = issue_member_access_token(self.token, self.request, now=self.now)
 
         self.assertEqual(result, "signed.jwt.value")
-        load_key.assert_called_once_with(key_id="ci-test-key")
+        load_key.assert_called_once_with(
+            private_key_pem="test-only-private-key",
+            key_id="ci-test-key",
+            algorithm="RS256",
+        )
         claims, actual_key = sign.call_args.args
         self.assertIs(actual_key, signing_key)
         self.assertEqual(claims["iss"], "https://auth.eathub.example/o")
@@ -145,12 +150,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         )
 
         issued_at = datetime.now(timezone.utc)
-        from unittest.mock import patch
-        from mcp_oauth_server.signing import SigningKey
-        with patch(
-            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
-            return_value=SigningKey("ci-test-key", private_key),
-        ):
+        with override_settings(MCP_OAUTH_JWT_PRIVATE_KEY=private_pem.decode("ascii")):
             encoded = issue_member_access_token(self.token, self.request, now=issued_at)
 
         header = jwt.get_unverified_header(encoded)
@@ -243,7 +243,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
 
         self.token["scope"] = "eathub:mcp:read"
         with (
-            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store"),
+            patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key"),
             patch("mcp_oauth_spike.jwt_issuer.sign_access_token", return_value="signed.jwt"),
         ):
             self.assertEqual(
@@ -347,19 +347,11 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         cls._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER="https://auth.eathub.example/o",
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE="https://mcp.eathub.example",
+            MCP_OAUTH_JWT_PRIVATE_KEY=cls.private_pem,
             MCP_OAUTH_JWT_KEY_ID="integration-test-key",
-            MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
+            MCP_OAUTH_JWT_ALGORITHM="RS256",
         )
         cls._signing_settings.enable()
-        from unittest.mock import patch
-        from cryptography.hazmat.primitives import serialization
-        from mcp_oauth_server.signing import SigningKey
-        private_key = serialization.load_pem_private_key(cls.private_pem.encode("ascii"), password=None)
-        cls._signing_loader = patch(
-            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
-            return_value=SigningKey("integration-test-key", private_key),
-        )
-        cls._signing_loader.start()
         cls._scope_settings = override_settings(
             MCP_OAUTH_CLIENT_ENABLED={cls.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
@@ -371,7 +363,6 @@ class AuthorizationCodePKCEFlowTests(TestCase):
     @classmethod
     def tearDownClass(cls):
         cls._scope_settings.disable()
-        cls._signing_loader.stop()
         cls._signing_settings.disable()
         super().tearDownClass()
 

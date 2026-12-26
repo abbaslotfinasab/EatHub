@@ -128,16 +128,23 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
         self.settings_override = override_settings(
             MCP_OAUTH_JWT_ISSUER=ISSUER,
             MCP_OAUTH_JWT_RESOURCE_AUDIENCE=AUDIENCE,
-            MCP_OAUTH_JWT_PRIVATE_KEY=self.private_pem,
             MCP_OAUTH_JWT_KEY_ID="real-dot-mcp-http-key",
-            MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
             MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={self.application.client_id: (SCOPE,)},
         )
         self.settings_override.enable()
+        from unittest.mock import patch
+        from mcp_oauth_server.signing import SigningKey
+        self._signing_loader = patch(
+            "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
+            return_value=SigningKey("real-dot-mcp-http-key", self.private_key),
+        )
+        self._signing_loader.start()
         self.client.force_login(self.user)
 
     def tearDown(self):
+        self._signing_loader.stop()
         self.settings_override.disable()
         super().tearDown()
 
