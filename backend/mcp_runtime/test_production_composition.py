@@ -96,7 +96,7 @@ class ProductionMcpAsgiCompositionTests(TestCase):
             "runtime_config": self.config,
             "validators_by_issuer": self.validators,
             "guest_issuers": frozenset({GUEST_ISSUER}),
-            "principal_resolver": SimpleNamespace(resolve=lambda **kwargs: None),
+            "principal_resolver": SimpleNamespace(_expected_issuer=MEMBER_ISSUER, _expected_audience=AUDIENCE, resolve=lambda **kwargs: None),
             "registry": self.registry,
             "dispatcher": self.dispatcher,
             "schema_validator": JsonSchema202012Validator(),
@@ -145,6 +145,11 @@ class ProductionMcpAsgiCompositionTests(TestCase):
         dispatcher._registry = other_registry
         with self.assertRaisesRegex(ValueError, "exact capability registry"):
             self._build(dispatcher=dispatcher)
+
+    def test_member_principal_resolver_must_pin_the_configured_issuer_and_audience(self):
+        resolver = SimpleNamespace(_expected_issuer=GUEST_ISSUER, _expected_audience=AUDIENCE, resolve=lambda **kwargs: None)
+        with self.assertRaisesRegex(TypeError, "pinned to the configured issuer"):
+            self._build(principal_resolver=resolver)
 
     def test_unclassified_issuer_is_rejected(self):
         validators = {
