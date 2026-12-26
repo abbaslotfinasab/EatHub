@@ -36,7 +36,6 @@ from capabilities.schema_validation import JsonSchema202012Validator
 from capabilities.types import (
     ActorType, Availability, Effect, Risk, TenantMode,
 )
-from mcp_oauth_server.signing import build_jwks, load_active_signing_key
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.jwks_token_validator import (
     JwksAccessTokenValidator, JwksValidationConfig,
@@ -107,11 +106,6 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
         self.private_key = rsa.generate_private_key(
             public_exponent=65537, key_size=2048,
         )
-        self.private_pem = self.private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption(),
-        ).decode("ascii")
         self.user = get_user_model().objects.create_user(
             email="real-dot-mcp-http@example.test",
             password="test-only-password",
@@ -132,16 +126,52 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
             MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
             MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={self.application.client_id: (SCOPE,)},
+            MCP_SIGNING_KEYS_ROOT_KEY=base64.b64encode(
+                bytes(range(32))
+            ).decode("ascii"),
+            MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="",
+            MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="",
         )
         self.settings_override.enable()
-        from unittest.mock import patch
-        from mcp_oauth_server.signing import SigningKey
-        self._signing_loader = patch("mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store", return_value=SigningKey("real-dot-mcp-http-key", self.private_key))
-        self._signing_loader.start()
+
+        # Exercise the canonical PostgreSQL key lifecycle instead of mocking
+        # the issuer's storage adapter. Token issuance and JWKS verification
+        # must both consume the encrypted persisted key through the service.
+        from django.contrib.auth.models import Permission
+        from mcp_signing_keys.services import stage_signing_key, activate_signing_key
+
+        permission = Permission.objects.get(
+            codename="manage_signing_keys",
+            content_type__app_label="mcp_signing_keys",
+        )
+        self.user.user_permissions.add(permission)
+        numbers = self.private_key.public_key().public_numbers()
+        encode = lambda value: base64.urlsafe_b64encode(
+            value.to_bytes((value.bit_length() + 7) // 8, "big")
+        ).rstrip(b"=").decode("ascii")
+        public_jwk = {
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "RS256",
+            "kid": "real-dot-mcp-http-key",
+            "n": encode(numbers.n),
+            "e": encode(numbers.e),
+        }
+        private_pem = self.private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        stage_signing_key(
+            actor=self.user,
+            key_id="real-dot-mcp-http-key",
+            public_jwk=public_jwk,
+            private_key_pem=private_pem,
+        )
+        activate_signing_key(actor=self.user, key_id="real-dot-mcp-http-key")
         self.client.force_login(self.user)
 
     def tearDown(self):
-        self._signing_loader.stop()
         self.settings_override.disable()
         super().tearDown()
 
@@ -192,13 +222,9 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
         return exchanged.json()["access_token"]
 
     def _build_adapter(self):
+        from mcp_oauth_spike.jwt_issuer import published_member_jwks
         from mcp_oauth_spike.dot_revocation import DotAccessTokenActivityChecker
 
-        signing_key = load_active_signing_key(
-            private_key_pem=self.private_pem,
-            key_id="real-dot-mcp-http-key",
-            algorithm="RS256",
-        )
         cryptographic_validator = JwksAccessTokenValidator(
             config=JwksValidationConfig(
                 issuer=ISSUER,
@@ -211,7 +237,7 @@ class RealDotMcpStreamableHttpTests(TransactionTestCase):
                 jwks_cache_seconds=300,
                 network_timeout_seconds=1,
             ),
-            jwks_client=_StaticJwksDocument(build_jwks([signing_key])),
+            jwks_client=_StaticJwksDocument(published_member_jwks()),
         )
         validator = MemberRevocationAwareValidator(
             delegate=cryptographic_validator,
