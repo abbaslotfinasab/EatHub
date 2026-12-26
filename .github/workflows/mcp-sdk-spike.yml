@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "backend/mcp_sdk_spike/**"
+      - "backend/mcp_runtime/sdk_app.py"
+      - "backend/mcp_runtime/test_sdk_app.py"
       - "backend/requirements-mcp-spike.txt"
       - ".github/workflows/mcp-sdk-spike.yml"
   push:
@@ -14,6 +16,8 @@ on:
       - develop
     paths:
       - "backend/mcp_sdk_spike/**"
+      - "backend/mcp_runtime/sdk_app.py"
+      - "backend/mcp_runtime/test_sdk_app.py"
       - "backend/requirements-mcp-spike.txt"
       - ".github/workflows/mcp-sdk-spike.yml"
   workflow_dispatch:
@@ -45,8 +49,18 @@ jobs:
         working-directory: backend
         run: |
           python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
           python -m pip install -r requirements-mcp-spike.txt
 
       - name: Run protocol and loopback HTTP tests
         working-directory: backend
         run: python -m unittest discover -s mcp_sdk_spike -p '*_spike_case.py' -v
+
+      - name: Exercise trusted guest MCP tool through the canonical Dispatcher
+        working-directory: backend
+        env:
+          SECRET_KEY: ci-only-not-a-production-secret
+          DEBUG: "False"
+          USE_SQLITE: "True"
+          DJANGO_SETTINGS_MODULE: EatHub.settings
+        run: python manage.py test mcp_sdk_spike.test_production_mcp_tool_execution --verbosity 2

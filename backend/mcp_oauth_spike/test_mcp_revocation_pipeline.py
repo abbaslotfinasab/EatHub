@@ -54,9 +54,12 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         self.client.force_login(self.user)
         self._signing_settings = override_settings(
             MCP_OAUTH_JWT_ISSUER=self.issuer,
+            MCP_OAUTH_JWT_RESOURCE_AUDIENCE=self.audience,
             MCP_OAUTH_JWT_PRIVATE_KEY=self.private_pem,
             MCP_OAUTH_JWT_KEY_ID="mcp-revocation-integration-key",
             MCP_OAUTH_JWT_ALGORITHM="RS256",
+            MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: True},
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={self.application.client_id: ("eathub:mcp:read",)},
         )
         self._signing_settings.enable()
         self.addCleanup(self._signing_settings.disable)
@@ -214,6 +217,13 @@ class DotMcpRevocationPipelineIntegrationTests(TestCase):
         authenticated = authenticator.authenticate(bearer_token=bearer, **request_context)
         self.assertEqual(authenticated.context.client_id, self.application.client_id)
         self.assertEqual(len(resolver.calls), 1)
+
+        # Disabling a client is an online kill switch for already-issued JWTs.
+        with override_settings(MCP_OAUTH_CLIENT_ENABLED={self.application.client_id: False}):
+            self.assertFalse(runtime_dot_checker.is_active(**runtime_check_args))
+            with self.assertRaises(AccessTokenValidationError):
+                authenticator.authenticate(bearer_token=bearer, **request_context)
+            self.assertEqual(len(resolver.calls), 1)
 
         checksum = hashlib.sha256(bearer.encode("utf-8")).hexdigest()
         stored = AccessToken.objects.get(token_checksum=checksum)

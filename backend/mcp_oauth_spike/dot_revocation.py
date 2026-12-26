@@ -12,6 +12,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from django.conf import settings
+
 from oauth2_provider.models import get_access_token_model
 
 
@@ -46,6 +48,13 @@ class DotAccessTokenActivityChecker:
             return False
 
         # Matches DOT 3.4.2 TokenChecksumField / revoke_token implementation.
+        enabled_clients = getattr(settings, "MCP_OAUTH_CLIENT_ENABLED", None)
+        if (
+            not isinstance(enabled_clients, dict)
+            or enabled_clients.get(expected_client_id) is not True
+        ):
+            return False
+
         checksum = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
         access_token_model = get_access_token_model()
         record = (

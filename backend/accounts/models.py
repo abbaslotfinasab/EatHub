@@ -3,6 +3,7 @@ import uuid
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q
 
 from accounts.enums import InvitationStatus
 from accounts.managers import UserManager
@@ -241,6 +242,16 @@ class Invitation(BaseModel):
         related_name="invitations"
     )
 
+    # The invitation targets an existing EatHub account. Email is retained as
+    # a compatibility/display snapshot; authorization always uses invited_user.
+    invited_user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="received_invitations",
+    )
+
     email = models.EmailField()
 
     role = models.ForeignKey(
@@ -256,6 +267,24 @@ class Invitation(BaseModel):
         related_name="sent_invitations"
     )
 
+    expires_at = models.DateTimeField(null=True, blank=True)
+    accepted_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="accepted_invitations",
+    )
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="revoked_invitations",
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revocation_reason = models.TextField(blank=True, default="")
     token = models.UUIDField(
         default=uuid.uuid4,
         unique=True,
@@ -269,10 +298,13 @@ class Invitation(BaseModel):
     )
 
     class Meta:
-        unique_together = (
-            "business",
-            "email",
-        )
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "invited_user"],
+                condition=Q(invited_user__isnull=False, status=InvitationStatus.PENDING),
+                name="unique_pending_business_invited_user",
+            ),
+        ]
 
     def __str__(self):
         return self.email

@@ -44,19 +44,25 @@ jobs:
           cache-dependency-path: |
             backend/requirements.txt
             backend/requirements-mcp-oauth-spike.txt
-      - name: Install backend and isolated OAuth spike dependencies
+            backend/requirements-mcp-spike.txt
+      - name: Install backend, MCP SDK, and isolated OAuth spike dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -r requirements-mcp-oauth-spike.txt
+          pip install -r requirements-mcp-spike.txt
       - name: Verify dependency compatibility
         run: python -m pip check
       - name: Verify isolated OAuth Django configuration
         run: python manage.py check
       - name: Test OAuth authorization-server and DOT-to-MCP revocation pipeline
         run: python manage.py test mcp_oauth_spike --verbosity 2
+      - name: Test first-party OAuth signing and public JWKS primitives
+        run: python manage.py test mcp_oauth_server --verbosity 2
       - name: Test MCP multi-issuer routing and member revocation gate
         run: python -m unittest mcp_sdk_spike.issuer_routing_validator_spike_case mcp_sdk_spike.member_revocation_gate_spike_case -v
+      - name: Test configured MCP runtime composition
+        run: python manage.py test mcp_sdk_spike.test_production_composition --verbosity 2
 
   django-postgres:
     name: Django / PostgreSQL 16
@@ -115,12 +121,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-mcp-spike.txt
 
-      - name: Install backend dependencies
+      - name: Install backend and MCP SDK dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install -r requirements-mcp-spike.txt
 
       - name: Verify Django configuration
         run: python manage.py check

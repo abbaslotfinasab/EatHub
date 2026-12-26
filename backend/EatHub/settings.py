@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     "rest_framework",
     "capabilities.apps.CapabilitiesConfig",
+    "mcp_signing_keys.apps.McpSigningKeysConfig",
     "table_context.apps.TableContextConfig",
     'rest_framework_simplejwt.token_blacklist',
     "corsheaders",

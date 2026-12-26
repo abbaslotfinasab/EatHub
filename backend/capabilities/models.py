@@ -79,3 +79,41 @@ class IdempotencyRecord(models.Model):
                 name="cap_idem_created_ix",
             ),
         ]
+
+
+class ConfirmationChallenge(models.Model):
+    """Durable one-operation confirmation challenge; locator is never authority."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        CONSUMED = "consumed", "Consumed"
+        EXPIRED = "expired", "Expired"
+        REVOKED = "revoked", "Revoked"
+
+    locator_digest = models.CharField(max_length=64, unique=True)
+    capability_id = models.CharField(max_length=160)
+    capability_version = models.CharField(max_length=32)
+    input_digest = models.CharField(max_length=64)
+    actor_id = models.CharField(max_length=255)
+    business_id = models.CharField(max_length=64, null=True, blank=True)
+    table_session_id = models.CharField(max_length=255, null=True, blank=True)
+    idempotency_digest = models.CharField(max_length=64)
+    # Internal deduplication key; never returned to MCP or browser clients.
+    idempotency_key = models.CharField(max_length=128, blank=True, default="")
+    # Only capability-specific allowlisted payloads may populate this field.
+    execution_payload = models.JSONField(null=True, blank=True)
+    operation_summary = models.JSONField()
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    expires_at = models.DateTimeField()
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by_actor_id = models.CharField(max_length=255, null=True, blank=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "capability_confirmation_challenge"
+        indexes = [
+            models.Index(fields=("status", "expires_at"), name="cap_confirm_status_exp_ix"),
+            models.Index(fields=("actor_id", "status"), name="cap_confirm_actor_st_ix"),
+        ]

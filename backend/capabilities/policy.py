@@ -11,8 +11,19 @@ class CapabilityPolicy:
     """Fail-closed actor, tenant, permission, consent and confirmation checks."""
 
     def authorize(self, definition: CapabilityDefinition, context: ExecutionContext,
-                  input_data: dict) -> None:
-        if definition.availability != Availability.IMPLEMENTED:
+                  input_data: dict, *, require_confirmation: bool = True,
+                  allow_confirmation_only: bool = False,
+                  require_idempotency: bool = True) -> None:
+        confirmed_only_execution = (
+            definition.availability == Availability.CONFIRMATION_ONLY
+            and require_confirmation
+            and context.confirmation is not None
+        )
+        available = definition.availability == Availability.IMPLEMENTED or (
+            definition.availability == Availability.CONFIRMATION_ONLY
+            and (allow_confirmation_only or confirmed_only_execution)
+        )
+        if not available:
             raise CapabilityError("CAPABILITY_DISABLED", "The capability is not enabled.")
 
         if context.actor.actor_type not in definition.allowed_actor_types:
@@ -50,14 +61,14 @@ class CapabilityPolicy:
             ):
                 raise CapabilityError("CONSENT_REQUIRED", "Valid consent for this exact operation is required.")
 
-        if definition.confirmation == ConfirmationMode.EXPLICIT_USER:
+        if require_confirmation and definition.confirmation == ConfirmationMode.EXPLICIT_USER:
             evidence = context.confirmation
             if evidence is None or not evidence.matches(
                 capability_id=definition.capability_id, version=definition.version,
                 input_digest=digest, actor=context.actor, tenant=tenant,
             ) or evidence.verified_by_actor_id != context.actor.actor_id:
                 raise CapabilityError("CONFIRMATION_REQUIRED", "Explicit confirmation for this operation is required.")
-        elif definition.confirmation == ConfirmationMode.OPERATOR:
+        elif require_confirmation and definition.confirmation == ConfirmationMode.OPERATOR:
             evidence = context.confirmation
             if (context.actor.actor_type != ActorType.RESTAURANT_MEMBER or evidence is None
                 or not evidence.matches(
@@ -66,5 +77,5 @@ class CapabilityPolicy:
                 ) or evidence.verified_by_actor_id != context.actor.actor_id):
                 raise CapabilityError("CONFIRMATION_REQUIRED", "Authorized operator confirmation is required.")
 
-        if definition.idempotency == IdempotencyMode.REQUIRED and not context.idempotency_key:
+        if require_idempotency and definition.idempotency == IdempotencyMode.REQUIRED and not context.idempotency_key:
             raise CapabilityError("IDEMPOTENCY_KEY_REQUIRED", "An idempotency key is required.")

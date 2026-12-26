@@ -11,12 +11,15 @@ ROOT_URLCONF = "EatHub.urls_mcp_oauth_spike"
 ALLOWED_HOSTS = [*ALLOWED_HOSTS, "testserver"]  # noqa: F405
 
 OAUTH2_PROVIDER = {
+    # This issuer serves restaurant-member principals only. Guest menu
+    # access is minted by the separate TableSession-bound guest issuer, and
+    # write scopes stay unavailable until a reviewed write capability exists.
     "SCOPES": {
         "eathub:mcp:read": "Read public EatHub restaurant and menu information.",
-        "eathub:menu:search": "Search available menu items for the active guest table session.",
-        "eathub:mcp:write": "Perform explicitly authorized EatHub operations.",
     },
-    "DEFAULT_SCOPES": [],
+    "SCOPES_BACKEND_CLASS": "mcp_oauth_spike.scopes.EatHubClientScopes",
+    "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
+    "ALLOW_URI_WILDCARDS": False,
     "PKCE_REQUIRED": True,
     "COMPLIANT_BCP_RFC9700_PKCE_METHOD": True,
     "COMPLIANT_BCP_RFC9700_PKCE_REQUIRED": True,
@@ -32,9 +35,16 @@ OAUTH2_PROVIDER = {
 # Signing material is supplied only by the isolated test/runtime environment.
 # No private key or production issuer is committed to the repository.
 MCP_OAUTH_JWT_ISSUER = os.environ.get("MCP_OAUTH_JWT_ISSUER", "")
+MCP_OAUTH_JWT_RESOURCE_AUDIENCE = os.environ.get("MCP_OAUTH_JWT_RESOURCE_AUDIENCE", "")
 MCP_OAUTH_JWT_PRIVATE_KEY = os.environ.get("MCP_OAUTH_JWT_PRIVATE_KEY", "")
 MCP_OAUTH_JWT_KEY_ID = os.environ.get("MCP_OAUTH_JWT_KEY_ID", "")
 MCP_OAUTH_JWT_ALGORITHM = "RS256"
+
+# Empty by default: no OAuth client may request scopes until explicitly
+# provisioned by trusted server-side configuration.
+MCP_OAUTH_CLIENT_SCOPE_POLICY = {}
+# Only explicitly enabled clients may authorize, refresh, or pass runtime activity checks.
+MCP_OAUTH_CLIENT_ENABLED = {}
 
 OAUTH2_PROVIDER["OAUTH2_VALIDATOR_CLASS"] = (
     "mcp_oauth_spike.jwt_issuer.EatHubMemberJWTValidator"

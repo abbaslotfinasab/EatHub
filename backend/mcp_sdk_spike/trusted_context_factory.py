@@ -8,6 +8,7 @@ _meta, transport session ID, protocol request ID or tool argument is authority.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from typing import Protocol
 
 
@@ -60,10 +61,32 @@ class McpOAuthTrustedContextFactory:
         ):
             raise PermissionError("The MCP request is not authenticated.")
 
-        return self._authenticator.authenticate(
+        # A retry key is caller-provided operation metadata, never identity or
+        # authority. It is copied only into the trusted execution envelope;
+        # capability arguments remain unable to override it.
+        idempotency_key = headers.get("idempotency-key")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str)
+            or not 1 <= len(idempotency_key) <= 128
+            or not idempotency_key.isascii()
+            or any(ord(character) < 33 or ord(character) > 126 for character in idempotency_key)
+        ):
+            raise PermissionError("The MCP request is not authenticated.")
+
+        authenticated = self._authenticator.authenticate(
             bearer_token=parts[1],
             business_selector=business_selector,
             request_id=uuid.uuid4().hex,
             correlation_id=uuid.uuid4().hex,
             disclosure_purpose=self._disclosure_purpose,
         )
+        if idempotency_key is None:
+            return authenticated
+        execution = replace(authenticated.execution, idempotency_key=idempotency_key)
+        if hasattr(authenticated, "context"):
+            return replace(
+                authenticated,
+                context=replace(authenticated.context, execution=execution),
+            )
+        # Small provider-neutral test doubles may expose only execution.
+        return replace(authenticated, execution=execution)

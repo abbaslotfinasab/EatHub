@@ -16,6 +16,7 @@ class InvitationStatus(models.TextChoices):
     ACCEPTED = "ACCEPTED", "Accepted"
     EXPIRED = "EXPIRED", "Expired"
     REVOKED = "REVOKED", "Revoked"
+    DECLINED = "DECLINED", "Declined"
 
 
 
