@@ -63,7 +63,7 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
 
 
-@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
+@skipUnless(importlib.util.find_spec("oauth2_provider") is not None, "OAuth Toolkit is installed only in the isolated OAuth CI job")
 class RFC9068MemberTokenConstructionTests(SimpleTestCase):
     """Exercise claim construction without a committed signing key."""
 
@@ -307,7 +307,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             validator._save_bearer_token(token, request)
 
 
-@skipUnless(importlib.util.find_spec("oauthlib") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
+@skipUnless(importlib.util.find_spec("oauth2_provider") is not None, "OAuth spike dependencies are installed only in the isolated OAuth CI job")
 class AuthorizationCodePKCEFlowTests(TestCase):
     """Exercise DOT's real authorization-code exchange with an RFC 9068 issuer."""
 
