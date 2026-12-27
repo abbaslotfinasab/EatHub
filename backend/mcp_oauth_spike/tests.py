@@ -229,11 +229,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
         self.token["scope"] = "business:create"
         with override_settings(
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
-                "public-client-123": (
-                    "eathub:mcp:read",
-                    "business:create",
-                    "business:profile:update",
-                ),
+                "public-client-123": ("eathub:mcp:read",),
             }
         ):
             with self.assertRaises(FatalClientError):
