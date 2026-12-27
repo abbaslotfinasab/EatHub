@@ -221,7 +221,8 @@ def _completed_execution_result(*, challenge, actor, tenant):
         or set(record.result) != {"id", "status"}
         or type(record.result.get("id")) is not int
         or record.result["id"] < 1
-        or record.result.get("status") not in _COMPLETED_ORDER_STATUSES
+        or not isinstance(record.result.get("status"), str)
+        or record.result["status"] not in _COMPLETED_ORDER_STATUSES
     ):
         return None
     return {"id": record.result["id"], "status": record.result["status"]}
