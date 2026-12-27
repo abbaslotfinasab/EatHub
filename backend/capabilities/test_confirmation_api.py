@@ -217,7 +217,7 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         self.url = f"/api/capability-confirmations/{self.locator}/result/"
         self.challenge = SimpleNamespace(
             actor_id="42",
-            business_id="business-7",
+            business_id="7",
             table_session_id=None,
             status=ConfirmationChallenge.Status.CONSUMED,
             approved_by_actor_id="42",
