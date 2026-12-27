@@ -11,7 +11,7 @@
 - `mcp_runtime.sdk_app.build_mcp_sdk_asgi_app` constructs the SDK Streamable HTTP app from an adapter. `mcp_runtime.production_composition.build_production_mcp_asgi_app` now composes it with the trusted Dispatcher adapter from explicit dependencies. This factory is not yet wired into `EatHub.asgi`; no production dependency/settings/client provisioning composition currently supplies its inputs.
 - `mcp_sdk_spike.production_composition` composes fixed issuer validation, member revocation checks, principal resolution, guest TableSession resolution, and the canonical Dispatcher-backed adapter. It is dependency-injected and does not construct an SDK server or mount routes.
 - `mcp_sdk_spike.asgi_composition` is a test harness; production uses the stricter `mcp_runtime.asgi` wrapper.
-- `mcp_oauth_server.views` provides dependency-injected GET-only discovery and JWKS view factories. No production discovery/JWKS routes are registered.
+- `mcp_oauth_server.views` provides dependency-injected GET-only discovery and JWKS view factories. `mcp_oauth_server.route_composition.build_oauth_urlpatterns` now composes those first-party public views with explicitly injected authorization/token provider callables. It returns URL patterns only; it does not include them in any URLconf, import DOT, install dependencies, or change settings. No production OAuth routes are registered.
 - `mcp_signing_keys` is installed in the main Django settings. It persists key metadata/public JWK and authenticated-encrypted private-key ciphertext in PostgreSQL. `mcp_oauth_server.persisted_keys` adapts the canonical lifecycle to the issuer's signing-key interface.
 - The member OAuth issuer remains isolated in `settings_mcp_oauth_spike.py`, `urls_mcp_oauth_spike.py`, and `requirements-mcp-oauth-spike.txt`. Django OAuth Toolkit is not in the production requirements or production `INSTALLED_APPS`.
 - PR #505 and PR #507 now exercise persisted PostgreSQL signing keys in OAuth token issuance and the DOT PKCE → MCP Streamable HTTP integration path. This proves the isolated test composition, not production route activation or deployment readiness.
@@ -35,6 +35,7 @@ The current building blocks are not yet a production issuer:
 - The isolated DOT member issuer implements authorization-code/PKCE token signing, resource-indicator binding, approved member scopes, refresh rotation/reuse protection, and same-database online revocation checks.
 - Production settings do not install DOT, production URLs do not mount OAuth endpoints, and no production issuer composition binds DOT to the persisted signing-key adapter.
 - The isolated issuer's client allow-list and scope policy are intentionally empty by default. No production OAuth client provisioning workflow or consent policy is approved here.
+- The provider-neutral URL composer requires HTTPS endpoint URLs to match their exact registered route paths, rejects duplicate/ambiguous paths, and delegates only authorization/token views to injected callables. Discovery/JWKS remain first-party and JWKS is supplied through an explicit public-key provider. This is a composition primitive, not a production route activation or a DOT approval.
 - The member issuer is distinct from guest/TableSession identity. Guest token issuance remains a separate issuer and must not acquire durable customer identity.
 - Root keyring environment names were previously absent on staging. Do not stage/activate keys or issue real tokens until the runtime root keyring is provisioned and approved.
 - DOT compatibility passing in an isolated CI job does not itself authorize promoting the dependency into production.
@@ -54,7 +55,7 @@ Descope and WorkOS are not dependencies or fallback providers. EatHub owns OAuth
 
 - Decide and document the production DOT dependency approval after the compatibility and security review; then add it to production dependencies/settings only in a dedicated PR.
 - Bind DOT's authorization-code + PKCE S256 flow to explicit consent/client policy, exact resource audience, persisted signing keys, RFC 9068 member access tokens, refresh rotation/reuse protection, and online revocation.
-- Add same-origin HTTPS discovery and JWKS routes using the persisted public-only JWKS projection. Keep issuer metadata and all OAuth endpoints on the exact issuer origin.
+- Use `mcp_oauth_server.route_composition.build_oauth_urlpatterns` as the provider-neutral route boundary. Inject authorization/token callables only from a separately approved provider adapter; keep discovery/JWKS first-party, same-origin HTTPS, and backed by the persisted public-only JWKS projection. The returned patterns must only be included in the production URLconf after the separate dependency/security/release approvals.
 - Add end-to-end production-settings tests using generated test keys and disposable PostgreSQL state: authorization, token issuance, claims/signature, refresh rotation/reuse, disabled-client revocation, and immediate access-token denial after revocation.
 - Add an explicit server-side client provisioning and consent workflow. No client may be implicitly enabled or granted scopes.
 
