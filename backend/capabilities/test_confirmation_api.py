@@ -226,6 +226,7 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
             capability_id="orders.update_status",
             capability_version="1.0.0",
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             idempotency_digest=hashlib.sha256(
                 b"confirmation:17:server-generated-key"
