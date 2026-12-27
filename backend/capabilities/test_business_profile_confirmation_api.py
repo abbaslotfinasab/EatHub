@@ -40,6 +40,9 @@ class BusinessProfileConfirmationAPIViewTests(APITestCase):
             idempotency_key="confirmation:12:server-key",
             idempotency_digest="a" * 64,
             input_digest="b" * 64,
+            approved_by_actor_id="41",
+            approved_at=object(),
+            consumed_at=object(),
         )
 
     def test_completed_profile_result_requires_exact_idempotency_record_binding(self):

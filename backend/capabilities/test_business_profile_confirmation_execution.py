@@ -104,6 +104,7 @@ class BusinessProfileConfirmationExecutionTests(TestCase):
         self.assertEqual(second.data, first.data)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.calls, [{
+            "actor_id": 41,
             "business_id": 73,
             "name": "New EatHub Name",
             "address": "New Street",

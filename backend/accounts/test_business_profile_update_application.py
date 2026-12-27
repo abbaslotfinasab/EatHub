@@ -8,13 +8,14 @@ from accounts.application.business_profile_update_result import (
     BusinessProfileUpdatePersistenceResult,
 )
 from accounts.application.update_business_profile import (
+    BusinessProfileAccessDeniedError,
     BusinessProfileNotFoundError,
     UpdateBusinessProfile,
 )
 from accounts.infrastructure.django.business_profile_update_repository import (
     DjangoBusinessProfileUpdateRepository,
 )
-from accounts.models import Business, Membership, Role, User
+from accounts.models import Business, Membership, Permission, Role, RolePermission, User
 
 
 class UpdateBusinessProfileTests(UnitTestCase):
@@ -28,16 +29,17 @@ class UpdateBusinessProfileTests(UnitTestCase):
             BusinessProfileUpdatePersistenceResult(previous_logo_path=None)
         )
 
-        self.use_case.execute(business_id=41, name="Updated Cafe")
+        self.use_case.execute(actor_id=9, business_id=41, name="Updated Cafe")
 
         self.repository.update_profile.assert_called_once_with(
+            actor_id=9,
             business_id=41,
             changes={"name": "Updated Cafe"},
         )
         self.logo_storage.delete.assert_not_called()
 
     def test_does_not_persist_an_empty_partial_update(self):
-        self.use_case.execute(business_id=41)
+        self.use_case.execute(actor_id=9, business_id=41)
 
         self.repository.update_profile.assert_not_called()
 
@@ -49,6 +51,7 @@ class UpdateBusinessProfileTests(UnitTestCase):
         )
 
         self.use_case.execute(
+            actor_id=9,
             business_id=41,
             logo_path="uploads/businesses/logos/7/new.png",
         )
@@ -78,7 +81,7 @@ class UpdateBusinessProfileTests(UnitTestCase):
             )
         )
 
-        self.use_case.execute(business_id=41, logo_path=None)
+        self.use_case.execute(actor_id=9, business_id=41, logo_path=None)
 
         self.logo_storage.delete.assert_called_once_with(
             "uploads/businesses/logos/7/current.png"
@@ -89,6 +92,7 @@ class UpdateBusinessProfileTests(UnitTestCase):
 
         with self.assertRaises(BusinessProfileNotFoundError):
             self.use_case.execute(
+                actor_id=9,
                 business_id=41,
                 logo_path="uploads/businesses/logos/7/new.png",
             )
@@ -108,10 +112,16 @@ class DjangoBusinessProfileUpdateRepositoryTests(TestCase):
             number="second",
             address="Second Address",
         )
+        self.owner = User.objects.create_user(email="profile-repo-owner@example.test", password="test-password", name="Owner", number="profile-owner-1")
+        self.owner_role = Role.objects.create(business=self.first, name="Owner", code="OWNER", is_system=True)
+        Membership.objects.create(user=self.owner, business=self.first, role=self.owner_role, is_active=True)
+        permission, _ = Permission.objects.get_or_create(code="business.profile.update", defaults={"name": "Update Business Profile"})
+        RolePermission.objects.get_or_create(role=self.owner_role, permission=permission)
         self.repository = DjangoBusinessProfileUpdateRepository()
 
     def test_update_is_scoped_to_the_requested_business_and_fields(self):
         result = self.repository.update_profile(
+            actor_id=self.owner.pk,
             business_id=self.first.pk,
             changes={"name": "Renamed Cafe"},
         )
@@ -141,6 +151,7 @@ class DjangoBusinessProfileUpdateRepositoryTests(TestCase):
     def test_missing_business_returns_none(self):
         self.assertIsNone(
             self.repository.update_profile(
+                actor_id=self.owner.pk,
                 business_id=999999,
                 changes={"name": "Missing"},
             )
@@ -173,6 +184,8 @@ class BusinessProfileUpdateAPITests(TestCase):
             role=owner_role,
             is_active=True,
         )
+        permission, _ = Permission.objects.get_or_create(code="business.profile.update", defaults={"name": "Update Business Profile"})
+        RolePermission.objects.get_or_create(role=owner_role, permission=permission)
         self.client.force_authenticate(user=self.owner)
         self.client.credentials(HTTP_X_BUSINESS_ID=str(self.business.pk))
         self.url = "/api/accounts/business/profile/"
@@ -263,3 +276,19 @@ class BusinessProfileUpdateAPITests(TestCase):
         self.business.refresh_from_db()
         self.assertFalse(self.business.logo)
         delete.assert_called_once_with(old_path)
+
+
+
+class BusinessProfileUpdateAuthorizationBoundaryTests(TestCase):
+    def setUp(self):
+        self.business = Business.objects.create(name="Authorization Cafe")
+        self.user = User.objects.create_user(email="unauthorized-profile@example.test", password="test-password", name="Staff", number="profile-staff-1")
+        self.role = Role.objects.create(business=self.business, name="Manager", code="MANAGER", is_system=True)
+        Membership.objects.create(user=self.user, business=self.business, role=self.role, is_active=True)
+        self.repository = DjangoBusinessProfileUpdateRepository()
+
+    def test_active_non_owner_is_denied_by_canonical_repository(self):
+        with self.assertRaises(BusinessProfileAccessDeniedError):
+            self.repository.update_profile(actor_id=self.user.pk, business_id=self.business.pk, changes={"name": "Nope"})
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.name, "Authorization Cafe")
