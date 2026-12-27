@@ -1,7 +1,7 @@
 """End-to-end DOT → signed JWT → MCP issuer router → online revocation test."""
 import base64
 import hashlib
-import importlib.util
+import os
 import secrets
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -12,7 +12,7 @@ from django.test import TestCase, override_settings
 
 
 @skipUnless(
-    importlib.util.find_spec("oauthlib") is not None,
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
     "OAuth spike dependencies are installed only in the isolated OAuth CI job",
 )
 class DotMcpRevocationPipelineIntegrationTests(TestCase):
