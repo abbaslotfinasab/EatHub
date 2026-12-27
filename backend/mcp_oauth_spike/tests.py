@@ -253,6 +253,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             "eathub:mcp:write",
             "eathub:mcp:read eathub:menu:search",
             "eathub:mcp:read eathub:mcp:write",
+            "business:create business:profile:update",
             "eathub:unknown",
             "",
             "   ",
