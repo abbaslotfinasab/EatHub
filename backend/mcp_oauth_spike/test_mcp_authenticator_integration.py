@@ -1,3 +1,4 @@
+import os
 """Real DOT -> RS256/JWK validation -> online revocation -> MCP identity integration.
 
 Runs only under the isolated OAuth spike settings. The signing key and JWK are
@@ -72,7 +73,7 @@ class _DjangoActiveUserReader:
 
 
 @skipUnless(
-    importlib.util.find_spec("oauth2_provider") is not None,
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
     "OAuth spike dependencies are installed only in the isolated OAuth CI job.",
 )
 class RealDotJwksMcpAuthenticatorTests(TestCase):
