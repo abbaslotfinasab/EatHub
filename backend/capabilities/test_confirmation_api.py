@@ -8,7 +8,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from accounts.tenant_context import BusinessAccessDenied
 from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorType, CapabilityError
+from capabilities.types import ActorType, CapabilityError, payload_digest
 
 
 LOCATOR = "a" * 43
@@ -30,6 +30,7 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
             capability_version="1.0.0",
             operation_summary={"title": "Update order", "status": "ready"},
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             approved_at=timezone.now(),
         )
@@ -149,6 +150,7 @@ class ConfirmedChallengeExecutionCompositionTests(APITestCase):
         self.tenant = TenantContext(business_id="7")
         self.challenge = SimpleNamespace(
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             capability_id="orders.update_status",
             capability_version="1.0.0",
@@ -215,7 +217,7 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         self.url = f"/api/capability-confirmations/{self.locator}/result/"
         self.challenge = SimpleNamespace(
             actor_id="42",
-            business_id="business-7",
+            business_id="7",
             table_session_id=None,
             status=ConfirmationChallenge.Status.CONSUMED,
             approved_by_actor_id="42",
@@ -224,6 +226,7 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
             capability_id="orders.update_status",
             capability_version="1.0.0",
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             idempotency_digest=hashlib.sha256(
                 b"confirmation:17:server-generated-key"

@@ -20,7 +20,10 @@ from accounts.application.me_read_model import MeBusinessAccessDeniedError
 from accounts.application.select_business import SelectedBusinessNotFoundError
 from accounts.application.business_inventory_settings import BusinessInventoryBusinessNotFoundError
 from accounts.application.get_business_profile import BusinessProfileNotFoundError as BusinessProfileReadNotFoundError
-from accounts.application.update_business_profile import BusinessProfileNotFoundError
+from accounts.application.update_business_profile import (
+    BusinessProfileAccessDeniedError,
+    BusinessProfileNotFoundError,
+)
 from accounts.application.update_user_profile import (
     UserProfileNotFoundError,
     UserProfileNumberAlreadyInUseError,
@@ -297,9 +300,12 @@ class BusinessProfileAPIView(ApplicationTenantAPIView):
             update_kwargs["logo_path"] = changes["logo"] or None
         try:
             update_business_profile().execute(
+                actor_id=request.user.pk,
                 business_id=request.business_id,
                 **update_kwargs,
             )
+        except BusinessProfileAccessDeniedError:
+            raise PermissionDenied("Only an active business owner can update business details.")
         except BusinessProfileNotFoundError:
             raise NotFound("Business not found.")
 

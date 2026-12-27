@@ -50,6 +50,9 @@ class PermissionCode(models.TextChoices):
     # Reports
     REPORTS_VIEW_SALES = "reports.view_sales", "View Sales Report"
 
+    # Business profile
+    BUSINESS_PROFILE_UPDATE = "business.profile.update", "Update Business Profile"
+
     # Employees
     EMPLOYEES_VIEW = "employees.view", "View Employees"
     EMPLOYEES_CREATE = "employees.create", "Create Employees"

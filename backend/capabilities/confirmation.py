@@ -28,32 +28,39 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
+_BUSINESS_PROFILE_FIELDS = {"name": 255, "number": 20, "address": 2000}
 
 
 def _canonical_execution_payload(*, capability_id: str, version: str, payload: dict) -> dict:
     if (capability_id, version) not in _SUPPORTED_EXECUTION_CAPABILITIES:
-        raise CapabilityError(
-            "CONFIRMATION_EXECUTION_UNSUPPORTED",
-            "This capability cannot be resumed through confirmation yet.",
-        )
-    if not isinstance(payload, dict) or set(payload) != {"order_id", "status"}:
+        raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This capability cannot be resumed through confirmation yet.")
+    if not isinstance(payload, dict):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
-    order_id, status = payload.get("order_id"), payload.get("status")
-    if type(order_id) is not int or order_id < 1 or not isinstance(status, str) or status not in _ORDER_STATUSES:
+    if capability_id == "orders.update_status":
+        if set(payload) != {"order_id", "status"}:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        order_id, status = payload.get("order_id"), payload.get("status")
+        if type(order_id) is not int or order_id < 1 or not isinstance(status, str) or status not in _ORDER_STATUSES:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"order_id": order_id, "status": status}
+    if not payload or not set(payload).issubset(_BUSINESS_PROFILE_FIELDS):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
-    return {"order_id": order_id, "status": status}
+    canonical = {}
+    for field, value in payload.items():
+        if type(value) is not str or len(value) > _BUSINESS_PROFILE_FIELDS[field] or (field == "name" and not value.strip()):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        canonical[field] = value
+    return canonical
 
 
-def _operation_summary(payload: dict) -> dict:
-    return {
-        "title": "Update order status",
-        "order_id": payload["order_id"],
-        "target_status": payload["status"],
-    }
+def _operation_summary(capability_id: str, payload: dict) -> dict:
+    if capability_id == "orders.update_status":
+        return {"title": "Update order status", "order_id": payload["order_id"], "target_status": payload["status"]}
+    return {"title": "Update business profile", "changes": dict(payload)}
 
 
 
@@ -110,7 +117,7 @@ class ConfirmationEvidenceService:
             )
             if payload_digest(canonical_payload) != input_digest:
                 raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
-            operation_summary = _operation_summary(canonical_payload)
+            operation_summary = _operation_summary(capability_id, canonical_payload)
             idempotency_key = None
         else:
             if not isinstance(idempotency_key, str) or not idempotency_key:

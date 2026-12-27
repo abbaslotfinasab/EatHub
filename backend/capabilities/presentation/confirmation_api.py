@@ -22,6 +22,22 @@ from capabilities.types import (
 )
 
 
+def _no_store(response):
+    response["Cache-Control"] = "no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def _error_status(exc: CapabilityError) -> int:
+    if exc.code == "CONFIRMATION_EXPIRED":
+        return 410
+    if exc.code in {"PERMISSION_DENIED", "ACTOR_NOT_ALLOWED"}:
+        return 403
+    if exc.retryable or exc.code.endswith("_BACKEND_UNAVAILABLE"):
+        return 503
+    return 409
+
+
 def _load_challenge(locator: str) -> ConfirmationChallenge:
     if not isinstance(locator, str) or not 32 <= len(locator) <= 256:
         raise Http404
@@ -56,110 +72,160 @@ def _trusted_context(*, request, challenge):
     )
 
 
+def _build_confirmation_dispatcher(capability_id: str):
+    """Compose only the exact capability bound to the approved challenge."""
+    from capabilities.django_composition import build_django_capability_dispatcher
+    if capability_id == "orders.update_status":
+        from products.capabilities.orders_update_status import build_restaurant_member_order_status_update_registry
+        registry = build_restaurant_member_order_status_update_registry()
+    elif capability_id == "businesses.update_profile":
+        from accounts.capabilities.business_profile_update import build_business_profile_update_capability_registry
+        registry = build_business_profile_update_capability_registry()
+    else:
+        raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This confirmation cannot be executed through this endpoint.")
+    return build_django_capability_dispatcher(registry=registry)
+
+
 def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
     """Execute only the immutable server-stored payload under fresh trusted context."""
-    payload = challenge.execution_payload
-    if (
-        not isinstance(payload, dict)
-        or not challenge.idempotency_key
-        or challenge.capability_id != "orders.update_status"
-        or challenge.capability_version != "1.0.0"
-    ):
-        raise CapabilityError(
-            "CONFIRMATION_EXECUTION_UNSUPPORTED",
-            "This confirmation request cannot be executed through this endpoint.",
-        )
-
-    # Imports stay local so reading/approving confirmation challenges does not
-    # eagerly compose the domain runtime or connect to its rate-limit backend.
+    supported_purposes = {
+        ("orders.update_status", "1.0.0"): "restaurant_order_management",
+        ("businesses.update_profile", "1.0.0"): "business_profile_management",
+    }
+    purpose = supported_purposes.get((challenge.capability_id, challenge.capability_version))
+    if not isinstance(challenge.execution_payload, dict) or not challenge.idempotency_key or purpose is None:
+        raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This confirmation cannot be executed through this endpoint.")
     from capabilities.confirmation_execution import DjangoConfirmationExecutor
-    from capabilities.django_composition import build_django_capability_dispatcher
-    from products.capabilities.orders_update_status import (
-        build_restaurant_member_order_status_update_registry,
-    )
-
-    dispatcher = build_django_capability_dispatcher(
-        registry=build_restaurant_member_order_status_update_registry(),
-    )
-    request_id = uuid.uuid4().hex
     context = ExecutionContext(
-        actor=actor,
-        tenant=tenant,
-        channel="web",
-        disclosure_purpose="restaurant_order_management",
-        request_id=request_id,
-        correlation_id=uuid.uuid4().hex,
-        idempotency_key=challenge.idempotency_key,
+        actor=actor, tenant=tenant, channel="mcp_confirmation",
+        disclosure_purpose=purpose, request_id=uuid.uuid4().hex,
+        correlation_id=uuid.uuid4().hex, idempotency_key=challenge.idempotency_key,
     )
     return DjangoConfirmationExecutor().execute(
-        dispatcher=dispatcher,
-        locator=locator,
-        capability_id=challenge.capability_id,
-        version=challenge.capability_version,
-        input_data=payload,
+        dispatcher=_build_confirmation_dispatcher(challenge.capability_id),
+        locator=locator, capability_id=challenge.capability_id,
+        version=challenge.capability_version, input_data=challenge.execution_payload,
         context=context,
     )
 
 
-def _error_status(exc: CapabilityError) -> int:
-    if exc.code == "CONFIRMATION_EXPIRED":
-        return 410
-    if exc.code in {"PERMISSION_DENIED", "ACTOR_NOT_ALLOWED"}:
-        return 403
-    if exc.retryable or exc.code.endswith("_BACKEND_UNAVAILABLE"):
-        return 503
-    return 409
+_COMPLETED_ORDER_STATUSES = frozenset({
+    "pending", "confirmed", "preparing", "ready",
+    "completed", "cancelled", "failed",
+})
 
 
-def _no_store(response):
-    response["Cache-Control"] = "no-store"
-    response["Referrer-Policy"] = "no-referrer"
-    return response
-
-
-def _completed_result_for_challenge(*, challenge, actor, tenant):
-    """Read an already-committed result; this function never creates or executes."""
+def _completed_business_profile_result(*, challenge, actor, tenant):
+    """Read only the already-committed, allowlisted business-profile result."""
+    payload = challenge.execution_payload
     if (
-        challenge.status != ConfirmationChallenge.Status.CONSUMED
-        or challenge.consumed_at is None
+        challenge.capability_id != "businesses.update_profile"
+        or challenge.capability_version != "1.0.0"
+        or challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or challenge.actor_id != actor.actor_id
+        or challenge.business_id != tenant.business_id
+        or challenge.table_session_id is not None
         or challenge.approved_by_actor_id != actor.actor_id
         or challenge.approved_at is None
-        or challenge.capability_id != "orders.update_status"
+        or challenge.consumed_at is None
+        or not isinstance(payload, dict)
+        or not payload
+        or not set(payload).issubset({"name", "number", "address"})
+        or any(
+            not isinstance(value, str)
+            or len(value) > {"name": 255, "number": 20, "address": 2000}[field]
+            or (field == "name" and not value.strip())
+            for field, value in payload.items()
+        )
+        or not isinstance(challenge.idempotency_key, str)
+        or not challenge.idempotency_key
+    ):
+        return None
+    expected_key_digest = hashlib.sha256(
+        challenge.idempotency_key.encode("utf-8")
+    ).hexdigest()
+    if (
+        challenge.idempotency_digest != expected_key_digest
+        or challenge.input_digest != payload_digest(payload)
+    ):
+        return None
+    scope = (
+        f"{challenge.capability_id}@{challenge.capability_version}:"
+        f"{actor.actor_id}:{tenant.business_id}:no-session"
+    )
+    try:
+        record = IdempotencyRecord.objects.get(scope=scope, key=challenge.idempotency_key)
+    except IdempotencyRecord.DoesNotExist:
+        return None
+    if (
+        record.completed_at is None
+        or record.fingerprint != challenge.input_digest
+        or not isinstance(record.result, dict)
+        or set(record.result) != {"business_id", "updated"}
+        or type(record.result.get("business_id")) is not int
+        or record.result["business_id"] != int(tenant.business_id)
+        or record.result.get("updated") is not True
+    ):
+        return None
+    return {"business_id": record.result["business_id"], "updated": True}
+
+
+def _completed_execution_result(*, challenge, actor, tenant):
+    """Read the already-committed result; never creates or replays execution."""
+    if challenge.capability_id == "businesses.update_profile":
+        return _completed_business_profile_result(
+            challenge=challenge,
+            actor=actor,
+            tenant=tenant,
+        )
+    if (
+        challenge.capability_id != "orders.update_status"
         or challenge.capability_version != "1.0.0"
+        or challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or challenge.actor_id != actor.actor_id
+        or challenge.business_id != tenant.business_id
+        or challenge.table_session_id is not None
+        or challenge.approved_by_actor_id != actor.actor_id
+        or challenge.approved_at is None
+        or challenge.consumed_at is None
         or not isinstance(challenge.execution_payload, dict)
+        or set(challenge.execution_payload) != {"order_id", "status"}
+        or type(challenge.execution_payload.get("order_id")) is not int
+        or challenge.execution_payload["order_id"] < 1
+        or challenge.execution_payload.get("status") not in _COMPLETED_ORDER_STATUSES
+        or not isinstance(challenge.idempotency_key, str)
         or not challenge.idempotency_key
     ):
         return None
 
-    key_digest = hashlib.sha256(challenge.idempotency_key.encode("utf-8")).hexdigest()
-    if key_digest != challenge.idempotency_digest:
+    expected_key_digest = hashlib.sha256(
+        challenge.idempotency_key.encode("utf-8")
+    ).hexdigest()
+    if challenge.idempotency_digest != expected_key_digest:
+        return None
+    if challenge.input_digest != payload_digest(challenge.execution_payload):
         return None
 
     scope = (
         f"{challenge.capability_id}@{challenge.capability_version}:"
         f"{actor.actor_id}:{tenant.business_id}:no-session"
     )
-    fingerprint = payload_digest(challenge.execution_payload)
     try:
         record = IdempotencyRecord.objects.get(scope=scope, key=challenge.idempotency_key)
     except IdempotencyRecord.DoesNotExist:
         return None
-
     if (
-        record.fingerprint != fingerprint
-        or record.completed_at is None
+        record.completed_at is None
+        or record.fingerprint != challenge.input_digest
         or not isinstance(record.result, dict)
         or set(record.result) != {"id", "status"}
         or type(record.result.get("id")) is not int
         or record.result["id"] < 1
         or not isinstance(record.result.get("status"), str)
-        or record.result["status"] not in {
-            "pending", "confirmed", "preparing", "ready",
-            "completed", "cancelled", "failed",
-        }
+        or record.result["status"] not in _COMPLETED_ORDER_STATUSES
     ):
         return None
-    return dict(record.result)
+    return {"id": record.result["id"], "status": record.result["status"]}
 
 
 class ConfirmationChallengeAPIView(APIView):
@@ -169,23 +235,39 @@ class ConfirmationChallengeAPIView(APIView):
 
     def get(self, request, locator: str):
         challenge = _load_challenge(locator)
-        _trusted_context(request=request, challenge=challenge)
-        if challenge.expires_at <= timezone.now():
+        actor, tenant = _trusted_context(request=request, challenge=challenge)
+        if challenge.expires_at <= timezone.now() and challenge.status != ConfirmationChallenge.Status.CONSUMED:
             return _no_store(Response(
                 {"code": "CONFIRMATION_EXPIRED", "detail": "This confirmation request has expired."},
                 status=410,
             ))
-        if challenge.status != ConfirmationChallenge.Status.PENDING:
+        if challenge.status == ConfirmationChallenge.Status.CONSUMED:
+            response = Response({
+                "status": "completed",
+                "capability": challenge.capability_id,
+                "version": challenge.capability_version,
+                "operation": challenge.operation_summary,
+                "result": _completed_execution_result(
+                    challenge=challenge,
+                    actor=actor,
+                    tenant=tenant,
+                ),
+            })
+        elif challenge.status in (ConfirmationChallenge.Status.PENDING, ConfirmationChallenge.Status.APPROVED):
+            response = Response({
+                "status": challenge.status,
+                "capability": challenge.capability_id,
+                "version": challenge.capability_version,
+                "operation": challenge.operation_summary,
+                "expires_at": challenge.expires_at,
+            })
+        else:
             return _no_store(Response(
                 {"code": "CONFIRMATION_UNAVAILABLE", "detail": "This confirmation request is no longer available."},
                 status=409,
             ))
-        response = Response({
-            "capability": challenge.capability_id,
-            "version": challenge.capability_version,
-            "operation": challenge.operation_summary,
-            "expires_at": challenge.expires_at,
-        })
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
         return _no_store(response)
 
     def post(self, request, locator: str):
@@ -198,22 +280,19 @@ class ConfirmationChallengeAPIView(APIView):
                 tenant=tenant,
             )
             result = _execute_approved_challenge(
-                locator=locator,
-                challenge=approved,
-                actor=actor,
-                tenant=tenant,
+                locator=locator, challenge=approved, actor=actor, tenant=tenant,
             )
         except CapabilityError as exc:
-            return _no_store(Response(
-                {"code": exc.code, "detail": exc.message},
-                status=_error_status(exc),
-            ))
-        return _no_store(Response({
+            response = Response({"code": exc.code, "detail": exc.message}, status=_error_status(exc))
+            return _no_store(response)
+
+        response = Response({
             "status": "completed",
             "capability": approved.capability_id,
             "version": approved.capability_version,
             "result": dict(result.data),
-        }))
+        })
+        return _no_store(response)
 
 
 class ConfirmationCompletedResultAPIView(APIView):
@@ -224,7 +303,7 @@ class ConfirmationCompletedResultAPIView(APIView):
     def get(self, request, locator: str):
         challenge = _load_challenge(locator)
         actor, tenant = _trusted_context(request=request, challenge=challenge)
-        result = _completed_result_for_challenge(
+        result = _completed_execution_result(
             challenge=challenge,
             actor=actor,
             tenant=tenant,

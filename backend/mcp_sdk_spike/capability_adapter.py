@@ -70,11 +70,34 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
         "operation": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["title", "order_id", "target_status"],
+            "required": ["title"],
+            "oneOf": [
+                {
+                    "required": ["order_id", "target_status"],
+                    "not": {"required": ["changes"]},
+                },
+                {
+                    "required": ["changes"],
+                    "not": {
+                        "anyOf": [
+                            {"required": ["order_id"]},
+                            {"required": ["target_status"]},
+                        ],
+                    },
+                },
+            ],
             "properties": {
                 "title": {"type": "string"},
                 "order_id": {"type": "integer", "minimum": 1},
                 "target_status": {"type": "string"},
+                "changes": {
+                    "type": "object", "minProperties": 1, "additionalProperties": False,
+                    "properties": {
+                        "name": {"type": "string", "maxLength": 255},
+                        "number": {"type": "string", "maxLength": 20},
+                        "address": {"type": "string", "maxLength": 2000},
+                    },
+                },
             },
         },
         "confirmation_url": {"type": "string", "format": "uri"},
