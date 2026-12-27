@@ -25,19 +25,26 @@ class DjangoBusinessProfileUpdateRepository:
             raise BusinessProfileAccessDeniedError()
 
         role = Role.objects.select_for_update(of=("self",)).filter(
-            pk=membership.role_id, business_id=business_id, is_system=True, code="OWNER",
+            pk=membership.role_id, business_id=business_id, code="OWNER",
         ).first()
         if role is None:
             raise BusinessProfileAccessDeniedError()
 
-        permission = Permission.objects.filter(code=_PROFILE_UPDATE_PERMISSION).first()
-        if permission is None:
-            raise BusinessProfileAccessDeniedError()
-        granted = RolePermission.objects.select_for_update(of=("self",)).filter(
-            role_id=role.pk, permission_id=permission.pk,
-        ).exists()
-        if not granted:
-            raise BusinessProfileAccessDeniedError()
+        # Text-profile writes are the new confirmed capability and require a
+        # system Owner plus the live granular RBAC grant. Logo uploads remain
+        # on the pre-existing REST-only owner path with its existing role-code
+        # check; they are deliberately excluded from MCP confirmation payloads.
+        if any(field in changes for field in ("name", "number", "address")):
+            if not role.is_system:
+                raise BusinessProfileAccessDeniedError()
+            permission = Permission.objects.filter(code=_PROFILE_UPDATE_PERMISSION).first()
+            if permission is None:
+                raise BusinessProfileAccessDeniedError()
+            granted = RolePermission.objects.select_for_update(of=("self",)).filter(
+                role_id=role.pk, permission_id=permission.pk,
+            ).exists()
+            if not granted:
+                raise BusinessProfileAccessDeniedError()
 
         previous_logo_path = business.logo.name if business.logo else None
         update_fields: list[str] = []
