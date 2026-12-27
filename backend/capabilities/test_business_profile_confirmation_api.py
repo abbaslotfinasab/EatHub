@@ -79,7 +79,7 @@ class BusinessProfileConfirmationAPIViewTests(APITestCase):
             result={"business_id": 999, "updated": True},
         )
         with patch(
-            "capabilities.presentation.confirmation_api.IdempotencyRecord.objects.filter",
+            "capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get",
             return_value=record,
         ):
             self.assertIsNone(_completed_business_profile_result(
