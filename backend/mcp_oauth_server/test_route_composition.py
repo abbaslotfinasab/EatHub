@@ -82,7 +82,7 @@ class OAuthRouteCompositionTests(SimpleTestCase):
             self.build(authorization_endpoint="https://auth.eathub.ir/not-the-route/")
 
     def test_rejects_cross_origin_endpoint(self):
-        with self.assertRaisesRegex(ValueError, "same issuer HTTPS origin"):
+        with self.assertRaisesRegex(ValueError, "configured issuer HTTPS origin"):
             self.build(token_endpoint="https://attacker.example/oauth/token/")
 
     def test_rejects_duplicate_or_ambiguous_routes(self):
