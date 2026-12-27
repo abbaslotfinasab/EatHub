@@ -1,3 +1,4 @@
+import os
 """Real DOT PKCE bearer through HTTPS JWKS and MCP HTTP into tenant/RBAC.
 
 The test-only JWKS origin and MCP server bind to loopback. It exercises live
@@ -88,7 +89,7 @@ class _RateLimiter:
 
 
 @skipUnless(
-    importlib.util.find_spec("oauth2_provider") is not None,
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
     "OAuth spike dependencies are installed only in the isolated OAuth CI job.",
 )
 class RealDotMcpLiveJwksTenantRbacTests(TransactionTestCase):
