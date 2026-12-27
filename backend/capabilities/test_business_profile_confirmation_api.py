@@ -59,8 +59,7 @@ class BusinessProfileConfirmationAPIViewTests(APITestCase):
             fingerprint=self.challenge.input_digest,
             result={"business_id": 73, "updated": True},
         )
-        query = SimpleNamespace(first=lambda: record)
-        with patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.filter", return_value=query) as lookup:
+        with patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get", return_value=record) as lookup:
             result = _completed_business_profile_result(
                 challenge=self.challenge,
                 actor=self.actor,
@@ -81,7 +80,7 @@ class BusinessProfileConfirmationAPIViewTests(APITestCase):
         )
         with patch(
             "capabilities.presentation.confirmation_api.IdempotencyRecord.objects.filter",
-            return_value=SimpleNamespace(first=lambda: record),
+            return_value=record,
         ):
             self.assertIsNone(_completed_business_profile_result(
                 challenge=self.challenge,
@@ -97,7 +96,7 @@ class BusinessProfileConfirmationAPIViewTests(APITestCase):
             patch("capabilities.presentation.confirmation_api._trusted_context", return_value=(self.actor, self.tenant)),
             patch("capabilities.presentation.confirmation_api.ConfirmationEvidenceService.approve", return_value=self.challenge),
             patch("capabilities.presentation.confirmation_api._build_confirmation_dispatcher", return_value=object()),
-            patch("capabilities.presentation.confirmation_api.DjangoConfirmationExecutor.execute", return_value=result) as execute,
+            patch("capabilities.confirmation_execution.DjangoConfirmationExecutor.execute", return_value=result) as execute,
         ):
             response = self.client.post(URL, {}, format="json")
 
