@@ -72,6 +72,7 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
                 context(permissions=frozenset()),
                 {"name": "New name"},
                 require_confirmation=False,
+                allow_confirmation_only=True,
             )
         self.assertEqual(denied.exception.code, "PERMISSION_DENIED")
         with self.assertRaises(CapabilityError):
