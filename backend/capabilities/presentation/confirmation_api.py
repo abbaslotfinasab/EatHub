@@ -310,3 +310,29 @@ class ConfirmationChallengeAPIView(APIView):
             "result": dict(result.data),
         })
         return _no_store(response)
+
+
+class ConfirmationCompletedResultAPIView(APIView):
+    """Read only the committed result bound to this consumed challenge."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, locator: str):
+        challenge = _load_challenge(locator)
+        actor, tenant = _trusted_context(request=request, challenge=challenge)
+        result = _completed_execution_result(
+            challenge=challenge,
+            actor=actor,
+            tenant=tenant,
+        )
+        if result is None:
+            return _no_store(Response(
+                {"code": "CONFIRMATION_RESULT_UNAVAILABLE", "detail": "No completed result is available for this confirmation."},
+                status=409,
+            ))
+        return _no_store(Response({
+            "status": "completed",
+            "capability": challenge.capability_id,
+            "version": challenge.capability_version,
+            "result": result,
+        }))
