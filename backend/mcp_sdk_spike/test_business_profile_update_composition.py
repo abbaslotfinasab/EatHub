@@ -33,6 +33,32 @@ class BusinessProfileUpdateMcpCompositionTests(TestCase):
             "expires_at": "2026-12-28T12:00:00Z",
         }, _PENDING_CONFIRMATION_OUTPUT_SCHEMA)
 
+    def test_pending_confirmation_schema_preserves_order_contract_and_rejects_mixed_shapes(self):
+        validator = JsonSchema202012Validator()
+        base = {
+            "status": "confirmation_required",
+            "capability": "orders.update_status",
+            "version": "1.0.0",
+            "confirmation_url": "https://eathub.example/confirm/opaque-locator",
+            "expires_at": "2026-12-28T12:00:00Z",
+        }
+        validator.validate({
+            **base,
+            "operation": {"title": "Update order status", "order_id": 17, "target_status": "ready"},
+        }, _PENDING_CONFIRMATION_OUTPUT_SCHEMA)
+        validator.validate({
+            **base,
+            "capability": "businesses.update_profile",
+            "operation": {"title": "Update business profile", "changes": {"name": "New name"}},
+        }, _PENDING_CONFIRMATION_OUTPUT_SCHEMA)
+        for operation in (
+            {"title": "Incomplete order"},
+            {"title": "Empty profile", "changes": {}},
+            {"title": "Mixed summary", "order_id": 17, "target_status": "ready", "changes": {"name": "X"}},
+        ):
+            with self.subTest(operation=operation), self.assertRaises(Exception):
+                validator.validate({**base, "operation": operation}, _PENDING_CONFIRMATION_OUTPUT_SCHEMA)
+
     def test_factory_requires_explicit_confirmation_and_rate_limit_dependencies(self):
         common = dict(token_validator=object(), principal_resolver=object(),
             expected_issuer="https://auth.eathub.example/o",
