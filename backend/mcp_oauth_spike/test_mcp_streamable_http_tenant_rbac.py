@@ -1,4 +1,3 @@
-import os
 """Real DOT bearer through MCP Streamable HTTP into tenant-scoped orders.list.
 
 Exercises live Membership + RolePermission resolution and canonical dispatcher
@@ -10,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import importlib.util
+import os
 import secrets
 import socket
 import threading
