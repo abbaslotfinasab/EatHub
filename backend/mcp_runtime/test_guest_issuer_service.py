@@ -18,6 +18,9 @@ from mcp_runtime.guest_issuer_service import issue_guest_access_token
 from mcp_runtime.guest_issuance import GuestTokenIssuanceError, GUEST_MENU_SCOPE
 from mcp_runtime.jwks_validator import JwksAccessTokenValidator, JwksValidationConfig
 from mcp_signing_keys.services import activate_signing_key, stage_signing_key
+from accounts.models import Business
+from table_context.models import Table
+from table_context.services import TableContextInvalid, consume_handoff_for_oauth, issue_qr_credential, resolve_qr_token
 
 
 ISSUER = "https://guest-auth.example.test/oauth/"
@@ -42,7 +45,7 @@ def _keypair():
     return pem, jwk
 
 
-@override_settings(MCP_SIGNING_KEYS_ROOT_KEY=ROOT_KEY, MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="")
+@override_settings(MCP_SIGNING_KEYS_ROOT_KEY=ROOT_KEY, MCP_SIGNING_KEYS_ROOT_KEYRING_JSON="", MCP_SIGNING_KEYS_ACTIVE_ROOT_KEY_VERSION="", TABLE_CONTEXT_HMAC_KEYS={"v1": "t" * 32}, TABLE_CONTEXT_ACTIVE_HMAC_KEY_VERSION="v1")
 class PersistedGuestIssuerIntegrationTests(TestCase):
     def setUp(self):
         self.operator = get_user_model().objects.create_user(email="guest-issuer-operator@example.test", password="unused", name="Guest Issuer Operator")
@@ -60,12 +63,13 @@ class PersistedGuestIssuerIntegrationTests(TestCase):
             "MCP_OAUTH_GUEST_SIGNING_KEY_ID": KEY_ID,
         }
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
-        self.binding = Binding(987, self.now + timedelta(minutes=20))
+        self.business = Business.objects.create(name="Persisted Guest Issuer Test")
+        self.table = Table.objects.create(business=self.business, label="G-01")
 
     def test_issues_and_validates_token_using_encrypted_postgres_key_and_published_jwks(self):
-        handoff_consumer = Mock(return_value=self.binding)
-        result = issue_guest_access_token("A" * 32, client_id=CLIENT_ID, settings_values=self.settings_values, now=self.now, handoff_consumer=handoff_consumer)
-        handoff_consumer.assert_called_once_with("A" * 32)
+        qr = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
+        resolution = resolve_qr_token(qr.raw_token)
+        result = issue_guest_access_token(resolution.handoff_code, client_id=CLIENT_ID, settings_values=self.settings_values, now=self.now)
         header = jwt.get_unverified_header(result.access_token)
         self.assertEqual(header["kid"], KEY_ID)
         self.assertEqual(header["typ"], "at+jwt")
@@ -87,14 +91,16 @@ class PersistedGuestIssuerIntegrationTests(TestCase):
         )
         principal = validator.validate_access_token(bearer_token=result.access_token, expected_issuer=ISSUER, expected_audience=AUDIENCE)
         self.assertEqual(principal.principal_kind.value, "anonymous_customer")
-        self.assertEqual(principal.table_session_id, "987")
-        self.assertEqual(principal.subject, "guest-table-session:987")
+        self.assertEqual(principal.table_session_id, str(resolution.table_session_id))
+        self.assertEqual(principal.subject, "guest-table-session:" + str(resolution.table_session_id))
         self.assertEqual(principal.client_id, CLIENT_ID)
         self.assertEqual(principal.scopes, frozenset({GUEST_MENU_SCOPE}))
         self.assertEqual(load_active_signing_key_from_store(key_id=KEY_ID).key_id, KEY_ID)
+        with self.assertRaises(TableContextInvalid):
+            consume_handoff_for_oauth(resolution.handoff_code)
 
     def test_rejects_disabled_or_unregistered_client_before_consuming_handoff(self):
-        consumer = Mock(return_value=self.binding)
+        consumer = Mock(return_value=Binding(987, self.now + timedelta(minutes=20)))
         disabled = {**self.settings_values, "MCP_OAUTH_GUEST_ISSUER_ENABLED": False}
         with self.assertRaises(GuestTokenIssuanceError):
             issue_guest_access_token("A" * 32, client_id=CLIENT_ID, settings_values=disabled, handoff_consumer=consumer)
