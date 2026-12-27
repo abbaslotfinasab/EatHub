@@ -11,7 +11,6 @@ from rest_framework.views import APIView
 
 from accounts.tenant_context import BusinessAccessDenied, resolve_tenant_context
 from capabilities.confirmation import ConfirmationEvidenceService
-from capabilities.confirmation_execution import DjangoConfirmationExecutor
 from capabilities.models import ConfirmationChallenge, IdempotencyRecord
 from capabilities.types import (
     ActorContext,
@@ -73,25 +72,41 @@ def _trusted_context(*, request, challenge):
     )
 
 
-def _build_confirmation_dispatcher():
-    """Compose only the explicitly reviewed, confirmation-capable writes."""
+def _build_confirmation_dispatcher(capability_id: str):
+    """Compose only the exact capability bound to the approved challenge."""
     from capabilities.django_composition import build_django_capability_dispatcher
-    from capabilities.registry import CapabilityRegistry
-    from accounts.capabilities.business_profile_update import (
-        build_business_profile_update_capability_registry,
-    )
-    from products.capabilities.orders_update_status import (
-        build_restaurant_member_order_status_update_registry,
-    )
-
-    registry = CapabilityRegistry()
-    for source in (
-        build_restaurant_member_order_status_update_registry(),
-        build_business_profile_update_capability_registry(),
-    ):
-        for definition in source.definitions():
-            registry.register(definition)
+    if capability_id == "orders.update_status":
+        from products.capabilities.orders_update_status import build_restaurant_member_order_status_update_registry
+        registry = build_restaurant_member_order_status_update_registry()
+    elif capability_id == "businesses.update_profile":
+        from accounts.capabilities.business_profile_update import build_business_profile_update_capability_registry
+        registry = build_business_profile_update_capability_registry()
+    else:
+        raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This confirmation cannot be executed through this endpoint.")
     return build_django_capability_dispatcher(registry=registry)
+
+
+def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
+    """Execute only the immutable server-stored payload under fresh trusted context."""
+    supported_purposes = {
+        ("orders.update_status", "1.0.0"): "restaurant_order_management",
+        ("businesses.update_profile", "1.0.0"): "business_profile_management",
+    }
+    purpose = supported_purposes.get((challenge.capability_id, challenge.capability_version))
+    if not isinstance(challenge.execution_payload, dict) or not challenge.idempotency_key or purpose is None:
+        raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This confirmation cannot be executed through this endpoint.")
+    from capabilities.confirmation_execution import DjangoConfirmationExecutor
+    context = ExecutionContext(
+        actor=actor, tenant=tenant, channel="mcp_confirmation",
+        disclosure_purpose=purpose, request_id=uuid.uuid4().hex,
+        correlation_id=uuid.uuid4().hex, idempotency_key=challenge.idempotency_key,
+    )
+    return DjangoConfirmationExecutor().execute(
+        dispatcher=_build_confirmation_dispatcher(challenge.capability_id),
+        locator=locator, capability_id=challenge.capability_id,
+        version=challenge.capability_version, input_data=challenge.execution_payload,
+        context=context,
+    )
 
 
 _COMPLETED_ORDER_STATUSES = frozenset({
@@ -138,13 +153,12 @@ def _completed_business_profile_result(*, challenge, actor, tenant):
         f"{challenge.capability_id}@{challenge.capability_version}:"
         f"{actor.actor_id}:{tenant.business_id}:no-session"
     )
-    record = IdempotencyRecord.objects.filter(
-        scope=scope,
-        key=challenge.idempotency_key,
-    ).first()
+    try:
+        record = IdempotencyRecord.objects.get(scope=scope, key=challenge.idempotency_key)
+    except IdempotencyRecord.DoesNotExist:
+        return None
     if (
-        record is None
-        or record.completed_at is None
+        record.completed_at is None
         or record.fingerprint != challenge.input_digest
         or not isinstance(record.result, dict)
         or set(record.result) != {"business_id", "updated"}
@@ -196,13 +210,12 @@ def _completed_execution_result(*, challenge, actor, tenant):
         f"{challenge.capability_id}@{challenge.capability_version}:"
         f"{actor.actor_id}:{tenant.business_id}:no-session"
     )
-    record = IdempotencyRecord.objects.filter(
-        scope=scope,
-        key=challenge.idempotency_key,
-    ).first()
+    try:
+        record = IdempotencyRecord.objects.get(scope=scope, key=challenge.idempotency_key)
+    except IdempotencyRecord.DoesNotExist:
+        return None
     if (
-        record is None
-        or record.completed_at is None
+        record.completed_at is None
         or record.fingerprint != challenge.input_digest
         or not isinstance(record.result, dict)
         or set(record.result) != {"id", "status"}
@@ -265,39 +278,8 @@ class ConfirmationChallengeAPIView(APIView):
                 authenticated_actor=actor,
                 tenant=tenant,
             )
-            supported_purposes = {
-                ("orders.update_status", "1.0.0"): "restaurant_order_management",
-                ("businesses.update_profile", "1.0.0"): "business_profile_management",
-            }
-            disclosure_purpose = supported_purposes.get(
-                (approved.capability_id, approved.capability_version)
-            )
-            if (
-                disclosure_purpose is None
-                or not isinstance(approved.execution_payload, dict)
-                or not approved.idempotency_key
-            ):
-                raise CapabilityError(
-                    "CONFIRMATION_EXECUTION_UNSUPPORTED",
-                    "This confirmation cannot be executed through this endpoint.",
-                )
-
-            context = ExecutionContext(
-                actor=actor,
-                tenant=tenant,
-                channel="mcp_confirmation",
-                disclosure_purpose=disclosure_purpose,
-                request_id=uuid.uuid4().hex,
-                correlation_id=uuid.uuid4().hex,
-                idempotency_key=approved.idempotency_key,
-            )
-            result = DjangoConfirmationExecutor().execute(
-                dispatcher=_build_confirmation_dispatcher(),
-                locator=locator,
-                capability_id=approved.capability_id,
-                version=approved.capability_version,
-                input_data=approved.execution_payload,
-                context=context,
+            result = _execute_approved_challenge(
+                locator=locator, challenge=approved, actor=actor, tenant=tenant,
             )
         except CapabilityError as exc:
             response = Response({"code": exc.code, "detail": exc.message}, status=_error_status(exc))
