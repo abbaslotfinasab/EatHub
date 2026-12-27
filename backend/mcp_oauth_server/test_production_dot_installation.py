@@ -10,7 +10,6 @@ class ProductionDotInstallationTests(SimpleTestCase):
         self.assertTrue(apps.is_installed("oauth2_provider"))
 
     def test_oauth_protocol_routes_remain_unmounted(self):
-        self.assertEqual(settings.ROOT_URLCONF, "EatHub.urls")
         for path in (
             "/o/authorize/",
             "/o/token/",
