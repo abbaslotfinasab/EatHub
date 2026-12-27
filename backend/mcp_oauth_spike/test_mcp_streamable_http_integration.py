@@ -1,4 +1,3 @@
-import os
 """Real DOT bearer through MCP Streamable HTTP into CapabilityDispatcher.
 
 Isolated OAuth-only integration test. The app binds loopback and is assembled
