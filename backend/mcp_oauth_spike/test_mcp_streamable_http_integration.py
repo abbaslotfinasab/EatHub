@@ -5,6 +5,8 @@ inside the test; no public JWKS/MCP route or production ASGI wiring is added.
 """
 from __future__ import annotations
 
+import os
+
 import base64
 import hashlib
 import secrets
