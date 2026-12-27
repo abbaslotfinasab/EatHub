@@ -6,6 +6,8 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from mcp_oauth_server.signing import SigningKey, load_active_signing_key
+
 from mcp_runtime.guest_issuance import (
     DEFAULT_MAX_LIFETIME_SECONDS,
     GUEST_MENU_SCOPE,
@@ -169,11 +171,11 @@ class GuestTokenSigningTests(TestCase):
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
         claims = self.build()
-        token = sign_guest_access_token(
-            claims,
+        signing_key = load_active_signing_key(
             private_key_pem=private_pem,
             key_id="guest-signing-key-2026-01",
         )
+        token = sign_guest_access_token(claims, signing_key=signing_key)
 
         class StaticJwksResolver:
             def get_signing_key_from_jwt(self, supplied_token):
@@ -234,12 +236,14 @@ class GuestTokenSigningTests(TestCase):
                 expected_audience=AUDIENCE,
             )
 
-    def test_signer_rejects_missing_key_and_invalid_key_id(self):
+    def test_signer_rejects_unvalidated_or_malformed_persisted_key(self):
         claims = self.build()
-        for key, key_id in (("", "key-1"), ("not-a-private-key", "key-1"), ("unused", "")):
-            with self.subTest(key=key, key_id=key_id), self.assertRaises(GuestTokenIssuanceError):
-                sign_guest_access_token(
-                    claims,
-                    private_key_pem=key,
-                    key_id=key_id,
-                )
+        with self.assertRaises(GuestTokenIssuanceError):
+            sign_guest_access_token(claims, signing_key=None)
+        with self.assertRaises(GuestTokenIssuanceError):
+            sign_guest_access_token(claims, signing_key=object())
+
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        malformed = SigningKey(key_id="", private_key=private_key)
+        with self.assertRaises(GuestTokenIssuanceError):
+            sign_guest_access_token(claims, signing_key=malformed)
