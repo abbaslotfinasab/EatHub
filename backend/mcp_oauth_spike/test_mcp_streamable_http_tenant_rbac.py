@@ -1,3 +1,4 @@
+import os
 """Real DOT bearer through MCP Streamable HTTP into tenant-scoped orders.list.
 
 Exercises live Membership + RolePermission resolution and canonical dispatcher
@@ -97,7 +98,7 @@ class _RateLimiter:
 
 
 @skipUnless(
-    importlib.util.find_spec("oauth2_provider") is not None,
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
     "OAuth spike dependencies are installed only in the isolated OAuth CI job.",
 )
 class RealDotMcpTenantRbacTests(TransactionTestCase):
