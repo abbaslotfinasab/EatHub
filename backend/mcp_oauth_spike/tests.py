@@ -221,6 +221,20 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             with self.assertRaises(FatalClientError):
                 issue_member_access_token(self.token, self.request, now=self.now)
 
+    def test_removed_granular_client_scope_cannot_be_reissued_on_refresh(self):
+        from oauthlib.oauth2.rfc6749.errors import FatalClientError
+        from django.test import override_settings
+        from mcp_oauth_spike.jwt_issuer import issue_member_access_token
+
+        self.token["scope"] = "business:create"
+        with override_settings(
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={
+                "public-client-123": ("eathub:mcp:read",),
+            }
+        ):
+            with self.assertRaises(FatalClientError):
+                issue_member_access_token(self.token, self.request, now=self.now)
+
     def test_disabled_client_cannot_receive_member_access_token(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
         from django.test import override_settings
@@ -541,6 +555,32 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         error = parse_qs(urlparse(response["Location"]).query)
         self.assertEqual(error.get("error"), ["invalid_scope"])
         self.assertEqual(error.get("state"), ["client-scope-policy-state"])
+
+    def test_member_client_cannot_request_unprovisioned_business_write_scope(self):
+        from django.test import override_settings
+        from urllib.parse import parse_qs, urlparse
+
+        verifier, challenge = self._pkce_pair()
+        params = {
+            "response_type": "code",
+            "client_id": self.application.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "business:profile:update",
+            "state": "unprovisioned-business-scope",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": "https://mcp.eathub.example",
+        }
+        with override_settings(
+            MCP_OAUTH_CLIENT_SCOPE_POLICY={
+                self.application.client_id: ("eathub:mcp:read",),
+            }
+        ):
+            response = self.client.get("/o/authorize/", params)
+        self.assertEqual(response.status_code, 302)
+        error = parse_qs(urlparse(response["Location"]).query)
+        self.assertEqual(error.get("error"), ["invalid_scope"])
+        self.assertEqual(error.get("state"), ["unprovisioned-business-scope"])
 
     def test_unregistered_redirect_uri_is_rejected(self):
         params = {
