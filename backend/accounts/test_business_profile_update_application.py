@@ -68,6 +68,7 @@ class UpdateBusinessProfileTests(UnitTestCase):
         )
 
         self.use_case.execute(
+            actor_id=9,
             business_id=41,
             logo_path="uploads/businesses/logos/7/current.png",
         )
@@ -140,6 +141,7 @@ class DjangoBusinessProfileUpdateRepositoryTests(TestCase):
         self.first.save(update_fields=["logo"])
 
         result = self.repository.update_profile(
+            actor_id=self.owner.pk,
             business_id=self.first.pk,
             changes={"logo_path": new_path},
         )
