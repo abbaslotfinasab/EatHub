@@ -1,4 +1,3 @@
-import os
 """Real DOT -> RS256/JWK validation -> online revocation -> MCP identity integration.
 
 Runs only under the isolated OAuth spike settings. The signing key and JWK are
@@ -8,7 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import importlib.util
+import os
 import secrets
 from unittest import skipUnless
 
