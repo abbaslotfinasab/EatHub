@@ -2,7 +2,6 @@ import base64
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest import TestCase
 from unittest.mock import Mock
 
 import jwt
@@ -10,7 +9,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.test import override_settings
+from django.test import TestCase, override_settings
 
 from mcp_oauth_server.persisted_keys import (
     load_active_signing_key_from_store,
