@@ -65,7 +65,7 @@ class BusinessProfileUpdateCapabilityTests(TestCase):
         self.assertEqual(definition.rate_limit_class, RATE_LIMIT_CLASS)
 
     def test_policy_requires_live_owner_permission_and_tenant(self):
-        CapabilityPolicy().authorize(self.definition, context(), {"name": "New name"}, require_confirmation=False)
+        CapabilityPolicy().authorize(self.definition, context(), {"name": "New name"}, require_confirmation=False, allow_confirmation_only=True)
         with self.assertRaises(CapabilityError) as denied:
             CapabilityPolicy().authorize(
                 self.definition,
