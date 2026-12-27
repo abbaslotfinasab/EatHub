@@ -8,7 +8,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from accounts.tenant_context import BusinessAccessDenied
 from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorType, CapabilityError
+from capabilities.types import ActorType, CapabilityError, payload_digest
 
 
 LOCATOR = "a" * 43
@@ -30,6 +30,7 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
             capability_version="1.0.0",
             operation_summary={"title": "Update order", "status": "ready"},
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             approved_at=timezone.now(),
         )
