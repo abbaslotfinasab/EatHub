@@ -26,9 +26,14 @@ from mcp_oauth_server.persisted_keys import (
 )
 
 
-# This issuer is intentionally member-only. Guest TableSession tokens use
-# their separate constrained issuer; no write capability is currently approved.
-MEMBER_ALLOWED_SCOPES = frozenset({"eathub:mcp:read"})
+# This issuer is intentionally member-only. Each write scope is capability-
+# specific and still requires explicit per-client provisioning; generic write
+# and guest scopes remain forbidden.
+MEMBER_ALLOWED_SCOPES = frozenset({
+    "eathub:mcp:read",
+    "business:create",
+    "business:profile:update",
+})
 
 
 def _https_uri(value, label):
@@ -90,9 +95,9 @@ def issue_member_access_token(token, request, *, now=None):
     if (
         not isinstance(scope, str)
         or len(scope.split()) != 1
-        or frozenset(scope.split()) != MEMBER_ALLOWED_SCOPES
+        or scope not in MEMBER_ALLOWED_SCOPES
     ):
-        raise FatalClientError("The approved OAuth scope set is not permitted for a member.")
+        raise FatalClientError("The requested member OAuth scope is not permitted.")
 
     # Re-check the current client policy at signing time, including refresh.
     # A scope removed from a client must not survive merely because an older
