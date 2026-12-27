@@ -53,10 +53,10 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_METHOD"])
         self.assertTrue(provider["COMPLIANT_BCP_RFC9700_PKCE_REQUIRED"])
 
-    def test_oauth_server_publishes_only_member_read_scope(self):
+    def test_oauth_server_publishes_only_reviewed_granular_member_scopes(self):
         self.assertEqual(
             set(settings.OAUTH2_PROVIDER["SCOPES"]),
-            {"eathub:mcp:read"},
+            {"eathub:mcp:read", "business:create", "business:profile:update"},
         )
         self.assertNotIn("eathub:menu:search", settings.OAUTH2_PROVIDER["SCOPES"])
         self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
@@ -78,7 +78,11 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             MCP_OAUTH_PERSISTED_SIGNING_ENABLED=True,
             MCP_OAUTH_CLIENT_ENABLED={"public-client-123": True},
             MCP_OAUTH_CLIENT_SCOPE_POLICY={
-                "public-client-123": ("eathub:mcp:read",),
+                "public-client-123": (
+                    "eathub:mcp:read",
+                    "business:create",
+                    "business:profile:update",
+                ),
             },
         )
         self._override.enable()
@@ -244,28 +248,30 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
                 with self.assertRaises(FatalClientError):
                     issue_member_access_token(self.token, self.request, now=self.now)
 
-    def test_member_issuer_accepts_only_the_explicit_read_scope(self):
+    def test_member_issuer_accepts_each_explicit_granular_scope_individually(self):
         from unittest.mock import patch
         from cryptography.hazmat.primitives.asymmetric import rsa
         from mcp_oauth_server.signing import SigningKey
         from mcp_oauth_spike.jwt_issuer import issue_member_access_token
 
-        self.token["scope"] = "eathub:mcp:read"
         signing_key = SigningKey(
             "ci-test-key",
             rsa.generate_private_key(public_exponent=65537, key_size=2048),
         )
-        with (
-            patch(
-                "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
-                return_value=signing_key,
-            ),
-            patch("mcp_oauth_spike.jwt_issuer.sign_access_token", return_value="signed.jwt"),
-        ):
-            self.assertEqual(
-                issue_member_access_token(self.token, self.request, now=self.now),
-                "signed.jwt",
-            )
+        for scope in ("eathub:mcp:read", "business:create", "business:profile:update"):
+            with self.subTest(scope=scope):
+                self.token["scope"] = scope
+                with (
+                    patch(
+                        "mcp_oauth_spike.jwt_issuer.load_active_signing_key_from_store",
+                        return_value=signing_key,
+                    ),
+                    patch("mcp_oauth_spike.jwt_issuer.sign_access_token", return_value="signed.jwt"),
+                ):
+                    self.assertEqual(
+                        issue_member_access_token(self.token, self.request, now=self.now),
+                        "signed.jwt",
+                    )
 
     def test_rejects_non_https_resource_and_issuer(self):
         from oauthlib.oauth2.rfc6749.errors import FatalClientError
@@ -448,14 +454,14 @@ class AuthorizationCodePKCEFlowTests(TestCase):
         challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
         return verifier, challenge
 
-    def _authorization_code(self, *, challenge=None, method="S256", resource="https://mcp.eathub.example"):
+    def _authorization_code(self, *, challenge=None, method="S256", resource="https://mcp.eathub.example", scope="eathub:mcp:read"):
         from urllib.parse import parse_qs, urlparse
 
         params = {
             "response_type": "code",
             "client_id": self.application.client_id,
             "redirect_uri": self.redirect_uri,
-            "scope": "eathub:mcp:read",
+            "scope": scope,
             "state": "csrf-resistant-state",
             "resource": resource,
         }
@@ -484,6 +490,37 @@ class AuthorizationCodePKCEFlowTests(TestCase):
             },
         )
 
+
+
+    def test_authorization_code_and_refresh_support_each_provisioned_granular_scope(self):
+        import jwt
+
+        for scope in ("business:create", "business:profile:update"):
+            with self.subTest(scope=scope):
+                verifier, challenge = self._pkce_pair()
+                code = self._authorization_code(challenge=challenge, scope=scope)
+                response = self._exchange_code(code, verifier)
+                self.assertEqual(response.status_code, 200, response.content.decode("utf-8", errors="replace"))
+                payload = response.json()
+                claims = jwt.decode(
+                    payload["access_token"],
+                    self.public_pem,
+                    algorithms=["RS256"],
+                    audience="https://mcp.eathub.example",
+                    issuer="https://auth.eathub.example/o",
+                )
+                self.assertEqual(claims["scope"], scope)
+
+                rotated = self._refresh_access_token(payload["refresh_token"])
+                self.assertEqual(rotated.status_code, 200, rotated.content.decode("utf-8", errors="replace"))
+                rotated_claims = jwt.decode(
+                    rotated.json()["access_token"],
+                    self.public_pem,
+                    algorithms=["RS256"],
+                    audience="https://mcp.eathub.example",
+                    issuer="https://auth.eathub.example/o",
+                )
+                self.assertEqual(rotated_claims["scope"], scope)
 
     def test_member_client_cannot_request_guest_scope(self):
         from urllib.parse import parse_qs, urlparse
