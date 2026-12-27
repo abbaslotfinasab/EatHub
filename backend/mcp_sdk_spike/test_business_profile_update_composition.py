@@ -1,6 +1,7 @@
 from unittest import TestCase
 from accounts.capabilities.business_profile_update import VERSION
 from capabilities.schema_validation import JsonSchema202012Validator
+from capabilities.types import CapabilityError
 from mcp_sdk_spike.business_profile_update_composition import (
     BUSINESS_PROFILE_UPDATE_PUBLICATION_ALLOWLIST,
     build_business_profile_update_mcp_capability_adapter,
@@ -56,7 +57,7 @@ class BusinessProfileUpdateMcpCompositionTests(TestCase):
             {"title": "Empty profile", "changes": {}},
             {"title": "Mixed summary", "order_id": 17, "target_status": "ready", "changes": {"name": "X"}},
         ):
-            with self.subTest(operation=operation), self.assertRaises(Exception):
+            with self.subTest(operation=operation), self.assertRaises(CapabilityError):
                 validator.validate({**base, "operation": operation}, _PENDING_CONFIRMATION_OUTPUT_SCHEMA)
 
     def test_factory_requires_explicit_confirmation_and_rate_limit_dependencies(self):
