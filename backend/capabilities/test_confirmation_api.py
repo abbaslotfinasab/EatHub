@@ -150,6 +150,7 @@ class ConfirmedChallengeExecutionCompositionTests(APITestCase):
         self.tenant = TenantContext(business_id="7")
         self.challenge = SimpleNamespace(
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             capability_id="orders.update_status",
             capability_version="1.0.0",
