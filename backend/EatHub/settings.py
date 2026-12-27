@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     "table_context.apps.TableContextConfig",
     'rest_framework_simplejwt.token_blacklist',
     "corsheaders",
+    "oauth2_provider",
     'core',
     'products',
     'customer.apps.CustomerConfig',

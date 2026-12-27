@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import importlib.util
+import os
 import json
 import ssl
 import tempfile
@@ -88,7 +88,7 @@ class _RateLimiter:
 
 
 @skipUnless(
-    importlib.util.find_spec("oauth2_provider") is not None,
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
     "OAuth spike dependencies are installed only in the isolated OAuth CI job.",
 )
 class RealDotMcpLiveJwksTenantRbacTests(TransactionTestCase):

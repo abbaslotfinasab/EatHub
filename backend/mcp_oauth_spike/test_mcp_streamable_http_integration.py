@@ -5,6 +5,8 @@ inside the test; no public JWKS/MCP route or production ASGI wiring is added.
 """
 from __future__ import annotations
 
+import os
+
 import base64
 import hashlib
 import secrets
@@ -94,7 +96,7 @@ class _RateLimiter:
 
 
 @skipUnless(
-    __import__("importlib").util.find_spec("oauth2_provider") is not None,
+    os.environ.get("DJANGO_SETTINGS_MODULE") == "EatHub.settings_mcp_oauth_spike",
     "OAuth spike dependencies are installed only in the isolated OAuth CI job.",
 )
 class RealDotMcpStreamableHttpTests(TransactionTestCase):
