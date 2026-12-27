@@ -1,9 +1,10 @@
 from django.apps import apps
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.urls import Resolver404, resolve
 
 
+@override_settings(ROOT_URLCONF="EatHub.urls")
 class ProductionDotInstallationTests(SimpleTestCase):
     def test_dot_app_is_installed_in_shared_deployment_settings(self):
         self.assertIn("oauth2_provider", settings.INSTALLED_APPS)
