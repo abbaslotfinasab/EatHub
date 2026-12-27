@@ -1,4 +1,3 @@
-import os
 """Real DOT PKCE bearer through HTTPS JWKS and MCP HTTP into tenant/RBAC.
 
 The test-only JWKS origin and MCP server bind to loopback. It exercises live
@@ -10,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import importlib.util
+import os
 import json
 import ssl
 import tempfile
