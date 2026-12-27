@@ -110,7 +110,7 @@ class PersistedGuestIssuerIntegrationTests(TestCase):
 
     def test_rejects_missing_persisted_key_before_consuming_handoff(self):
         invalid = {**self.settings_values, "MCP_OAUTH_GUEST_SIGNING_KEY_ID": ""}
-        consumer = Mock(return_value=self.binding)
+        consumer = Mock(return_value=Binding(987, self.now + timedelta(minutes=20)))
         with self.assertRaises(GuestTokenIssuanceError):
             issue_guest_access_token("A" * 32, client_id=CLIENT_ID, settings_values=invalid, handoff_consumer=consumer)
         consumer.assert_not_called()
