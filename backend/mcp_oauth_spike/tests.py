@@ -82,6 +82,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
                     "eathub:mcp:read",
                     "business:create",
                     "business:profile:update",
+                    "employees:deactivate",
                 ),
             },
         )
@@ -273,7 +274,7 @@ class RFC9068MemberTokenConstructionTests(SimpleTestCase):
             "ci-test-key",
             rsa.generate_private_key(public_exponent=65537, key_size=2048),
         )
-        for scope in ("eathub:mcp:read", "business:create", "business:profile:update"):
+        for scope in ("eathub:mcp:read", "business:create", "business:profile:update", "employees:deactivate"):
             with self.subTest(scope=scope):
                 self.token["scope"] = scope
                 with (
@@ -426,6 +427,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
                     "eathub:mcp:read",
                     "business:create",
                     "business:profile:update",
+                    "employees:deactivate",
                 ),
             }
         )
@@ -514,7 +516,7 @@ class AuthorizationCodePKCEFlowTests(TestCase):
     def test_authorization_code_and_refresh_support_each_provisioned_granular_scope(self):
         import jwt
 
-        for scope in ("business:create", "business:profile:update"):
+        for scope in ("business:create", "business:profile:update", "employees:deactivate"):
             with self.subTest(scope=scope):
                 verifier, challenge = self._pkce_pair()
                 code = self._authorization_code(challenge=challenge, scope=scope)
