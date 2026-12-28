@@ -33,9 +33,10 @@ class DjangoEmployeeRoleUpdateRepository:
         if owner_role is None:
             raise EmployeeRoleUpdateDenied()
         permission = Permission.objects.filter(code="employees.update").first()
-        if permission is None or not RolePermission.objects.filter(
+        grant = None if permission is None else RolePermission.objects.select_for_update(of=("self",)).filter(
             role_id=owner_role.pk, permission_id=permission.pk,
-        ).exists():
+        ).first()
+        if grant is None:
             raise EmployeeRoleUpdateDenied()
 
         target = Membership.objects.select_for_update(of=("self",)).filter(
@@ -44,8 +45,12 @@ class DjangoEmployeeRoleUpdateRepository:
         ).first()
         if target is None:
             raise EmployeeRoleUpdateUnavailable()
-        current_role = Role.objects.filter(pk=target.role_id, business_id=business_id).first()
-        new_role = Role.objects.filter(pk=role_id, business_id=business_id).first()
+        current_role = Role.objects.select_for_update(of=("self",)).filter(
+            pk=target.role_id, business_id=business_id,
+        ).first()
+        new_role = Role.objects.select_for_update(of=("self",)).filter(
+            pk=role_id, business_id=business_id,
+        ).first()
         if current_role is None or current_role.code == "OWNER":
             raise EmployeeRoleUpdateDenied()
         if new_role is None or new_role.code == "OWNER":
