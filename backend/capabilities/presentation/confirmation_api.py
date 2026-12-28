@@ -75,7 +75,10 @@ def _trusted_context(*, request, challenge):
 def _build_confirmation_dispatcher(capability_id: str):
     """Compose only the exact capability bound to the approved challenge."""
     from capabilities.django_composition import build_django_capability_dispatcher
-    if capability_id == "orders.update_status":
+    if capability_id == "orders.create_for_business":
+        from products.capabilities.orders_create import build_restaurant_member_order_create_registry
+        registry = build_restaurant_member_order_create_registry()
+    elif capability_id == "orders.update_status":
         from products.capabilities.orders_update_status import build_restaurant_member_order_status_update_registry
         registry = build_restaurant_member_order_status_update_registry()
     elif capability_id == "businesses.update_profile":
@@ -98,6 +101,7 @@ def _build_confirmation_dispatcher(capability_id: str):
 def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
     """Execute only the immutable server-stored payload under fresh trusted context."""
     supported_purposes = {
+        ("orders.create_for_business", "1.0.0"): "restaurant_order_management",
         ("orders.update_status", "1.0.0"): "restaurant_order_management",
         ("businesses.update_profile", "1.0.0"): "business_profile_management",
         ("employees.update_role", "1.0.0"): "business_staff_management",
