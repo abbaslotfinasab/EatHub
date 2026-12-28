@@ -1,12 +1,7 @@
 from dataclasses import dataclass
 
-from accounts.application.ports.membership_read_repository import (
-    MembershipReadRepository,
-)
-from accounts.application.tenant_context_read_model import (
-    BusinessTenantSummary,
-    MembershipTenantSummary,
-)
+from accounts.application.ports.membership_read_repository import MembershipReadRepository
+from accounts.application.tenant_context_read_model import BusinessTenantSummary, MembershipTenantSummary
 
 
 @dataclass(frozen=True)
@@ -38,45 +33,23 @@ class TenantContextResolver:
     def resolve(self, *, user_id: int, business_id: int | str | None) -> TenantContext:
         if not business_id:
             raise BusinessContextRequiredError()
-
-        membership = self._membership_repository.get_active_membership(
-            user_id=user_id,
-            business_id=business_id,
-        )
+        membership = self._membership_repository.get_active_membership(user_id=user_id, business_id=business_id)
         if membership is None:
             raise BusinessAccessDeniedError()
-
-        permissions = self._membership_repository.list_role_permission_codes(
-            role_id=membership.role_id,
-        )
+        permissions = self._membership_repository.list_role_permission_codes(role_id=membership.role_id)
         return TenantContext(
-            user_id=user_id,
-            business_id=membership.business_id,
-            membership_id=membership.id,
-            role_id=membership.role_id,
-            role_code=membership.role_code,
-            permissions=permissions,
-            business=membership.business,
-            membership=membership,
+            user_id=user_id, business_id=membership.business_id, membership_id=membership.id,
+            role_id=membership.role_id, role_code=membership.role_code, permissions=permissions,
+            business=membership.business, membership=membership,
         )
 
     def list_active_memberships(
-        self, *, user_id: int, limit: int
+        self, *, user_id: int, limit: int, offset: int = 0
     ) -> tuple[MembershipTenantSummary, ...]:
-        return self._membership_repository.list_active_memberships(
-            user_id=user_id,
-            limit=limit,
-        )
+        return self._membership_repository.list_active_memberships(user_id=user_id, limit=limit, offset=offset)
 
-    def get_active_membership(
-        self, *, user_id: int, business_id: int | str
-    ) -> MembershipTenantSummary | None:
-        return self._membership_repository.get_active_membership(
-            user_id=user_id,
-            business_id=business_id,
-        )
+    def get_active_membership(self, *, user_id: int, business_id: int | str) -> MembershipTenantSummary | None:
+        return self._membership_repository.get_active_membership(user_id=user_id, business_id=business_id)
 
     def list_role_permission_codes(self, *, role_id: int) -> tuple[str, ...]:
-        return self._membership_repository.list_role_permission_codes(
-            role_id=role_id,
-        )
+        return self._membership_repository.list_role_permission_codes(role_id=role_id)
