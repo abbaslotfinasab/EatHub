@@ -104,7 +104,10 @@ class ConcurrentOwnerDeactivationTests(TransactionTestCase):
         self.owner_b = User.objects.create_user(email="concurrent-owner-b@example.test", password="test-password", name="B", number="deact-6")
         self.membership_a = Membership.objects.create(user=self.owner_a, business=self.business, role=self.owner_role, is_active=True)
         self.membership_b = Membership.objects.create(user=self.owner_b, business=self.business, role=self.owner_role, is_active=True)
-        permission = Permission.objects.get(code="employees.deactivate")
+        # TransactionTestCase flushes migrated reference rows before each test.
+        permission, _ = Permission.objects.get_or_create(
+            code="employees.deactivate", defaults={"name": "Deactivate Employee Memberships"},
+        )
         RolePermission.objects.get_or_create(role=self.owner_role, permission=permission)
 
     def test_concurrent_mutual_owner_deactivation_never_removes_both_owners(self):
