@@ -72,7 +72,7 @@ class BusinessMenuMutationCapabilityTests(TestCase):
 
     def test_input_contracts_reject_tenant_authority_and_bound_nested_items(self):
         cases = {
-            "menus.create": {"name": "Lunch", "items": [{"name": "Soup", "price": 12.5}]},
+            "menus.create": {"name": "Lunch", "category": "Food", "items": [{"name": "Soup", "price": 12.5}]},
             "menus.update": {"menu_id": 17, "name": "Dinner"},
             "menus.delete": {"menu_id": 17},
             "menus.create_item": {"menu_id": 17, "name": "Soup", "price": 12.5},
