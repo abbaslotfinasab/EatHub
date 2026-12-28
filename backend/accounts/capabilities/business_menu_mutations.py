@@ -33,7 +33,7 @@ _ITEM_FIELDS = {
 _MENU_ITEM_UPDATE_FIELDS = {
     **_ITEM_FIELDS,
     "name": {"type": "string", "minLength": 1, "maxLength": 120},
-    "price": {"type": "number", "minimum": 0},
+    "price": _ITEM_FIELDS["price"],
 }
 
 def _object(properties, required=()):
@@ -142,12 +142,12 @@ def build_business_menu_mutation_capability_registry() -> CapabilityRegistry:
     _register(registry, capability_id="menus.create", summary="Create a menu",
         description="Propose a new menu and its initial items for the authenticated business. EatHub confirmation is required before execution.",
         permission="products.create",
-        input_schema=_object({**_MENU_FIELDS, "items": {"type": "array", "minItems": 1, "maxItems": 100, "items": _object(_ITEM_FIELDS, ("name", "price"))}}, ("name", "items")),
+        input_schema=_object({**_MENU_FIELDS, "items": {"type": "array", "minItems": 1, "maxItems": 100, "items": _object(_ITEM_FIELDS, ("name", "price"))}}, ("name", "category", "items")),
         handler=create_menu)
     _register(registry, capability_id="menus.update", summary="Update a menu",
         description="Propose changes to a menu in the authenticated business. EatHub confirmation is required before execution.",
         permission="products.update",
-        input_schema=_object({"menu_id": {"type": "integer", "minimum": 1}, **_MENU_FIELDS,
+        input_schema={**_object({"menu_id": {"type": "integer", "minimum": 1}, **_MENU_FIELDS,
             "items": {"type": "array", "maxItems": 100, "items": {
                 "type": "object", "additionalProperties": False,
                 "properties": {"id": {"type": "integer", "minimum": 1}, **_MENU_ITEM_UPDATE_FIELDS},
@@ -155,7 +155,7 @@ def build_business_menu_mutation_capability_registry() -> CapabilityRegistry:
                     {"required": ["id"]},
                     {"required": ["name", "price"], "not": {"required": ["id"]}},
                 ],
-            }}}, ("menu_id",)),
+            }}}, ("menu_id",)), "minProperties": 2},
         handler=update_menu)
     _register(registry, capability_id="menus.delete", summary="Delete a menu",
         description="Propose deletion of a menu in the authenticated business. EatHub confirmation is required before execution.",
@@ -170,12 +170,12 @@ def build_business_menu_mutation_capability_registry() -> CapabilityRegistry:
     _register(registry, capability_id="menus.update_item", summary="Update a menu item",
         description="Propose changes to a menu item in the authenticated business. EatHub confirmation is required before execution.",
         permission="products.update",
-        input_schema=_object({"item_id": {"type": "integer", "minimum": 1}, **{
+        input_schema={**_object({"item_id": {"type": "integer", "minimum": 1}, **{
             "product_id": _ITEM_FIELDS["product_id"], "recipe_id": _ITEM_FIELDS["recipe_id"],
             "name": _ITEM_FIELDS["name"], "description": _ITEM_FIELDS["description"],
             "price": _ITEM_FIELDS["price"], "image_url": _ITEM_FIELDS["image_url"],
             "is_available": _ITEM_FIELDS["is_available"],
-        }}, ("item_id",)),
+        }}, ("item_id",)), "minProperties": 2},
         handler=update_item)
     _register(registry, capability_id="menus.delete_item", summary="Delete a menu item",
         description="Propose deletion of a menu item in the authenticated business. EatHub confirmation is required before execution.",
