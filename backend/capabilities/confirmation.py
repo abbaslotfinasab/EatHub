@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+from decimal import Decimal, InvalidOperation
 from datetime import timedelta
 
 from django.db import transaction
@@ -39,15 +40,15 @@ _MENU_FIELDS = {
     "name": ("string", 120),
     "category": ("string", 120),
     "description": ("nullable_string", 2000),
-    "sort_order": ("nullable_integer", None),
-    "is_active": ("nullable_boolean", None),
+    "sort_order": ("integer", None),
+    "is_active": ("boolean", None),
 }
 _MENU_ITEM_FIELDS = {
     "product_id": ("nullable_positive_integer", None),
     "recipe_id": ("nullable_positive_integer", None),
     "name": ("string", 120),
     "description": ("nullable_string", 2000),
-    "price": ("number", None),
+    "price": ("money", None),
     "image_url": ("nullable_string", 500),
     "is_available": ("boolean", None),
 }
@@ -56,6 +57,20 @@ _MENU_ITEM_UPDATE_FIELDS = {
     if key not in {"name", "price"}
 }
 _MENU_ITEM_UPDATE_FIELDS.update({"name": ("string", 120), "price": ("number", None)})
+
+
+def _is_valid_menu_price(value) -> bool:
+    if type(value) not in (int, float):
+        return False
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return False
+    return (
+        amount.is_finite()
+        and Decimal("0") <= amount <= Decimal("99999999.99")
+        and amount.as_tuple().exponent >= -2
+    )
 
 
 def _validate_menu_fields(values: dict, fields: dict) -> dict:
@@ -73,7 +88,7 @@ def _validate_menu_fields(values: dict, fields: dict) -> dict:
             or (kind == "nullable_positive_integer" and (value is None or (type(value) is int and value > 0)))
             or (kind == "boolean" and type(value) is bool)
             or (kind == "nullable_boolean" and (value is None or type(value) is bool))
-            or (kind == "number" and type(value) in (int, float) and value >= 0 and value != float("inf") and value == value)
+            or (kind == "money" and _is_valid_menu_price(value))
         )
         if not valid:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
