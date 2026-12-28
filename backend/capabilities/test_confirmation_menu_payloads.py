@@ -12,6 +12,7 @@ class ConfirmedMenuPayloadTests(TestCase):
         cases = {
             "menus.create": {
                 "name": "Lunch",
+                "category": "Food",
                 "items": [{"name": "Soup", "price": 12.5}],
             },
             "menus.update": {"menu_id": 12, "name": "Dinner"},
@@ -99,7 +100,8 @@ class ConfirmedMenuPayloadTests(TestCase):
         invalid = (
             ("menus.create", {
                 "name": "Lunch",
-                "category": None,
+                "category": "Food",
+                "sort_order": None,
                 "items": [{"name": "Soup", "price": 5}],
             }),
             ("menus.create_item", {
@@ -107,6 +109,22 @@ class ConfirmedMenuPayloadTests(TestCase):
                 "name": "Soup",
                 "price": 5,
                 "image_url": "x" * 501,
+            }),
+            ("menus.create", {
+                "name": "Lunch",
+                "category": "Food",
+                "is_active": None,
+                "items": [{"name": "Soup", "price": 5}],
+            }),
+            ("menus.create_item", {
+                "menu_id": 2,
+                "name": "Soup",
+                "price": 1.239,
+            }),
+            ("menus.create_item", {
+                "menu_id": 2,
+                "name": "Soup",
+                "price": 100000000,
             }),
             ("menus.update_item", {
                 "item_id": 2,
