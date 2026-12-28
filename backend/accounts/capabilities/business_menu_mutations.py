@@ -18,15 +18,15 @@ _MENU_FIELDS = {
     "name": {"type": "string", "minLength": 1, "maxLength": 120},
     "category": {"type": "string", "maxLength": 120},
     "description": {"type": ["string", "null"], "maxLength": 2000},
-    "sort_order": {"type": ["integer", "null"]},
-    "is_active": {"type": ["boolean", "null"]},
+    "sort_order": {"type": "integer"},
+    "is_active": {"type": "boolean"},
 }
 _ITEM_FIELDS = {
     "product_id": {"type": ["integer", "null"], "minimum": 1},
     "recipe_id": {"type": ["integer", "null"], "minimum": 1},
     "name": {"type": "string", "minLength": 1, "maxLength": 120},
     "description": {"type": ["string", "null"], "maxLength": 2000},
-    "price": {"type": "number", "minimum": 0},
+    "price": {"type": "number", "minimum": 0, "maximum": 99999999.99, "multipleOf": 0.01},
     "image_url": {"type": ["string", "null"], "maxLength": 500},
     "is_available": {"type": "boolean"},
 }
