@@ -11,11 +11,12 @@ class ListInvitableRolesTests(TestCase):
     def setUp(self):
         self.resolver = Mock()
         self.repository = Mock()
+        self.repository.is_business_owner_role.return_value = True
         self.service = ListInvitableRoles(tenant_context_resolver=self.resolver, repository=self.repository)
 
     def test_owner_with_live_employee_create_permission_can_list_roles(self):
         self.resolver.resolve.return_value = SimpleNamespace(
-            business_id=12, role_code="OWNER", permissions=(PermissionCode.EMPLOYEES_CREATE.value,),
+            business_id=12, role_id=4, role_code="OWNER", permissions=(PermissionCode.EMPLOYEES_CREATE.value,),
         )
         rows = (SimpleNamespace(role_id=3, name="Cashier", code="CASHIER"),)
         self.repository.list_invitable_roles.return_value = rows
@@ -23,18 +24,30 @@ class ListInvitableRolesTests(TestCase):
         self.assertEqual(actual, rows)
         self.assertFalse(has_more)
         self.resolver.resolve.assert_called_once_with(user_id=7, business_id=12)
+        self.repository.is_business_owner_role.assert_called_once_with(role_id=4, business_id=12)
         self.repository.list_invitable_roles.assert_called_once_with(business_id=12, limit=11, offset=10)
 
     def test_non_owner_is_denied_even_with_permission(self):
         self.resolver.resolve.return_value = SimpleNamespace(
-            business_id=12, role_code="MANAGER", permissions=(PermissionCode.EMPLOYEES_CREATE.value,),
+            business_id=12, role_id=4, role_code="MANAGER", permissions=(PermissionCode.EMPLOYEES_CREATE.value,),
         )
         with self.assertRaises(InvitableRolesAccessDenied):
             self.service.execute(actor_id=7, business_id=12)
+        self.repository.is_business_owner_role.assert_not_called()
         self.repository.list_invitable_roles.assert_not_called()
 
     def test_owner_without_live_permission_is_denied(self):
-        self.resolver.resolve.return_value = SimpleNamespace(business_id=12, role_code="OWNER", permissions=())
+        self.resolver.resolve.return_value = SimpleNamespace(business_id=12, role_id=4, role_code="OWNER", permissions=())
+        with self.assertRaises(InvitableRolesAccessDenied):
+            self.service.execute(actor_id=7, business_id=12)
+        self.repository.is_business_owner_role.assert_not_called()
+        self.repository.list_invitable_roles.assert_not_called()
+
+    def test_global_owner_role_is_denied(self):
+        self.resolver.resolve.return_value = SimpleNamespace(
+            business_id=12, role_id=4, role_code="OWNER", permissions=(PermissionCode.EMPLOYEES_CREATE.value,),
+        )
+        self.repository.is_business_owner_role.return_value = False
         with self.assertRaises(InvitableRolesAccessDenied):
             self.service.execute(actor_id=7, business_id=12)
         self.repository.list_invitable_roles.assert_not_called()
