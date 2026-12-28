@@ -71,9 +71,11 @@ def build_restaurant_member_order_create_capability(*, create_order=None) -> Cap
     def validate(payload, context):
         _trusted_ids(context)
         try:
-            UUID(payload["idempotency_key"])
+            supplied_key = str(UUID(payload["idempotency_key"]))
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise CapabilityError("ORDER_INPUT_INVALID", "A valid order idempotency key is required.") from exc
+        if supplied_key != context.idempotency_key:
+            raise CapabilityError("IDEMPOTENCY_KEY_MISMATCH", "The order key must match the confirmed operation key.")
         if len(payload["items"]) > 100:
             raise CapabilityError("ORDER_INPUT_INVALID", "The order contains too many items.")
 
