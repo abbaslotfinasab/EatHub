@@ -10,6 +10,14 @@ class DjangoInvitableRoleReadRepositoryTests(TestCase):
         self.business = Business.objects.create(name="Invitable Roles Cafe", slug="invitable-roles-cafe", number="invitable-1")
         self.other = Business.objects.create(name="Other Roles Cafe", slug="other-roles-cafe", number="invitable-2")
 
+    def test_business_owner_role_requires_exact_business(self):
+        owner = Role.objects.create(business=self.business, name="Owner", code=RoleCode.OWNER, is_system=True)
+        global_owner = Role.objects.create(business=None, name="Global Owner", code=RoleCode.OWNER, is_system=True)
+        repository = DjangoInvitableRoleReadRepository()
+        self.assertTrue(repository.is_business_owner_role(role_id=owner.pk, business_id=self.business.pk))
+        self.assertFalse(repository.is_business_owner_role(role_id=global_owner.pk, business_id=self.business.pk))
+        self.assertFalse(repository.is_business_owner_role(role_id=owner.pk, business_id=self.other.pk))
+
     def test_filters_to_business_and_excludes_owner(self):
         cashier = Role.objects.create(business=self.business, name="Cashier", code=RoleCode.CASHIER, is_system=True)
         Role.objects.create(business=self.business, name="Owner", code=RoleCode.OWNER, is_system=True)
