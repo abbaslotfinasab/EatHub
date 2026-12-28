@@ -26,7 +26,7 @@ _ITEM_FIELDS = {
     "recipe_id": {"type": ["integer", "null"], "minimum": 1},
     "name": {"type": "string", "minLength": 1, "maxLength": 120},
     "description": {"type": ["string", "null"], "maxLength": 2000},
-    "price": {"type": "number", "minimum": 0, "maximum": 99999999.99, "multipleOf": 0.01},
+    "price": {"type": "number", "minimum": 0, "maximum": 99999999.99},
     "image_url": {"type": ["string", "null"], "maxLength": 500},
     "is_available": {"type": "boolean"},
 }
