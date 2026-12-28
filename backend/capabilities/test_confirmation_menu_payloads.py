@@ -53,7 +53,7 @@ class ConfirmedMenuPayloadTests(TestCase):
             ("menus.create", {"name": "Lunch", "items": [{"name": "Soup"}]}),
         )
         for capability_id, payload in invalid:
-            with self.subTest(capability=capability_id), self.assertRaises(Exception):
+            with self.subTest(capability=capability_id), self.assertRaises(CapabilityError):
                 _canonical_execution_payload(
                     capability_id=capability_id, version="1.0.0", payload=payload,
                 )
@@ -96,12 +96,17 @@ class ConfirmedMenuPayloadTests(TestCase):
         self.assertEqual(item_summary["changes"], {"price": 8.5, "is_available": False})
         self.assertNotIn("business_id", summary)
 
-    def test_model_constraints_reject_nullable_category_and_oversized_image_url(self):
+    def test_model_constraints_reject_null_fields_and_invalid_prices(self):
         invalid = (
             ("menus.create", {
                 "name": "Lunch",
                 "category": "Food",
                 "sort_order": None,
+                "items": [{"name": "Soup", "price": 5}],
+            }),
+            ("menus.create", {
+                "name": "Lunch",
+                "category": None,
                 "items": [{"name": "Soup", "price": 5}],
             }),
             ("menus.create_item", {
