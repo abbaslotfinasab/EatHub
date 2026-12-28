@@ -328,6 +328,7 @@ class ConfirmationEvidenceService:
                 )
             else:
                 operation_summary = _operation_summary(capability_id, canonical_payload)
+            _validate_summary(operation_summary)
             idempotency_key = None
         else:
             if not isinstance(idempotency_key, str) or not idempotency_key:
