@@ -93,7 +93,8 @@ def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
     """Execute only the immutable server-stored payload under fresh trusted context."""
     supported_purposes = {
         ("orders.update_status", "1.0.0"): "restaurant_order_management",
-        ("businesses.update_profile", "1.0.0"): "business_profile_management",\n        ("employees.update_role", "1.0.0"): "business_staff_management",
+        ("businesses.update_profile", "1.0.0"): "business_profile_management",
+        ("employees.update_role", "1.0.0"): "business_staff_management",
     }
     purpose = supported_purposes.get((challenge.capability_id, challenge.capability_version))
     if not isinstance(challenge.execution_payload, dict) or not challenge.idempotency_key or purpose is None:
@@ -206,7 +207,9 @@ def _completed_employee_role_update_result(*, challenge, actor, tenant):
 
 def _completed_execution_result(*, challenge, actor, tenant):
     """Read the already-committed result; never creates or replays execution."""
-    if challenge.capability_id == "employees.update_role":\n        return _completed_employee_role_update_result(challenge=challenge, actor=actor, tenant=tenant)\n    if challenge.capability_id == "businesses.update_profile":
+    if challenge.capability_id == "employees.update_role":
+        return _completed_employee_role_update_result(challenge=challenge, actor=actor, tenant=tenant)
+    if challenge.capability_id == "businesses.update_profile":
         return _completed_business_profile_result(
             challenge=challenge,
             actor=actor,
