@@ -180,22 +180,45 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
     return canonical
 
 
+def _menu_item_operation_summary(item: dict) -> dict:
+    summary = {key: value for key, value in item.items() if key != "image_url"}
+    if "image_url" in item:
+        summary["image_url_changed"] = True
+    return summary
+
+
 def _operation_summary(capability_id: str, payload: dict) -> dict:
     if capability_id == "menus.create":
-        return {"title": "Create menu", "name": payload["name"], "item_count": len(payload["items"])}
+        return {
+            "title": "Create menu",
+            "name": payload["name"],
+            "menu_changes": {key: value for key, value in payload.items() if key not in {"name", "items"}},
+            "items": [_menu_item_operation_summary(item) for item in payload["items"]],
+        }
     if capability_id == "menus.update":
         summary = {"title": "Update menu", "menu_id": payload["menu_id"]}
-        if "name" in payload:
-            summary["name"] = payload["name"]
+        changes = {key: value for key, value in payload.items() if key not in {"menu_id", "items"}}
+        if changes:
+            summary["menu_changes"] = changes
         if "items" in payload:
-            summary["item_count"] = len(payload["items"])
+            summary["items"] = [
+                _menu_item_operation_summary(item) for item in payload["items"]
+            ]
         return summary
     if capability_id == "menus.delete":
         return {"title": "Delete menu", "menu_id": payload["menu_id"]}
     if capability_id == "menus.create_item":
-        return {"title": "Add menu item", "menu_id": payload["menu_id"], "item_name": payload["name"]}
+        return {
+            "title": "Add menu item",
+            "menu_id": payload["menu_id"],
+            "item": _menu_item_operation_summary({k: v for k, v in payload.items() if k != "menu_id"}),
+        }
     if capability_id == "menus.update_item":
-        return {"title": "Update menu item", "item_id": payload["item_id"], "changed_fields": sorted(k for k in payload if k != "item_id")}
+        return {
+            "title": "Update menu item",
+            "item_id": payload["item_id"],
+            "changes": _menu_item_operation_summary({k: v for k, v in payload.items() if k != "item_id"}),
+        }
     if capability_id == "menus.delete_item":
         return {"title": "Delete menu item", "item_id": payload["item_id"]}
     if capability_id == "orders.update_status":
