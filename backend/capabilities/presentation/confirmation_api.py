@@ -81,6 +81,9 @@ def _build_confirmation_dispatcher(capability_id: str):
     elif capability_id == "businesses.update_profile":
         from accounts.capabilities.business_profile_update import build_business_profile_update_capability_registry
         registry = build_business_profile_update_capability_registry()
+    elif capability_id == "employees.update_role":
+        from accounts.capabilities.employee_role_update import build_employee_role_update_capability_registry
+        registry = build_employee_role_update_capability_registry()
     else:
         raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This confirmation cannot be executed through this endpoint.")
     return build_django_capability_dispatcher(registry=registry)
