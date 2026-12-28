@@ -338,7 +338,7 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         )
         order_filter.assert_called_once_with(
             pk=91,
-            business_id=7,
+            business_id="7",
             idempotency_key=key,
             status="pending",
         )
