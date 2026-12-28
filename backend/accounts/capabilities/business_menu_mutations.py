@@ -148,7 +148,14 @@ def build_business_menu_mutation_capability_registry() -> CapabilityRegistry:
         description="Propose changes to a menu in the authenticated business. EatHub confirmation is required before execution.",
         permission="products.update",
         input_schema=_object({"menu_id": {"type": "integer", "minimum": 1}, **_MENU_FIELDS,
-            "items": {"type": "array", "maxItems": 100, "items": {\n                "type": "object", "additionalProperties": False,\n                "properties": {"id": {"type": "integer", "minimum": 1}, **_MENU_ITEM_UPDATE_FIELDS},\n                "oneOf": [\n                    {"required": ["id"]},\n                    {"required": ["name", "price"], "not": {"required": ["id"]}},\n                ],\n            }}}, ("menu_id",)),
+            "items": {"type": "array", "maxItems": 100, "items": {
+                "type": "object", "additionalProperties": False,
+                "properties": {"id": {"type": "integer", "minimum": 1}, **_MENU_ITEM_UPDATE_FIELDS},
+                "oneOf": [
+                    {"required": ["id"]},
+                    {"required": ["name", "price"], "not": {"required": ["id"]}},
+                ],
+            }}}, ("menu_id",)),
         handler=update_menu)
     _register(registry, capability_id="menus.delete", summary="Delete a menu",
         description="Propose deletion of a menu in the authenticated business. EatHub confirmation is required before execution.",
