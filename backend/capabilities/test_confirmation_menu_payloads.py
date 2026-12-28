@@ -80,6 +80,22 @@ class ConfirmedMenuPayloadTests(TestCase):
                 capability_id="menus.update", version="1.0.0", payload=invalid,
             )
 
+    def test_operation_summaries_are_server_generated_and_minimized(self):
+        payload = {"menu_id": 12, "name": "Dinner"}
+        summary = _operation_summary("menus.update", payload)
+        self.assertEqual(summary, {
+            "title": "Update menu",
+            "menu_id": 12,
+            "name": "Dinner",
+        })
+        item_summary = _operation_summary(
+            "menus.update_item",
+            {"item_id": 22, "price": 8.5, "is_available": False},
+        )
+        self.assertEqual(item_summary["changed_fields"], ["is_available", "price"])
+        self.assertNotIn("price", item_summary)
+        self.assertNotIn("business_id", summary)
+
     def test_only_exact_capability_version_is_supported(self):
         with self.assertRaises(Exception):
             _canonical_execution_payload(
