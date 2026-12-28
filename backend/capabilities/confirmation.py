@@ -28,11 +28,122 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
 _BUSINESS_PROFILE_FIELDS = {"name": 255, "number": 20, "address": 2000}
+
+
+_MENU_FIELDS = {
+    "name": ("string", 120),
+    "category": ("nullable_string", 120),
+    "description": ("nullable_string", 2000),
+    "sort_order": ("nullable_integer", None),
+    "is_active": ("nullable_boolean", None),
+}
+_MENU_ITEM_FIELDS = {
+    "product_id": ("nullable_positive_integer", None),
+    "recipe_id": ("nullable_positive_integer", None),
+    "name": ("string", 120),
+    "description": ("nullable_string", 2000),
+    "price": ("number", None),
+    "image_url": ("nullable_string", 2048),
+    "is_available": ("boolean", None),
+}
+_MENU_ITEM_UPDATE_FIELDS = {
+    key: value for key, value in _MENU_ITEM_FIELDS.items()
+    if key not in {"name", "price"}
+}
+_MENU_ITEM_UPDATE_FIELDS.update({"name": ("string", 120), "price": ("number", None)})
+
+
+def _validate_menu_fields(values: dict, fields: dict) -> dict:
+    if not isinstance(values, dict) or not set(values).issubset(fields):
+        raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+    canonical = {}
+    for field, value in values.items():
+        kind, limit = fields[field]
+        valid = (
+            (kind == "string" and isinstance(value, str) and 1 <= len(value) <= limit)
+            or (kind == "nullable_string" and (value is None or (isinstance(value, str) and len(value) <= limit)))
+            or (kind == "integer" and type(value) is int)
+            or (kind == "nullable_integer" and (value is None or type(value) is int))
+            or (kind == "positive_integer" and type(value) is int and value > 0)
+            or (kind == "nullable_positive_integer" and (value is None or (type(value) is int and value > 0)))
+            or (kind == "boolean" and type(value) is bool)
+            or (kind == "nullable_boolean" and (value is None or type(value) is bool))
+            or (kind == "number" and type(value) in (int, float) and value >= 0 and value != float("inf") and value == value)
+        )
+        if not valid:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        canonical[field] = value
+    return canonical
+
+
+def _canonical_menu_payload(capability_id: str, payload: dict) -> dict:
+    if capability_id == "menus.create":
+        if not isinstance(payload, dict) or not {"name", "items"}.issubset(payload) or not set(payload).issubset(set(_MENU_FIELDS) | {"items"}):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        result = _validate_menu_fields({k: v for k, v in payload.items() if k != "items"}, _MENU_FIELDS)
+        if not isinstance(payload["items"], list) or not 1 <= len(payload["items"]) <= 100:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        result["items"] = []
+        for item in payload["items"]:
+            clean = _validate_menu_fields(item, _MENU_ITEM_FIELDS)
+            if not {"name", "price"}.issubset(clean):
+                raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+            result["items"].append(clean)
+        return result
+    if capability_id == "menus.update":
+        if not isinstance(payload, dict) or type(payload.get("menu_id")) is not int or payload["menu_id"] < 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        allowed = set(_MENU_FIELDS) | {"menu_id", "items"}
+        if not set(payload).issubset(allowed):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        result = {"menu_id": payload["menu_id"]}
+        result.update(_validate_menu_fields({k: v for k, v in payload.items() if k not in {"menu_id", "items"}}, _MENU_FIELDS))
+        if "items" in payload:
+            if not isinstance(payload["items"], list) or len(payload["items"]) > 100:
+                raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+            result["items"] = []
+            for item in payload["items"]:
+                if not isinstance(item, dict) or not set(item).issubset(set(_MENU_ITEM_UPDATE_FIELDS) | {"id"}):
+                    raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+                if "id" in item:
+                    if type(item["id"]) is not int or item["id"] < 1:
+                        raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+                    clean = {"id": item["id"]}
+                    clean.update(_validate_menu_fields({k: v for k, v in item.items() if k != "id"}, _MENU_ITEM_UPDATE_FIELDS))
+                else:
+                    clean = _validate_menu_fields(item, _MENU_ITEM_FIELDS)
+                    if not {"name", "price"}.issubset(clean):
+                        raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+                result["items"].append(clean)
+        return result
+    if capability_id == "menus.delete":
+        if set(payload) != {"menu_id"} or type(payload.get("menu_id")) is not int or payload["menu_id"] < 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"menu_id": payload["menu_id"]}
+    if capability_id == "menus.create_item":
+        if not isinstance(payload, dict) or not {"menu_id", "name", "price"}.issubset(payload) or type(payload.get("menu_id")) is not int or payload["menu_id"] < 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        result = {"menu_id": payload["menu_id"]}
+        result.update(_validate_menu_fields({k: v for k, v in payload.items() if k != "menu_id"}, _MENU_ITEM_FIELDS))
+        return result
+    if capability_id == "menus.update_item":
+        if not isinstance(payload, dict) or type(payload.get("item_id")) is not int or payload["item_id"] < 1 or not set(payload).issubset(set(_MENU_ITEM_UPDATE_FIELDS) | {"item_id"}):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        result = {"item_id": payload["item_id"]}
+        result.update(_validate_menu_fields({k: v for k, v in payload.items() if k != "item_id"}, _MENU_ITEM_UPDATE_FIELDS))
+        if len(result) == 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return result
+    if capability_id == "menus.delete_item":
+        if set(payload) != {"item_id"} or type(payload.get("item_id")) is not int or payload["item_id"] < 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"item_id": payload["item_id"]}
+    raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This capability cannot be resumed through confirmation yet.")
 
 
 def _canonical_execution_payload(*, capability_id: str, version: str, payload: dict) -> dict:
@@ -40,6 +151,8 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This capability cannot be resumed through confirmation yet.")
     if not isinstance(payload, dict):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+    if capability_id.startswith("menus."):
+        return _canonical_menu_payload(capability_id, payload)
     if capability_id == "orders.update_status":
         if set(payload) != {"order_id", "status"}:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
@@ -68,6 +181,23 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
 
 
 def _operation_summary(capability_id: str, payload: dict) -> dict:
+    if capability_id == "menus.create":
+        return {"title": "Create menu", "name": payload["name"], "item_count": len(payload["items"])}
+    if capability_id == "menus.update":
+        summary = {"title": "Update menu", "menu_id": payload["menu_id"]}
+        if "name" in payload:
+            summary["name"] = payload["name"]
+        if "items" in payload:
+            summary["item_count"] = len(payload["items"])
+        return summary
+    if capability_id == "menus.delete":
+        return {"title": "Delete menu", "menu_id": payload["menu_id"]}
+    if capability_id == "menus.create_item":
+        return {"title": "Add menu item", "menu_id": payload["menu_id"], "item_name": payload["name"]}
+    if capability_id == "menus.update_item":
+        return {"title": "Update menu item", "item_id": payload["item_id"], "changed_fields": sorted(k for k in payload if k != "item_id")}
+    if capability_id == "menus.delete_item":
+        return {"title": "Delete menu item", "item_id": payload["item_id"]}
     if capability_id == "orders.update_status":
         return {"title": "Update order status", "order_id": payload["order_id"], "target_status": payload["status"]}
     if capability_id == "employees.update_role":
