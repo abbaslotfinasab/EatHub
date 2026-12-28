@@ -28,7 +28,7 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
@@ -47,7 +47,7 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         if type(order_id) is not int or order_id < 1 or not isinstance(status, str) or status not in _ORDER_STATUSES:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"order_id": order_id, "status": status}
-    if not payload or not set(payload).issubset(_BUSINESS_PROFILE_FIELDS):
+    if capability_id == "employees.update_role":\n        if set(payload) != {"membership_id", "role_id"}:\n            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")\n        if any(type(payload.get(field)) is not int or payload[field] < 1 for field in ("membership_id", "role_id")):\n            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")\n        return {"membership_id": payload["membership_id"], "role_id": payload["role_id"]}\n    if not payload or not set(payload).issubset(_BUSINESS_PROFILE_FIELDS):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
     canonical = {}
     for field, value in payload.items():
@@ -60,7 +60,7 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
 def _operation_summary(capability_id: str, payload: dict) -> dict:
     if capability_id == "orders.update_status":
         return {"title": "Update order status", "order_id": payload["order_id"], "target_status": payload["status"]}
-    return {"title": "Update business profile", "changes": dict(payload)}
+    if capability_id == "employees.update_role":\n        return {"title": "Change employee role", "membership_id": payload["membership_id"], "target_role_id": payload["role_id"]}\n    return {"title": "Update business profile", "changes": dict(payload)}
 
 
 
