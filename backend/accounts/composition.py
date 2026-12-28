@@ -14,6 +14,7 @@ from accounts.application.list_login_memberships import ListLoginMemberships
 from accounts.application.list_invitable_roles import ListInvitableRoles
 from accounts.application.list_business_employees import ListBusinessEmployees
 from accounts.application.employee_role_update import UpdateEmployeeRole
+from accounts.application.deactivate_employee import DeactivateEmployee
 from accounts.application.login_user import LoginUser
 from accounts.application.invitation_lifecycle import InvitationLifecycle
 from accounts.application.select_business import SelectBusiness
