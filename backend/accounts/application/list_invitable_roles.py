@@ -31,7 +31,14 @@ class ListInvitableRoles:
             tenant = self._tenant_context_resolver.resolve(user_id=actor_id, business_id=business_id)
         except (BusinessAccessDeniedError, BusinessContextRequiredError) as exc:
             raise InvitableRolesAccessDenied() from exc
-        if tenant.role_code != RoleCode.OWNER or PermissionCode.EMPLOYEES_CREATE.value not in tenant.permissions:
+        if (
+            tenant.role_code != RoleCode.OWNER
+            or PermissionCode.EMPLOYEES_CREATE.value not in tenant.permissions
+            or not self._repository.is_business_owner_role(
+                role_id=tenant.role_id,
+                business_id=tenant.business_id,
+            )
+        ):
             raise InvitableRolesAccessDenied()
         rows = self._repository.list_invitable_roles(
             business_id=tenant.business_id,
