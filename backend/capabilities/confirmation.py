@@ -56,7 +56,7 @@ _MENU_ITEM_UPDATE_FIELDS = {
     key: value for key, value in _MENU_ITEM_FIELDS.items()
     if key not in {"name", "price"}
 }
-_MENU_ITEM_UPDATE_FIELDS.update({"name": ("string", 120), "price": ("number", None)})
+_MENU_ITEM_UPDATE_FIELDS.update({"name": ("string", 120), "price": ("money", None)})
 
 
 def _is_valid_menu_price(value) -> bool:
@@ -98,7 +98,7 @@ def _validate_menu_fields(values: dict, fields: dict) -> dict:
 
 def _canonical_menu_payload(capability_id: str, payload: dict) -> dict:
     if capability_id == "menus.create":
-        if not isinstance(payload, dict) or not {"name", "items"}.issubset(payload) or not set(payload).issubset(set(_MENU_FIELDS) | {"items"}):
+        if not isinstance(payload, dict) or not {"name", "category", "items"}.issubset(payload) or not set(payload).issubset(set(_MENU_FIELDS) | {"items"}):
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         result = _validate_menu_fields({k: v for k, v in payload.items() if k != "items"}, _MENU_FIELDS)
         if not isinstance(payload["items"], list) or not 1 <= len(payload["items"]) <= 100:
@@ -118,6 +118,8 @@ def _canonical_menu_payload(capability_id: str, payload: dict) -> dict:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         result = {"menu_id": payload["menu_id"]}
         result.update(_validate_menu_fields({k: v for k, v in payload.items() if k not in {"menu_id", "items"}}, _MENU_FIELDS))
+        if len(result) == 1 and "items" not in payload:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         if "items" in payload:
             if not isinstance(payload["items"], list) or len(payload["items"]) > 100:
                 raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
