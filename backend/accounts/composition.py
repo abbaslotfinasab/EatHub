@@ -133,3 +133,7 @@ def list_business_employees() -> ListBusinessEmployees:
 
 def update_employee_role() -> UpdateEmployeeRole:
     return UpdateEmployeeRole(DjangoEmployeeRoleUpdateRepository())
+
+
+def deactivate_employee() -> DeactivateEmployee:
+    return DeactivateEmployee(DjangoEmployeeDeactivationRepository())
