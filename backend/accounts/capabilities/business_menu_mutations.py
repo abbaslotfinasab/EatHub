@@ -16,7 +16,7 @@ RATE_LIMIT_CLASS = "business_menu_mutation"
 
 _MENU_FIELDS = {
     "name": {"type": "string", "minLength": 1, "maxLength": 120},
-    "category": {"type": ["string", "null"], "maxLength": 120},
+    "category": {"type": "string", "maxLength": 120},
     "description": {"type": ["string", "null"], "maxLength": 2000},
     "sort_order": {"type": ["integer", "null"]},
     "is_active": {"type": ["boolean", "null"]},
@@ -27,7 +27,7 @@ _ITEM_FIELDS = {
     "name": {"type": "string", "minLength": 1, "maxLength": 120},
     "description": {"type": ["string", "null"], "maxLength": 2000},
     "price": {"type": "number", "minimum": 0},
-    "image_url": {"type": ["string", "null"], "maxLength": 2048},
+    "image_url": {"type": ["string", "null"], "maxLength": 500},
     "is_available": {"type": "boolean"},
 }
 _MENU_ITEM_UPDATE_FIELDS = {
