@@ -352,7 +352,7 @@ def _completed_execution_result(*, challenge, actor, tenant):
                 version=challenge.capability_version,
                 payload=payload,
             )
-        except CapabilityError:
+        except (CapabilityError, TypeError, ValueError, KeyError):
             return None
         if canonical != payload:
             return None
