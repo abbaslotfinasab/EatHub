@@ -57,6 +57,7 @@ class PermissionCode(models.TextChoices):
     EMPLOYEES_VIEW = "employees.view", "View Employees"
     EMPLOYEES_CREATE = "employees.create", "Create Employees"
     EMPLOYEES_UPDATE = "employees.update", "Update Employee Roles"
+    EMPLOYEES_DEACTIVATE = "employees.deactivate", "Deactivate Employee Memberships"
 
 
 
