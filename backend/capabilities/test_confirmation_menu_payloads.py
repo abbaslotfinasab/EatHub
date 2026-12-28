@@ -76,7 +76,7 @@ class ConfirmedMenuPayloadTests(TestCase):
             "menu_id": 12,
             "items": [{"id": 30, "business_id": 99}],
         }
-        with self.assertRaises(Exception):
+        with self.assertRaises(CapabilityError):
             _canonical_execution_payload(
                 capability_id="menus.update", version="1.0.0", payload=invalid,
             )
@@ -143,7 +143,7 @@ class ConfirmedMenuPayloadTests(TestCase):
                 )
 
     def test_only_exact_capability_version_is_supported(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(CapabilityError):
             _canonical_execution_payload(
                 capability_id="menus.delete", version="2.0.0", payload={"menu_id": 12},
             )
