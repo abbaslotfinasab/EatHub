@@ -50,12 +50,19 @@ class DjangoBusinessEmployeeReadRepositoryTests(TestCase):
         self.assertTrue(rows[0].membership_id)
 
     def test_inactive_business_is_excluded(self):
-        self.business.is_active = False
-        self.business.save(update_fields=["is_active"])
+        inactive_business = Business.objects.create(
+            name="Inactive Employee Cafe", slug="inactive-employee-cafe",
+            number="employee-3", is_active=False,
+        )
+        inactive_role = Role.objects.create(
+            business=inactive_business, name="Cashier", code="CASHIER",
+        )
         user = self.user("inactive-business@example.com", "Inactive Business")
-        Membership.objects.create(user=user, business=self.business, role=self.role, is_active=True)
+        Membership.objects.create(
+            user=user, business=inactive_business, role=inactive_role, is_active=True,
+        )
         rows = DjangoBusinessEmployeeReadRepository().list_active_business_employees(
-            business_id=self.business.pk, limit=100, offset=0,
+            business_id=inactive_business.pk, limit=100, offset=0,
         )
         self.assertEqual(rows, ())
 
