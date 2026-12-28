@@ -84,6 +84,9 @@ def _build_confirmation_dispatcher(capability_id: str):
     elif capability_id == "employees.update_role":
         from accounts.capabilities.employee_role_update import build_employee_role_update_capability_registry
         registry = build_employee_role_update_capability_registry()
+    elif capability_id == "employees.deactivate":
+        from accounts.capabilities.employee_deactivation import build_employee_deactivation_capability_registry
+        registry = build_employee_deactivation_capability_registry()
     else:
         raise CapabilityError("CONFIRMATION_EXECUTION_UNSUPPORTED", "This confirmation cannot be executed through this endpoint.")
     return build_django_capability_dispatcher(registry=registry)
@@ -95,6 +98,7 @@ def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
         ("orders.update_status", "1.0.0"): "restaurant_order_management",
         ("businesses.update_profile", "1.0.0"): "business_profile_management",
         ("employees.update_role", "1.0.0"): "business_staff_management",
+        ("employees.deactivate", "1.0.0"): "business_staff_management",
     }
     purpose = supported_purposes.get((challenge.capability_id, challenge.capability_version))
     if not isinstance(challenge.execution_payload, dict) or not challenge.idempotency_key or purpose is None:
@@ -205,10 +209,53 @@ def _completed_employee_role_update_result(*, challenge, actor, tenant):
     return {"membership_id": payload["membership_id"], "updated": True}
 
 
+def _completed_employee_deactivation_result(*, challenge, actor, tenant):
+    payload = challenge.execution_payload
+    snapshot = challenge.execution_context
+    if (
+        challenge.capability_id != "employees.deactivate"
+        or challenge.capability_version != "1.0.0"
+        or challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or challenge.actor_id != actor.actor_id
+        or challenge.business_id != tenant.business_id
+        or challenge.table_session_id is not None
+        or challenge.approved_by_actor_id != actor.actor_id
+        or challenge.approved_at is None or challenge.consumed_at is None
+        or not isinstance(payload, dict) or set(payload) != {"membership_id"}
+        or type(payload.get("membership_id")) is not int or payload["membership_id"] < 1
+        or not isinstance(snapshot, dict)
+        or set(snapshot) != {"expected_membership_active", "expected_current_role_id"}
+        or snapshot.get("expected_membership_active") is not True
+        or type(snapshot.get("expected_current_role_id")) is not int
+        or snapshot["expected_current_role_id"] < 1
+        or not isinstance(challenge.idempotency_key, str) or not challenge.idempotency_key
+    ):
+        return None
+    expected = hashlib.sha256(challenge.idempotency_key.encode("utf-8")).hexdigest()
+    if challenge.idempotency_digest != expected or challenge.input_digest != payload_digest(payload):
+        return None
+    scope = f"{challenge.capability_id}@{challenge.capability_version}:{actor.actor_id}:{tenant.business_id}:no-session"
+    try:
+        record = IdempotencyRecord.objects.get(scope=scope, key=challenge.idempotency_key)
+    except IdempotencyRecord.DoesNotExist:
+        return None
+    if (
+        record.completed_at is None or record.fingerprint != challenge.input_digest
+        or not isinstance(record.result, dict)
+        or set(record.result) != {"membership_id", "deactivated"}
+        or record.result.get("membership_id") != payload["membership_id"]
+        or record.result.get("deactivated") is not True
+    ):
+        return None
+    return {"membership_id": payload["membership_id"], "deactivated": True}
+
+
 def _completed_execution_result(*, challenge, actor, tenant):
     """Read the already-committed result; never creates or replays execution."""
     if challenge.capability_id == "employees.update_role":
         return _completed_employee_role_update_result(challenge=challenge, actor=actor, tenant=tenant)
+    if challenge.capability_id == "employees.deactivate":
+        return _completed_employee_deactivation_result(challenge=challenge, actor=actor, tenant=tenant)
     if challenge.capability_id == "businesses.update_profile":
         return _completed_business_profile_result(
             challenge=challenge,

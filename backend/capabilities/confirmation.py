@@ -28,7 +28,7 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
@@ -53,6 +53,10 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         if any(type(payload.get(field)) is not int or payload[field] < 1 for field in ("membership_id", "role_id")):
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"membership_id": payload["membership_id"], "role_id": payload["role_id"]}
+    if capability_id == "employees.deactivate":
+        if set(payload) != {"membership_id"} or type(payload.get("membership_id")) is not int or payload["membership_id"] < 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"membership_id": payload["membership_id"]}
     if not payload or not set(payload).issubset(_BUSINESS_PROFILE_FIELDS):
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
     canonical = {}
@@ -70,6 +74,68 @@ def _operation_summary(capability_id: str, payload: dict) -> dict:
         return {"title": "Change employee role", "membership_id": payload["membership_id"], "target_role_id": payload["role_id"]}
     return {"title": "Update business profile", "changes": dict(payload)}
 
+
+
+def _employee_deactivation_confirmation_context(*, payload: dict, actor: ActorContext, tenant: TenantContext):
+    """Resolve the employee and bind the exact active-role snapshot before approval."""
+    from accounts.enums import RoleCode
+    from accounts.models import Business, Membership, Permission, RolePermission
+
+    if (
+        not isinstance(actor.actor_id, str) or not actor.actor_id.isascii()
+        or not actor.actor_id.isdecimal() or int(actor.actor_id) < 1
+        or not isinstance(tenant.business_id, str) or not tenant.business_id.isascii()
+        or not tenant.business_id.isdecimal() or int(tenant.business_id) < 1
+        or "employees.deactivate" not in actor.permissions
+    ):
+        raise CapabilityError("PERMISSION_DENIED", "An authorized active business Owner is required.")
+
+    business_id, actor_id = int(tenant.business_id), int(actor.actor_id)
+    if not Business.objects.filter(pk=business_id, is_active=True).exists():
+        raise CapabilityError("EMPLOYEE_MEMBERSHIP_UNAVAILABLE", "The selected employee is unavailable.")
+    owner_membership = Membership.objects.select_related("role").filter(
+        business_id=business_id, user_id=actor_id, is_active=True, user__is_active=True,
+    ).first()
+    if (
+        owner_membership is None
+        or owner_membership.role.code != RoleCode.OWNER
+        or owner_membership.role.is_system is not True
+        or owner_membership.role.business_id != business_id
+    ):
+        raise CapabilityError("PERMISSION_DENIED", "An active system Owner is required.")
+    permission = Permission.objects.filter(code="employees.deactivate").first()
+    if permission is None or not RolePermission.objects.filter(
+        role_id=owner_membership.role_id, permission_id=permission.pk,
+    ).exists():
+        raise CapabilityError("PERMISSION_DENIED", "The Owner no longer has employee deactivation permission.")
+
+    target = Membership.objects.select_related("user", "role").filter(
+        pk=payload["membership_id"], business_id=business_id, is_active=True,
+        user__is_active=True, business__is_active=True,
+    ).first()
+    if target is None or target.role.business_id != business_id:
+        raise CapabilityError("EMPLOYEE_MEMBERSHIP_UNAVAILABLE", "The selected employee is unavailable.")
+    if target.user_id == actor_id:
+        raise CapabilityError("PERMISSION_DENIED", "An Owner cannot deactivate their own membership.")
+    if target.role.code == RoleCode.OWNER and target.role.is_system:
+        active_owners = Membership.objects.filter(
+            business_id=business_id, is_active=True, user__is_active=True,
+            role__business_id=business_id, role__code=RoleCode.OWNER, role__is_system=True,
+        ).count()
+        if active_owners <= 1:
+            raise CapabilityError("EMPLOYEE_DEACTIVATION_CONFLICT", "The last active business Owner cannot be deactivated.")
+
+    summary = {
+        "title": "Deactivate employee membership",
+        "employee_name": target.user.name,
+        "membership_id": target.pk,
+        "current_role_name": target.role.name,
+    }
+    snapshot = {
+        "expected_membership_active": True,
+        "expected_current_role_id": target.role_id,
+    }
+    return summary, snapshot
 
 
 def _digest(value: str) -> str:
@@ -117,6 +183,7 @@ class ConfirmationEvidenceService:
             raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
 
         canonical_payload = None
+        execution_context = None
         if execution_payload is not None:
             if actor.actor_type != ActorType.RESTAURANT_MEMBER or not tenant.business_id or tenant.table_session_id is not None:
                 raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified restaurant member and business are required.")
@@ -125,7 +192,12 @@ class ConfirmationEvidenceService:
             )
             if payload_digest(canonical_payload) != input_digest:
                 raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The operation binding is invalid.")
-            operation_summary = _operation_summary(capability_id, canonical_payload)
+            if capability_id == "employees.deactivate":
+                operation_summary, execution_context = _employee_deactivation_confirmation_context(
+                    payload=canonical_payload, actor=actor, tenant=tenant,
+                )
+            else:
+                operation_summary = _operation_summary(capability_id, canonical_payload)
             idempotency_key = None
         else:
             if not isinstance(idempotency_key, str) or not idempotency_key:
@@ -145,6 +217,7 @@ class ConfirmationEvidenceService:
                 idempotency_digest=_digest(idempotency_key) if idempotency_key else "0" * 64,
                 idempotency_key=idempotency_key or "",
                 execution_payload=canonical_payload,
+                execution_context=execution_context,
                 operation_summary=operation_summary,
                 expires_at=timezone.now() + self._ttl,
             )
@@ -363,6 +436,20 @@ class ConfirmationEvidenceService:
         challenge.status = ConfirmationChallenge.Status.CONSUMED
         challenge.consumed_at = now
         challenge.save(update_fields=("status", "consumed_at"))
+        expected_membership_active = None
+        expected_current_role_id = None
+        if capability_id == "employees.deactivate":
+            snapshot = challenge.execution_context
+            if (
+                not isinstance(snapshot, dict)
+                or set(snapshot) != {"expected_membership_active", "expected_current_role_id"}
+                or snapshot.get("expected_membership_active") is not True
+                or type(snapshot.get("expected_current_role_id")) is not int
+                or snapshot["expected_current_role_id"] < 1
+            ):
+                raise CapabilityError("CONFIRMATION_BINDING_MISMATCH", "The employee membership snapshot is invalid.")
+            expected_membership_active = snapshot["expected_membership_active"]
+            expected_current_role_id = snapshot["expected_current_role_id"]
         return OperationEvidence(
             capability_id=capability_id,
             version=version,
@@ -371,4 +458,6 @@ class ConfirmationEvidenceService:
             business_id=tenant.business_id,
             table_session_id=tenant.table_session_id,
             verified_by_actor_id=actor.actor_id,
+            expected_membership_active=expected_membership_active,
+            expected_current_role_id=expected_current_role_id,
         )

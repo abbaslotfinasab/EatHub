@@ -103,6 +103,8 @@ class ConfirmationChallenge(models.Model):
     idempotency_key = models.CharField(max_length=128, blank=True, default="")
     # Only capability-specific allowlisted payloads may populate this field.
     execution_payload = models.JSONField(null=True, blank=True)
+    # Server-resolved state snapshot bound to selected high-risk operations.
+    execution_context = models.JSONField(null=True, blank=True)
     operation_summary = models.JSONField()
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     expires_at = models.DateTimeField()

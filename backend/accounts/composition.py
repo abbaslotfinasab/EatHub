@@ -14,6 +14,7 @@ from accounts.application.list_login_memberships import ListLoginMemberships
 from accounts.application.list_invitable_roles import ListInvitableRoles
 from accounts.application.list_business_employees import ListBusinessEmployees
 from accounts.application.employee_role_update import UpdateEmployeeRole
+from accounts.application.deactivate_employee import DeactivateEmployee
 from accounts.application.login_user import LoginUser
 from accounts.application.invitation_lifecycle import InvitationLifecycle
 from accounts.application.select_business import SelectBusiness
@@ -31,6 +32,7 @@ from accounts.infrastructure.django.membership_read_repository import DjangoMemb
 from accounts.infrastructure.django.invitable_role_read_repository import DjangoInvitableRoleReadRepository
 from accounts.infrastructure.django.business_employee_read_repository import DjangoBusinessEmployeeReadRepository
 from accounts.infrastructure.django.employee_role_update_repository import DjangoEmployeeRoleUpdateRepository
+from accounts.infrastructure.django.employee_deactivation_repository import DjangoEmployeeDeactivationRepository
 from accounts.infrastructure.django.password_change_repository import DjangoPasswordChangeRepository
 from accounts.infrastructure.django.user_authentication_repository import DjangoUserAuthenticationRepository
 from accounts.infrastructure.django.user_avatar_storage import DjangoUserAvatarStorage
@@ -131,3 +133,7 @@ def list_business_employees() -> ListBusinessEmployees:
 
 def update_employee_role() -> UpdateEmployeeRole:
     return UpdateEmployeeRole(DjangoEmployeeRoleUpdateRepository())
+
+
+def deactivate_employee() -> DeactivateEmployee:
+    return DeactivateEmployee(DjangoEmployeeDeactivationRepository())
