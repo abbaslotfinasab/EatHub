@@ -329,6 +329,8 @@ def _completed_menu_mutation_result(*, challenge, actor, tenant):
 def _completed_execution_result(*, challenge, actor, tenant):
     """Read the already-committed result; never creates or replays execution."""
     if challenge.capability_id == "orders.create_for_business":
+        from capabilities.confirmation import _canonical_execution_payload
+
         payload = challenge.execution_payload
         if (
             challenge.capability_version != "1.0.0"
@@ -343,6 +345,16 @@ def _completed_execution_result(*, challenge, actor, tenant):
             or not isinstance(challenge.idempotency_key, str)
             or payload["idempotency_key"] != challenge.idempotency_key
         ):
+            return None
+        try:
+            canonical = _canonical_execution_payload(
+                capability_id=challenge.capability_id,
+                version=challenge.capability_version,
+                payload=payload,
+            )
+        except CapabilityError:
+            return None
+        if canonical != payload:
             return None
         expected = hashlib.sha256(challenge.idempotency_key.encode("utf-8")).hexdigest()
         if challenge.idempotency_digest != expected or challenge.input_digest != payload_digest(payload):
