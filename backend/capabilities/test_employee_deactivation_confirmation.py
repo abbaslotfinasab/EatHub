@@ -54,7 +54,7 @@ class EmployeeDeactivationConfirmationTests(TestCase):
         self.assertTrue(evidence.expected_membership_active)
         self.assertEqual(evidence.expected_current_role_id, self.cashier_role.pk)
 
-    def test_self_and_last_owner_confirmation_are_rejected(self):
+    def test_self_confirmation_is_rejected_and_second_owner_can_be_selected(self):
         own_membership = Membership.objects.get(user=self.owner, business=self.business)
         own_payload = {"membership_id": own_membership.pk}
         with self.assertRaises(CapabilityError):
@@ -63,13 +63,15 @@ class EmployeeDeactivationConfirmationTests(TestCase):
                 input_digest=payload_digest(own_payload), execution_payload=own_payload,
                 actor=self.actor, tenant=self.tenant,
             )
-        last_owner_payload = {"membership_id": own_membership.pk}
-        with self.assertRaises(CapabilityError):
-            self.service.issue(
-                capability_id="employees.deactivate", version="1.0.0",
-                input_digest=payload_digest(last_owner_payload), execution_payload=last_owner_payload,
-                actor=self.actor, tenant=self.tenant,
-            )
+        second = User.objects.create_user(email="confirm-deactivate-owner-two@example.test", password="test-password", name="Owner Two", number="confirm-deact-3")
+        second_membership = Membership.objects.create(user=second, business=self.business, role=self.owner_role, is_active=True)
+        second_payload = {"membership_id": second_membership.pk}
+        _, challenge = self.service.issue(
+            capability_id="employees.deactivate", version="1.0.0",
+            input_digest=payload_digest(second_payload), execution_payload=second_payload,
+            actor=self.actor, tenant=self.tenant,
+        )
+        self.assertEqual(challenge.operation_summary["current_role_name"], "Owner")
 
     def test_cross_business_and_inactive_memberships_cannot_be_confirmed(self):
         other = Business.objects.create(name="Other Confirmation Cafe", slug="other-confirmation-cafe")
