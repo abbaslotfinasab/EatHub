@@ -19,8 +19,8 @@ class EmployeeRoleUpdateRepositoryTests(TestCase):
         self.owner_membership = Membership.objects.create(user=self.owner, business=self.business, role=self.owner_role, is_active=True)
         self.employee_membership = Membership.objects.create(user=self.employee, business=self.business, role=self.cashier, is_active=True)
         self.foreign_membership = Membership.objects.create(user=self.other_employee, business=self.other, role=self.foreign_role, is_active=True)
-        permission = Permission.objects.create(code="employees.update", name="Update Employee Roles")
-        RolePermission.objects.create(role=self.owner_role, permission=permission)
+        permission = Permission.objects.get(code="employees.update")
+        RolePermission.objects.get_or_create(role=self.owner_role, permission=permission)
         self.repository = DjangoEmployeeRoleUpdateRepository()
 
     def test_owner_can_change_active_employee_role_within_business(self):
