@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from capabilities.types import CapabilityError
 from capabilities.confirmation import (
     _canonical_execution_payload,
     _operation_summary,
@@ -37,7 +38,7 @@ class ConfirmedMenuPayloadTests(TestCase):
             ("menus.delete_item", {"item_id": 22, "force": True}),
         )
         for capability_id, payload in cases:
-            with self.subTest(capability=capability_id), self.assertRaises(Exception):
+            with self.subTest(capability=capability_id), self.assertRaises(CapabilityError):
                 _canonical_execution_payload(
                     capability_id=capability_id, version="1.0.0", payload=payload,
                 )
