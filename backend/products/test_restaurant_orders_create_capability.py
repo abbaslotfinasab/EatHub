@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from uuid import uuid4
 
 from django.test import SimpleTestCase
@@ -20,7 +19,9 @@ def make_context(*, business_id="17", actor_id="7", permissions=None, key=None):
         actor=ActorContext(
             actor_type=ActorType.RESTAURANT_MEMBER,
             actor_id=actor_id,
-            permissions=frozenset(permissions or {"orders.create"}),
+            permissions=frozenset(
+                permissions if permissions is not None else {"orders.create"}
+            ),
         ),
         tenant=TenantContext(business_id=business_id),
         channel="mcp",
