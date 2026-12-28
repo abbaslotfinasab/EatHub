@@ -1,5 +1,6 @@
 from unittest import TestCase
 
+from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError
 from mcp_sdk_spike.employee_deactivation_composition import (
     EMPLOYEE_DEACTIVATION_PUBLICATION_ALLOWLIST,
     build_employee_deactivation_mcp_capability_adapter,
@@ -13,10 +14,9 @@ class EmployeeDeactivationMcpCompositionTests(TestCase):
             "employees.deactivate": ("employees.deactivate", "1.0.0"),
         })
         policy = build_employee_deactivation_oauth_scope_policy()
-        self.assertEqual(
-            policy.required_scopes_for("employees.deactivate"),
-            frozenset({"employees:deactivate"}),
-        )
+        policy.authorize(capability_id="employees.deactivate", granted_scopes=frozenset({"employees:deactivate"}))
+        with self.assertRaises(OAuthScopeDeniedError):
+            policy.authorize(capability_id="employees.deactivate", granted_scopes=frozenset({"eathub:mcp:read"}))
 
     def test_requires_explicit_confirmation_and_rate_limiter(self):
         kwargs = dict(
