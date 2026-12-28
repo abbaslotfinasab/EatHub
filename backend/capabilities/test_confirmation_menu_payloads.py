@@ -95,6 +95,30 @@ class ConfirmedMenuPayloadTests(TestCase):
         self.assertEqual(item_summary["changes"], {"price": 8.5, "is_available": False})
         self.assertNotIn("business_id", summary)
 
+    def test_model_constraints_reject_nullable_category_and_oversized_image_url(self):
+        invalid = (
+            ("menus.create", {
+                "name": "Lunch",
+                "category": None,
+                "items": [{"name": "Soup", "price": 5}],
+            }),
+            ("menus.create_item", {
+                "menu_id": 2,
+                "name": "Soup",
+                "price": 5,
+                "image_url": "x" * 501,
+            }),
+            ("menus.update_item", {
+                "item_id": 2,
+                "image_url": "x" * 501,
+            }),
+        )
+        for capability_id, payload in invalid:
+            with self.subTest(capability=capability_id), self.assertRaises(CapabilityError):
+                _canonical_execution_payload(
+                    capability_id=capability_id, version="1.0.0", payload=payload,
+                )
+
     def test_only_exact_capability_version_is_supported(self):
         with self.assertRaises(Exception):
             _canonical_execution_payload(
