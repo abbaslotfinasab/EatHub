@@ -86,14 +86,13 @@ class ConfirmedMenuPayloadTests(TestCase):
         self.assertEqual(summary, {
             "title": "Update menu",
             "menu_id": 12,
-            "name": "Dinner",
+            "menu_changes": {"name": "Dinner"},
         })
         item_summary = _operation_summary(
             "menus.update_item",
             {"item_id": 22, "price": 8.5, "is_available": False},
         )
-        self.assertEqual(item_summary["changed_fields"], ["is_available", "price"])
-        self.assertNotIn("price", item_summary)
+        self.assertEqual(item_summary["changes"], {"price": 8.5, "is_available": False})
         self.assertNotIn("business_id", summary)
 
     def test_only_exact_capability_version_is_supported(self):
