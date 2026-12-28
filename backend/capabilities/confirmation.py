@@ -37,7 +37,7 @@ _BUSINESS_PROFILE_FIELDS = {"name": 255, "number": 20, "address": 2000}
 
 _MENU_FIELDS = {
     "name": ("string", 120),
-    "category": ("nullable_string", 120),
+    "category": ("string", 120),
     "description": ("nullable_string", 2000),
     "sort_order": ("nullable_integer", None),
     "is_active": ("nullable_boolean", None),
@@ -48,7 +48,7 @@ _MENU_ITEM_FIELDS = {
     "name": ("string", 120),
     "description": ("nullable_string", 2000),
     "price": ("number", None),
-    "image_url": ("nullable_string", 2048),
+    "image_url": ("nullable_string", 500),
     "is_available": ("boolean", None),
 }
 _MENU_ITEM_UPDATE_FIELDS = {
