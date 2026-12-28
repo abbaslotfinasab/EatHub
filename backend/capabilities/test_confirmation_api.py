@@ -366,6 +366,27 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         record_get.assert_not_called()
 
     @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_order_create_readback_fails_closed_on_malformed_order_type(self, record_get):
+        import hashlib
+        from uuid import uuid4
+
+        key = str(uuid4())
+        self.challenge.capability_id = "orders.create_for_business"
+        self.challenge.execution_payload = {
+            "idempotency_key": key,
+            "order_type": [],
+            "items": [{"menu_item_id": 12, "quantity": 2}],
+        }
+        self.challenge.idempotency_key = key
+        self.challenge.idempotency_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+        record_get.assert_not_called()
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
     def test_reads_exact_committed_menu_create_item_result(self, record_get):
         self.challenge.capability_id = "menus.create_item"
         self.challenge.execution_payload = {
