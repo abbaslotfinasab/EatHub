@@ -56,7 +56,7 @@ class OAuthAuthorizationServerMetadataTests(SimpleTestCase):
     def test_oauth_server_publishes_only_reviewed_granular_member_scopes(self):
         self.assertEqual(
             set(settings.OAUTH2_PROVIDER["SCOPES"]),
-            {"eathub:mcp:read", "business:create", "business:profile:update"},
+            {"eathub:mcp:read", "business:create", "business:profile:update", "employees:deactivate"},
         )
         self.assertNotIn("eathub:menu:search", settings.OAUTH2_PROVIDER["SCOPES"])
         self.assertNotIn("eathub:mcp:write", settings.OAUTH2_PROVIDER["SCOPES"])
