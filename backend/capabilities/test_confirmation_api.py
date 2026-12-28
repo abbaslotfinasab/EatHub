@@ -305,6 +305,66 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
 
+    @patch("products.models.Order.objects.filter")
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_reads_only_canonical_committed_order_create_result(self, record_get, order_filter):
+        import hashlib
+        from uuid import uuid4
+
+        key = str(uuid4())
+        self.challenge.capability_id = "orders.create_for_business"
+        self.challenge.execution_payload = {
+            "idempotency_key": key,
+            "order_type": "takeaway",
+            "items": [{"menu_item_id": 12, "quantity": 2}],
+        }
+        self.challenge.idempotency_key = key
+        self.challenge.idempotency_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+        record_get.return_value = SimpleNamespace(
+            fingerprint=self.challenge.input_digest,
+            completed_at=timezone.now(),
+            result={"id": 91, "status": "pending"},
+        )
+        order_filter.return_value.exists.return_value = True
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["result"], {"id": 91, "status": "pending"})
+        record_get.assert_called_once_with(
+            scope="orders.create_for_business@1.0.0:42:7:no-session",
+            key=key,
+        )
+        order_filter.assert_called_once_with(
+            pk=91,
+            business_id=7,
+            idempotency_key=key,
+            status="pending",
+        )
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_order_create_readback_rejects_noncanonical_payload(self, record_get):
+        import hashlib
+        from uuid import uuid4
+
+        key = str(uuid4())
+        self.challenge.capability_id = "orders.create_for_business"
+        self.challenge.execution_payload = {
+            "idempotency_key": key,
+            "order_type": "takeaway",
+            "items": [{"menu_item_id": 12, "quantity": 2}],
+            "unexpected": "tampered",
+        }
+        self.challenge.idempotency_key = key
+        self.challenge.idempotency_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+        record_get.assert_not_called()
+
     @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
     def test_reads_exact_committed_menu_create_item_result(self, record_get):
         self.challenge.capability_id = "menus.create_item"
