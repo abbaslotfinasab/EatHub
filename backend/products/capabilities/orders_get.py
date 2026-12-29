@@ -22,12 +22,13 @@ OUTPUT_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "required": [
-        "id", "order_type", "status", "created_at", "updated_at",
+        "id", "order_type", "currency", "status", "created_at", "updated_at",
         "items", "items_truncated",
     ],
     "properties": {
         "id": {"type": "integer", "minimum": 1},
         "order_type": {"type": "string"},
+        "currency": {"type": ["string", "null"], "pattern": "^[A-Z]{3}$"},
         "status": {"type": "string"},
         "created_at": {"type": "string"},
         "updated_at": {"type": "string"},
@@ -84,6 +85,7 @@ def build_restaurant_member_order_detail_capability(*, get_order_detail=None):
         return {
             "id": order.id,
             "order_type": order.order_type,
+            "currency": order.currency,
             "status": order.status,
             "created_at": order.created_at.isoformat(),
             "updated_at": order.updated_at.isoformat(),
