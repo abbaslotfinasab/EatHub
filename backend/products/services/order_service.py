@@ -937,6 +937,12 @@ class OrderService:
         original_payment_event = None
         external_refund_confirmed = False
         if wallet_method:
+            if confirm_external_refund:
+                raise ValidationError({
+                    "confirm_external_refund": (
+                        "External refund confirmation is only valid for cash/card refunds."
+                    )
+                })
             settlement_amount, _ = OrderService._validated_order_settlement(
                 order=order, business=business
             )
