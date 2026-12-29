@@ -290,8 +290,12 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
                 currency=order.currency,
                 amount_minor__gt=0,
             ).first()
-            if receipt is None:
+            if receipt is None or receipt.to_total_amount is None:
                 raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The original payment receipt is unavailable.")
+            if OrderService._amount_minor_units(
+                receipt.to_total_amount, receipt.currency
+            ) != receipt.amount_minor:
+                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The original payment receipt requires reconciliation.")
             amount_minor = receipt.amount_minor
             amount = Decimal(amount_minor).scaleb(
                 -OrderService._currency_minor_unit_exponent(receipt.currency)
