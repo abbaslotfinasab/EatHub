@@ -471,6 +471,27 @@ class OrderPaymentEventServiceTests(TestCase):
         with self.assertRaisesRegex(ValidationError, "different refund parameters"):
             OrderService.refund_order(**{**args, "reference": "OTHER-REFUND"})
 
+    def test_wallet_refund_must_match_the_amount_approved_in_confirmation(self):
+        self.order.payment_method = Order.PaymentMethod.CUSTOMER_ACCOUNT
+        self.order.save(update_fields=["payment_method"])
+        OrderService.pay_order(
+            order=self.order, business=self.business, user=self.actor
+        )
+        with self.assertRaisesRegex(ValidationError, "changed after approval"):
+            OrderService.refund_order(
+                business=self.business,
+                order_id=self.order.pk,
+                user=self.actor,
+                idempotency_key=uuid4(),
+                reason="Wallet refund",
+                expected_refund_amount_minor=2551,
+                expected_refund_currency="USD",
+                expected_original_payment_event_id=None,
+            )
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.PAID)
+        self.assertFalse(OrderRefund.objects.filter(order=self.order).exists())
+
     def test_completed_refund_is_immutable_at_model_and_database_boundaries(self):
         self.order.payment_method = Order.PaymentMethod.CUSTOMER_ACCOUNT
         self.order.save(update_fields=["payment_method"])
