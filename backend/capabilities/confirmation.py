@@ -301,8 +301,9 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
                 -OrderService._currency_minor_unit_exponent(receipt.currency)
             )
         return {
-            "title": "Refund restaurant order",
+            "title": "Refund and cancel restaurant order",
             "order_id": order.pk,
+            "target_order_status": "cancelled",
             "payment_method": order.payment_method,
             "amount": str(amount),
             "amount_minor": amount_minor,
