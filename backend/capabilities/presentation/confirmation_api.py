@@ -90,6 +90,9 @@ def _build_confirmation_dispatcher(capability_id: str):
     elif capability_id == "orders.cancel":
         from products.capabilities.orders_cancel import build_restaurant_member_order_cancel_registry
         registry = build_restaurant_member_order_cancel_registry()
+    elif capability_id == "orders.refund":
+        from products.capabilities.orders_refund import build_restaurant_member_order_refund_registry
+        registry = build_restaurant_member_order_refund_registry()
     elif capability_id == "businesses.update_profile":
         from accounts.capabilities.business_profile_update import build_business_profile_update_capability_registry
         registry = build_business_profile_update_capability_registry()
@@ -113,6 +116,7 @@ def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
         ("orders.create_for_business", "1.0.0"): "restaurant_order_management",
         ("orders.update_status", "1.0.0"): "restaurant_order_management",
         ("orders.cancel", "1.0.0"): "restaurant_order_management",
+        ("orders.refund", "1.0.0"): "restaurant_order_management",
         ("orders.update", "1.0.0"): "restaurant_order_management",
         ("orders.record_actual_consumption", "1.0.0"): "restaurant_order_management",
         ("businesses.update_profile", "1.0.0"): "business_profile_management",
