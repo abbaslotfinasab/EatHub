@@ -69,7 +69,6 @@ class ActualConsumptionConfirmationReadbackTests(SimpleTestCase):
         self.tenant = TenantContext(business_id="17")
         self.payload = {
             "order_id": 41,
-            "idempotency_key": "8d2f2f20-1df6-4d2f-95c1-8e0a80f62d33",
             "lines": [{"requirement_id": 11, "quantity": "1.250", "unit": "kg"}],
         }
         self.key = "8d2f2f20-1df6-4d2f-95c1-8e0a80f62d33"
