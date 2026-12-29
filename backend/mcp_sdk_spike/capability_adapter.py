@@ -114,7 +114,7 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
                 "title": {"type": "string"},
                 "order_id": {"type": "integer", "minimum": 1},
                 "target_status": {"type": "string"},
-                "changes": {"type": "object", "minProperties": 1, "additionalProperties": False},
+                "changes": {"type": "object", "minProperties": 1},
             },
         },
         "confirmation_url": {"type": "string", "format": "uri"},
