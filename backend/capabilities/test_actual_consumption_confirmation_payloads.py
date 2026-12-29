@@ -8,7 +8,6 @@ class ActualConsumptionConfirmationPayloadTests(TestCase):
     def setUp(self):
         self.payload = {
             "order_id": 91,
-            "idempotency_key": "8d2f2f20-1df6-4d2f-95c1-8e0a80f62d33",
             "lines": [
                 {"requirement_id": 11, "quantity": "1.250", "unit": "kg"},
                 {"requirement_id": 12, "quantity": "0.5"},
