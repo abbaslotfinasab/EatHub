@@ -4,6 +4,8 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from accounts.application.business_onboarding import CreateBusiness
+from accounts.currency import validate_iso_4217_currency
+from django.core.exceptions import ValidationError as DjangoValidationError
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType,
@@ -64,6 +66,10 @@ def build_business_onboarding_capability_registry(
         number = payload.get("number", "").strip()
         address = payload.get("address", "").strip()
         default_currency = payload["default_currency"]
+        try:
+            validate_iso_4217_currency(default_currency)
+        except DjangoValidationError as exc:
+            raise CapabilityError("VALIDATION_ERROR", "A valid ISO 4217 currency code is required.") from exc
 
         nonlocal service
         if service is None:
