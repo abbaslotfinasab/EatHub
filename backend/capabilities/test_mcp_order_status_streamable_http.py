@@ -299,7 +299,7 @@ class ConfirmedOrderStatusStreamableHTTPTests(TransactionTestCase):
                     )
 
         pending_result = asyncio.run(call_real_mcp_protocol())
-        self.assertFalse(pending_result.is_error)
+        self.assertFalse(pending_result.is_error, str(pending_result.content))
         pending = pending_result.structured_content
         self.assertEqual(pending["status"], "confirmation_required")
         self.assertEqual(pending["capability"], "orders.update_status")
