@@ -222,6 +222,13 @@ class OrderPaymentEvent(models.Model):
     from_total_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     to_total_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
+    # Typed, append-only in-person receipt evidence; null for non-receipt audit events.
+    amount_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    currency = models.CharField(max_length=3, null=True, blank=True)
+    source = models.CharField(max_length=16, null=True, blank=True)
+    reference = models.CharField(max_length=128, blank=True, default="")
+    idempotency_key = models.UUIDField(null=True, blank=True)
+    payload_fingerprint = models.CharField(max_length=64, null=True, blank=True)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="order_payment_events")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -229,6 +236,13 @@ class OrderPaymentEvent(models.Model):
         db_table = "order_payment_event"
         ordering = ("created_at", "pk")
         indexes = [models.Index(fields=("business", "order_id_snapshot", "created_at"), name="order_payment_evt_scope_ix")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("business", "idempotency_key"),
+                condition=models.Q(idempotency_key__isnull=False),
+                name="order_payment_evt_idem_uq",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         if self.pk:
