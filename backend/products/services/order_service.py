@@ -755,10 +755,13 @@ class OrderService:
             raise ValidationError({"order_id": "Refunded orders cannot be settled again."})
         if order.payment_status == Order.PaymentStatus.PAID:
             raise ValidationError({"order_id": "This order is already settled."})
+        if order.payment_status == Order.PaymentStatus.FAILED:
+            raise ValidationError({
+                "order_id": "Failed payments require explicit reconciliation before a new receipt can be recorded."
+            })
         if order.payment_status not in (
             Order.PaymentStatus.PENDING,
             Order.PaymentStatus.UNPAID,
-            Order.PaymentStatus.FAILED,
         ):
             raise ValidationError({"order_id": "The current payment state cannot be settled."})
 
