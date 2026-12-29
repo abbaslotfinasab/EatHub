@@ -245,3 +245,49 @@ def build_restaurant_member_order_status_update_mcp_capability_adapter(
         rate_limiter=rate_limiter,
         confirmation_coordinator=coordinator,
     )
+
+
+RESTAURANT_MEMBER_ORDER_CANCEL_PUBLICATION_ALLOWLIST = {
+    "orders.cancel": ("orders.cancel", "1.0.0"),
+}
+
+
+def build_restaurant_member_order_cancel_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    oauth_scope_policy: OAuthScopePolicy,
+    confirmation_public_base_url: str,
+    rate_limiter=None,
+):
+    """Compose the dedicated unpaid-order cancellation tool for test/staging use.
+
+    Publication is constrained to the exact capability/version allow-list.
+    This does not mount an MCP HTTP route or provision production OAuth grants.
+    """
+    from products.capabilities.orders_cancel import (
+        build_restaurant_member_order_cancel_registry,
+    )
+
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
+
+    coordinator = ConfirmationCoordinator(
+        public_base_url=confirmation_public_base_url,
+    )
+    return build_django_mcp_capability_adapter(
+        registry=build_restaurant_member_order_cancel_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose="restaurant_order_management",
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=RESTAURANT_MEMBER_ORDER_CANCEL_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+        confirmation_coordinator=coordinator,
+    )
+
