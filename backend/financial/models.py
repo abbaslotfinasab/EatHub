@@ -66,7 +66,7 @@ class OrderRefund(BaseModel):
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="order_refunds",
     )
 
@@ -99,7 +99,7 @@ class OrderRefund(BaseModel):
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        raise models.ValidationError("Completed order refunds are retained for audit.")
+        raise ValidationError("Completed order refunds are retained for audit.")
 
 
 class CustomerTransaction(BaseModel):
