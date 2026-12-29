@@ -87,6 +87,9 @@ def _build_confirmation_dispatcher(capability_id: str):
     elif capability_id == "orders.update_status":
         from products.capabilities.orders_update_status import build_restaurant_member_order_status_update_registry
         registry = build_restaurant_member_order_status_update_registry()
+    elif capability_id == "orders.cancel":
+        from products.capabilities.orders_cancel import build_restaurant_member_order_cancel_registry
+        registry = build_restaurant_member_order_cancel_registry()
     elif capability_id == "businesses.update_profile":
         from accounts.capabilities.business_profile_update import build_business_profile_update_capability_registry
         registry = build_business_profile_update_capability_registry()
@@ -109,6 +112,7 @@ def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
     supported_purposes = {
         ("orders.create_for_business", "1.0.0"): "restaurant_order_management",
         ("orders.update_status", "1.0.0"): "restaurant_order_management",
+        ("orders.cancel", "1.0.0"): "restaurant_order_management",
         ("orders.update", "1.0.0"): "restaurant_order_management",
         ("orders.record_actual_consumption", "1.0.0"): "restaurant_order_management",
         ("businesses.update_profile", "1.0.0"): "business_profile_management",
@@ -549,7 +553,7 @@ def _completed_execution_result(*, challenge, actor, tenant):
             tenant=tenant,
         )
     if (
-        challenge.capability_id != "orders.update_status"
+        challenge.capability_id not in {"orders.update_status", "orders.cancel"}
         or challenge.capability_version != "1.0.0"
         or challenge.status != ConfirmationChallenge.Status.CONSUMED
         or challenge.actor_id != actor.actor_id
@@ -559,10 +563,18 @@ def _completed_execution_result(*, challenge, actor, tenant):
         or challenge.approved_at is None
         or challenge.consumed_at is None
         or not isinstance(challenge.execution_payload, dict)
-        or set(challenge.execution_payload) != {"order_id", "status"}
+        or (
+            set(challenge.execution_payload) != {"order_id", "status"}
+            if challenge.capability_id == "orders.update_status"
+            else set(challenge.execution_payload) != {"order_id"}
+        )
         or type(challenge.execution_payload.get("order_id")) is not int
         or challenge.execution_payload["order_id"] < 1
-        or challenge.execution_payload.get("status") not in _COMPLETED_ORDER_STATUSES
+        or (
+            challenge.execution_payload.get("status") not in _COMPLETED_ORDER_STATUSES
+            if challenge.capability_id == "orders.update_status"
+            else False
+        )
         or not isinstance(challenge.idempotency_key, str)
         or not challenge.idempotency_key
     ):
@@ -593,6 +605,10 @@ def _completed_execution_result(*, challenge, actor, tenant):
         or record.result["id"] < 1
         or not isinstance(record.result.get("status"), str)
         or record.result["status"] not in _COMPLETED_ORDER_STATUSES
+        or (
+            challenge.capability_id == "orders.cancel"
+            and record.result["status"] != "cancelled"
+        )
     ):
         return None
     return {"id": record.result["id"], "status": record.result["status"]}
