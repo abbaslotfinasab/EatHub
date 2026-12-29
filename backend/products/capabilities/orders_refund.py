@@ -90,7 +90,7 @@ def _validate_request(payload, context):
         raise CapabilityError("ORDER_NOT_FOUND", "The order is unavailable in this restaurant.")
     if order.payment_status != Order.PaymentStatus.PAID:
         raise CapabilityError("ORDER_NOT_REFUNDABLE", "Only a paid order can be refunded.")
-    if order.currency is None:
+    if not order.currency:
         raise CapabilityError(
             "ORDER_CURRENCY_UNKNOWN",
             "This historical order has no currency snapshot and cannot be refunded until reconciled.",
