@@ -441,6 +441,20 @@ class OrderService:
         new_payment_status = (
             payment_status if payment_status is not None else previous_payment_status
         )
+        # CASH/CARD settlement must go through the dedicated receipt workflow.
+        # The generic status endpoint has no receipt evidence or payment idempotency.
+        # CUSTOMER_ACCOUNT remains supported here because this path reconciles the
+        # authoritative wallet ledger in the same transaction.
+        if (
+            payment_status == Order.PaymentStatus.PAID
+            and new_method != Order.PaymentMethod.CUSTOMER_ACCOUNT
+        ):
+            raise ValidationError({
+                "payment_status": (
+                    "Cash/card payments must be recorded through the dedicated "
+                    "payment receipt operation."
+                )
+            })
         allowed_status_transitions = {
             Order.Status.PENDING: {
                 Order.Status.PENDING, Order.Status.CONFIRMED,
