@@ -1,6 +1,7 @@
 """Confirmed, tenant-scoped actual inventory consumption for restaurant orders."""
 from __future__ import annotations
 
+import re
 from uuid import UUID
 
 from rest_framework.exceptions import ValidationError
@@ -106,7 +107,7 @@ def _validate(payload, context):
             or not set(line).issubset({"requirement_id", "quantity", "unit"})
             or type(line.get("requirement_id")) is not int or line["requirement_id"] < 1
             or not isinstance(line.get("quantity"), str)
-            or not __import__("re").fullmatch(_QUANTITY_PATTERN, line["quantity"])
+            or not re.fullmatch(_QUANTITY_PATTERN, line["quantity"])
             or ("unit" in line and line["unit"] not in _UNITS)
         ):
             raise CapabilityError("ORDER_CONSUMPTION_INPUT_INVALID", "One or more actual-consumption lines are invalid.")
