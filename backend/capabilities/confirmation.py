@@ -244,7 +244,7 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         return {"order_id": order_id, "status": status}
     if capability_id == "orders.record_actual_consumption":
         from uuid import UUID
-        required = {"order_id", "idempotency_key", "lines"}
+        required = {"order_id", "lines"}
         if (
             not required.issubset(payload)
             or not set(payload).issubset(required)
@@ -253,10 +253,6 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
             or not isinstance(payload.get("lines"), list)
             or not 1 <= len(payload["lines"]) <= 100
         ):
-            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
-        try:
-            key = str(UUID(payload["idempotency_key"]))
-        except (ValueError, TypeError, AttributeError):
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         lines, seen = [], set()
         for line in payload["lines"]:
@@ -277,7 +273,7 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
             if "unit" in line:
                 clean["unit"] = line["unit"]
             lines.append(clean)
-        return {"order_id": payload["order_id"], "idempotency_key": key, "lines": lines}
+        return {"order_id": payload["order_id"], "lines": lines}
     if capability_id == "employees.update_role":
         if set(payload) != {"membership_id", "role_id"}:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
