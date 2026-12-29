@@ -15,4 +15,5 @@ class DjangoBusinessProfileReadRepository:
             logo_url=logo_url,
             number=business.number,
             address=business.address,
+            default_currency=business.default_currency,
         )
