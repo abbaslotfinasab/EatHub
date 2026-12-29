@@ -91,6 +91,11 @@ class OrderRefund(BaseModel):
                 ),
                 name="order_refund_external_evidence_ck",
             ),
+            models.UniqueConstraint(
+                fields=("original_payment_event",),
+                condition=models.Q(original_payment_event__isnull=False),
+                name="order_refund_original_payment_uq",
+            ),
         ]
 
     def save(self, *args, **kwargs):
