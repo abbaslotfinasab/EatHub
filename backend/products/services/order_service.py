@@ -1161,19 +1161,27 @@ class OrderService:
             if amount is not None
             else True
         )
+        snapshot_supplied = any(value is not None for value in (
+            expected_refund_amount_minor,
+            expected_refund_currency,
+            expected_original_payment_event_id,
+        ))
+        snapshot_matches = (
+            not snapshot_supplied
+            or (
+                type(expected_refund_amount_minor) is int
+                and expected_refund_amount_minor > 0
+                and existing.amount_minor == expected_refund_amount_minor
+                and existing.currency == expected_refund_currency
+                and existing.original_payment_event_id == expected_original_payment_event_id
+            )
+        )
         same_request = (
             existing.reason == (reason or "").strip()
             and existing.reference == (reference or "").strip()
             and amount_matches
             and confirm_external_refund == existing.external_refund_confirmed
-            and (
-                expected_refund_amount_minor is None
-                or (
-                    existing.amount_minor == expected_refund_amount_minor
-                    and existing.currency == expected_refund_currency
-                    and existing.original_payment_event_id == expected_original_payment_event_id
-                )
-            )
+            and snapshot_matches
         )
         if not same_request:
             raise ValidationError({
