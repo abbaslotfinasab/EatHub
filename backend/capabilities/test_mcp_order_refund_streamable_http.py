@@ -321,7 +321,8 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
         self.assertEqual(pending["status"], "confirmation_required")
         self.assertEqual(pending["capability"], "orders.refund")
         self.assertEqual(pending["operation"], {
-            "title": "Refund restaurant order",
+            "title": "Refund and cancel restaurant order",
+            "target_order_status": "cancelled",
             "order_id": self.order.pk,
             "payment_method": "cash",
             "amount": "25.50",
