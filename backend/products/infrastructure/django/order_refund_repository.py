@@ -21,6 +21,9 @@ class DjangoOrderRefundRepository:
         reference="",
         amount=None,
         confirm_external_refund=False,
+        expected_refund_amount_minor=None,
+        expected_refund_currency=None,
+        expected_original_payment_event_id=None,
     ):
         business = Business.objects.get(pk=business_id)
         actor = get_user_model().objects.get(pk=actor_id)
@@ -33,6 +36,9 @@ class DjangoOrderRefundRepository:
             reference=reference,
             amount=amount,
             confirm_external_refund=confirm_external_refund,
+            expected_refund_amount_minor=expected_refund_amount_minor,
+            expected_refund_currency=expected_refund_currency,
+            expected_original_payment_event_id=expected_original_payment_event_id,
         )
         return OrderRefundResult(
             id=refund.pk,
