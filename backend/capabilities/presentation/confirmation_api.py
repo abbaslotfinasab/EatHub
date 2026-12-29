@@ -465,7 +465,11 @@ def _completed_actual_consumption_result(*, challenge, actor, tenant):
         order_id=payload["order_id"],
         idempotency_key=challenge.idempotency_key,
     ).first()
-    if event is None or event.lines.count() != record.result["line_count"]:
+    if (
+        event is None
+        or event.lines.count() != record.result["line_count"]
+        or event.inventory_operation_id != record.result["inventory_operation_id"]
+    ):
         return None
     return {
         "id": record.result["id"],
