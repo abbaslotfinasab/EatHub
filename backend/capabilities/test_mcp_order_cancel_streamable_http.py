@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 import uvicorn
+from asgiref.sync import sync_to_async
 from django.core.asgi import get_asgi_application
 from django.db import connection, connections
 from django.test import TransactionTestCase, override_settings
@@ -200,6 +201,10 @@ class ConfirmedOrderCancelStreamableHTTPTests(TransactionTestCase):
 
     def tearDown(self) -> None:
         self._stop_loopback_server()
+        # MCP ORM work runs on asgiref's process-wide thread-sensitive executor.
+        # Close that thread's Django connections before terminating any leftover
+        # sessions; otherwise the next loopback test can inherit a stale wrapper.
+        asyncio.run(sync_to_async(connections.close_all, thread_sensitive=True)())
         self._terminate_test_database_worker_connections()
         super().tearDown()
 
