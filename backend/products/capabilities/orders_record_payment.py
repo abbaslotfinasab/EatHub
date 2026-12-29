@@ -11,7 +11,7 @@ from capabilities.types import (
     IdempotencyMode, Risk, TenantMode,
 )
 from products import bootstrap
-from products.models import Order
+from products.models import Order, OrderPaymentEvent
 from products.services.order_service import OrderService
 
 
@@ -84,6 +84,23 @@ def _validate(payload, context):
     order = Order.objects.filter(pk=payload["order_id"], business_id=business_id).first()
     if order is None:
         raise CapabilityError("ORDER_NOT_FOUND", "The order is unavailable in this restaurant.")
+    existing = OrderPaymentEvent.objects.filter(
+        business_id=business_id,
+        idempotency_key=key,
+        event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+    ).first()
+    if existing is not None:
+        fingerprint = OrderService._in_person_payment_fingerprint(
+            business_id=business_id,
+            order_id=payload["order_id"],
+            method=payload["method"],
+            amount_minor=payload["amount_minor"],
+            reference=payload.get("reference", ""),
+        )
+        if existing.payload_fingerprint != fingerprint:
+            raise CapabilityError("IDEMPOTENCY_CONFLICT", "This confirmation key was already used for a different payment receipt.")
+        return business_id, actor_id, key
+
     if order.currency is None:
         raise CapabilityError("ORDER_CURRENCY_UNKNOWN", "This historical order has no currency snapshot and cannot be settled.")
     if order.status in (Order.Status.CANCELLED, Order.Status.FAILED):
