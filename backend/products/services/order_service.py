@@ -930,6 +930,9 @@ class OrderService:
                 reference=reference,
                 amount=amount,
                 confirm_external_refund=confirm_external_refund,
+                expected_refund_amount_minor=expected_refund_amount_minor,
+                expected_refund_currency=expected_refund_currency,
+                expected_original_payment_event_id=expected_original_payment_event_id,
             )
 
         if order.payment_status == Order.PaymentStatus.REFUNDED:
@@ -942,7 +945,7 @@ class OrderService:
             raise ValidationError({"reference": "Refund reference must be a string of at most 128 characters."})
         if type(confirm_external_refund) is not bool:
             raise ValidationError({"confirm_external_refund": "Provide a boolean external refund attestation."})
-        if order.currency is None:
+        if not order.currency:
             raise ValidationError({
                 "currency": (
                     "Legacy orders without a currency snapshot cannot be refunded "
