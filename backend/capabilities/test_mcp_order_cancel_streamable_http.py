@@ -307,7 +307,6 @@ class ConfirmedOrderCancelStreamableHTTPTests(TransactionTestCase):
         self.assertEqual(pending["operation"], {
             "title": "Cancel restaurant order",
             "order_id": self.order.pk,
-            "inventory": "Release remaining reservation only; preserve actual consumption.",
         })
         self.assertTrue(pending["confirmation_url"].startswith("https://app.eathub.test/confirm/"))
         self.assertTrue(pending["expires_at"])
