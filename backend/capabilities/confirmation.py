@@ -30,7 +30,7 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.create_for_business", "1.0.0"), ("orders.update", "1.0.0"), ("orders.update_status", "1.0.0"), ("orders.cancel", "1.0.0"), ("orders.record_actual_consumption", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.create_for_business", "1.0.0"), ("orders.update", "1.0.0"), ("orders.update_status", "1.0.0"), ("orders.cancel", "1.0.0"), ("orders.refund", "1.0.0"), ("orders.record_actual_consumption", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
@@ -239,6 +239,74 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         if set(payload) != {"order_id"} or type(payload.get("order_id")) is not int or payload["order_id"] < 1:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"order_id": payload["order_id"]}
+    if capability_id == "orders.refund":
+        required = {"order_id", "reason"}
+        allowed = required | {"reference", "confirm_external_refund"}
+        if (
+            not required.issubset(payload)
+            or not set(payload).issubset(allowed)
+            or type(payload.get("order_id")) is not int
+            or payload["order_id"] < 1
+            or not isinstance(payload.get("reason"), str)
+            or not payload["reason"].strip()
+            or len(payload["reason"]) > 500
+            or ("reference" in payload and (
+                not isinstance(payload["reference"], str) or len(payload["reference"]) > 128
+            ))
+            or ("confirm_external_refund" in payload
+                and type(payload["confirm_external_refund"]) is not bool)
+        ):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        result = {"order_id": payload["order_id"], "reason": payload["reason"]}
+        if "reference" in payload:
+            result["reference"] = payload["reference"]
+        if "confirm_external_refund" in payload:
+            result["confirm_external_refund"] = payload["confirm_external_refund"]
+        return result
+    if capability_id == "orders.refund":
+        from products.models import Order, OrderPaymentEvent
+        from products.services.order_service import OrderService
+
+        if not isinstance(business_id, str) or not business_id.isdecimal():
+            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified restaurant is required.")
+        order = Order.objects.select_related("business").filter(
+            pk=payload["order_id"], business_id=int(business_id)
+        ).first()
+        if order is None or order.currency is None:
+            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The refundable order is unavailable.")
+        if order.payment_method == Order.PaymentMethod.CUSTOMER_ACCOUNT:
+            amount, _ = OrderService._validated_order_settlement(
+                order=order, business=order.business
+            )
+            amount_minor = OrderService._amount_minor_units(amount, order.currency)
+        else:
+            receipt = OrderPaymentEvent.objects.filter(
+                business_id=int(business_id),
+                order_id_snapshot=order.pk,
+                event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+                to_payment_status=Order.PaymentStatus.PAID,
+                to_payment_method=order.payment_method,
+                source="STAFF",
+                currency=order.currency,
+                amount_minor__gt=0,
+            ).first()
+            if receipt is None:
+                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The original payment receipt is unavailable.")
+            amount_minor = receipt.amount_minor
+            amount = Decimal(amount_minor).scaleb(
+                -OrderService._currency_minor_unit_exponent(receipt.currency)
+            )
+        return {
+            "title": "Refund restaurant order",
+            "order_id": order.pk,
+            "payment_method": order.payment_method,
+            "amount": str(amount),
+            "amount_minor": amount_minor,
+            "currency": order.currency,
+            "reason": payload["reason"],
+            "refund_reference": payload.get("reference", ""),
+            "external_refund_confirmed": payload.get("confirm_external_refund", False),
+        }
     if capability_id == "orders.update_status":
         if set(payload) != {"order_id", "status"}:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
@@ -304,7 +372,7 @@ def _menu_item_operation_summary(item: dict) -> dict:
     return summary
 
 
-def _operation_summary(capability_id: str, payload: dict) -> dict:
+def _operation_summary(capability_id: str, payload: dict, *, business_id: str | None = None) -> dict:
     if capability_id == "menus.create":
         return {
             "title": "Create menu",
@@ -501,7 +569,7 @@ class ConfirmationEvidenceService:
                     payload=canonical_payload, actor=actor, tenant=tenant,
                 )
             else:
-                operation_summary = _operation_summary(capability_id, canonical_payload)
+                operation_summary = _operation_summary(capability_id, canonical_payload, business_id=tenant.business_id)
             _validate_summary(operation_summary)
             idempotency_key = None
         else:
