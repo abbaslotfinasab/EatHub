@@ -492,6 +492,19 @@ class OrderService:
             raise ValidationError({
                 "status": f"Transition from {previous_status} to {new_status} is not allowed."
             })
+        # A paid order must be refunded through the dedicated financial workflow
+        # before it can be cancelled. Keep this guard in the domain service so
+        # REST, MCP, and internal callers cannot bypass the financial invariant.
+        if (
+            new_status == Order.Status.CANCELLED
+            and previous_payment_status == Order.PaymentStatus.PAID
+        ):
+            raise ValidationError({
+                "status": (
+                    "Paid orders cannot be cancelled until a valid refund has been "
+                    "completed through the refund operation."
+                )
+            })
         if payment_status == Order.PaymentStatus.REFUNDED:
             raise ValidationError({
                 "payment_status": "Use the refund operation to record and complete a refund."

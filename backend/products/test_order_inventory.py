@@ -407,6 +407,33 @@ class OrderInventoryLifecycleTests(TestCase):
         self.stock.refresh_from_db()
         self.assertEqual(self.stock.quantity, Decimal("8.000000000000"))
 
+    def test_paid_orders_cannot_be_cancelled_through_status_updates(self):
+        for method in (
+            Order.PaymentMethod.CASH,
+            Order.PaymentMethod.CARD,
+            Order.PaymentMethod.CUSTOMER_ACCOUNT,
+        ):
+            with self.subTest(payment_method=method):
+                self.order.status = Order.Status.CONFIRMED
+                self.order.payment_method = method
+                self.order.payment_status = Order.PaymentStatus.PAID
+                self.order.save(update_fields=["status", "payment_method", "payment_status"])
+
+                with self.assertRaisesRegex(
+                    APIValidationError,
+                    "Paid orders cannot be cancelled until a valid refund",
+                ):
+                    OrderService.update_status(
+                        business=self.business,
+                        order_id=self.order.pk,
+                        status=Order.Status.CANCELLED,
+                        user=self.actor,
+                    )
+
+                self.order.refresh_from_db()
+                self.assertEqual(self.order.status, Order.Status.CONFIRMED)
+                self.assertEqual(self.order.payment_status, Order.PaymentStatus.PAID)
+
     def test_cancellation_before_consumption_releases_hold_without_stock_movement(self):
         self.confirm()
         OrderService.update_status(
