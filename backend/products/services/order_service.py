@@ -923,8 +923,12 @@ class OrderService:
             raise ValidationError("This payment is already refunded.")
         if order.payment_status != Order.PaymentStatus.PAID:
             raise ValidationError("Only a confirmed paid order can be refunded.")
-        if not reason or not reason.strip():
-            raise ValidationError({"reason": "A refund reason is required."})
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
+            raise ValidationError({"reason": "A refund reason of at most 500 characters is required."})
+        if not isinstance(reference, str) or len(reference) > 128:
+            raise ValidationError({"reference": "Refund reference must be a string of at most 128 characters."})
+        if type(confirm_external_refund) is not bool:
+            raise ValidationError({"confirm_external_refund": "Provide a boolean external refund attestation."})
         if order.currency is None:
             raise ValidationError({
                 "currency": (
