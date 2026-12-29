@@ -558,8 +558,9 @@ class OrderPaymentEventApiTests(APITestCase):
             order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CASH,
             payment_status=Order.PaymentStatus.PENDING,
-            subtotal=Decimal("40.00"),
-            total_amount=Decimal("40.00"),
+            subtotal=Decimal("25.50"),
+            total_amount=Decimal("25.50"),
+            currency="USD",
         )
         self.event = OrderPaymentEvent.objects.create(
             business=self.business,
