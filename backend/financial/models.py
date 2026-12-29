@@ -46,6 +46,18 @@ class OrderRefund(BaseModel):
         ],
     )
     amount = models.DecimalField(max_digits=12, decimal_places=2)
+    # Currency and minor-unit amount are snapshots of the refunded settlement.
+    # Null is retained only for historical refunds created before currency authority.
+    currency = models.CharField(max_length=3, null=True, blank=True)
+    amount_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    original_payment_event = models.ForeignKey(
+        "products.OrderPaymentEvent",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="refunds",
+    )
+    external_refund_confirmed = models.BooleanField(default=False)
     reason = models.TextField()
     reference = models.CharField(max_length=200, blank=True)
     idempotency_key = models.UUIDField(unique=True)
@@ -64,7 +76,29 @@ class OrderRefund(BaseModel):
                 condition=models.Q(amount__gt=0),
                 name="order_refund_positive_amt",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(currency__isnull=True, amount_minor__isnull=True)
+                    | models.Q(currency__isnull=False, amount_minor__gt=0)
+                ),
+                name="order_refund_currency_amount_ck",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(external_refund_confirmed=False)
+                    | models.Q(original_payment_event__isnull=False)
+                ),
+                name="order_refund_external_evidence_ck",
+            ),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise models.ValidationError("Completed order refunds are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise models.ValidationError("Completed order refunds are retained for audit.")
 
 
 class CustomerTransaction(BaseModel):
