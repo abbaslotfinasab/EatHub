@@ -108,6 +108,11 @@ class BusinessOnboardingCapabilityTests(TestCase):
                     self.definition.handler({"name": "Cafe", "default_currency": "GBP"}, context(actor_id=actor_id))
         self.assertEqual(self.use_case.calls, [])
 
+    def test_rejects_unknown_iso_currency_code(self):
+        with self.assertRaises(CapabilityError):
+            self.definition.handler({"name": "Cafe", "default_currency": "ZZZ"}, context())
+        self.assertEqual(self.use_case.calls, [])
+
     def test_rejects_whitespace_only_business_name(self):
         with self.assertRaises(CapabilityError):
             self.definition.handler({"name": "   ", "default_currency": "GBP"}, context())
