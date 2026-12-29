@@ -370,6 +370,6 @@ class ConfirmedOrderCancelStreamableHTTPTests(TransactionTestCase):
         self.assertEqual(readback.status_code, 200)
         self.assertEqual(readback.data["result"], {
             "id": self.order.pk,
-            "status": "preparing",
+            "status": "cancelled",
         })
         self.assertEqual(IdempotencyRecord.objects.count(), 1)
