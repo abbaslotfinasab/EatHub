@@ -760,7 +760,7 @@ class OrderService:
                 raise ValidationError({"idempotency_key": "This key was already used with a different payment receipt."})
             return order, existing
 
-        if order.currency is None:
+        if not order.currency:
             raise ValidationError({"currency": "Legacy orders without a currency snapshot cannot be settled."})
         if order.status in (Order.Status.CANCELLED, Order.Status.FAILED):
             raise ValidationError({"order_id": "Cancelled or failed orders cannot be settled."})
