@@ -86,6 +86,30 @@ class OrderPaymentEventServiceTests(TestCase):
                     ).exists()
                 )
 
+    def test_failed_payment_requires_reconciliation_before_receipt(self):
+        self.order.payment_status = Order.PaymentStatus.FAILED
+        self.order.save(update_fields=["payment_status"])
+
+        with self.assertRaisesRegex(ValidationError, "explicit reconciliation"):
+            OrderService.record_in_person_payment(
+                business=self.business,
+                order_id=self.order.pk,
+                user=self.actor,
+                idempotency_key=uuid4(),
+                method=Order.PaymentMethod.CASH,
+                amount_minor=2550,
+                reference="RETRY-1",
+            )
+
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.FAILED)
+        self.assertFalse(
+            OrderPaymentEvent.objects.filter(
+                order_id_snapshot=self.order.pk,
+                event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+            ).exists()
+        )
+
     def test_cash_receipt_settles_exact_order_amount_and_is_idempotent(self):
         key = uuid4()
         order, event = OrderService.record_in_person_payment(
