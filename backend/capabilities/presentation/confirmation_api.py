@@ -62,7 +62,6 @@ def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
     if (
         not isinstance(payload, dict)
         or not challenge.idempotency_key
-        or challenge.capability_id != "orders.update_status"
         or challenge.capability_version != "1.0.0"
     ):
         raise CapabilityError(
@@ -74,13 +73,24 @@ def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
     # eagerly compose the domain runtime or connect to its rate-limit backend.
     from capabilities.confirmation_execution import DjangoConfirmationExecutor
     from capabilities.django_composition import build_django_capability_dispatcher
-    from products.capabilities.orders_update_status import (
-        build_restaurant_member_order_status_update_registry,
-    )
 
-    dispatcher = build_django_capability_dispatcher(
-        registry=build_restaurant_member_order_status_update_registry(),
-    )
+    if challenge.capability_id == "orders.update_status":
+        from products.capabilities.orders_update_status import (
+            build_restaurant_member_order_status_update_registry,
+        )
+        registry = build_restaurant_member_order_status_update_registry()
+    elif challenge.capability_id == "orders.cancel":
+        from products.capabilities.orders_cancel import (
+            build_restaurant_member_order_cancel_registry,
+        )
+        registry = build_restaurant_member_order_cancel_registry()
+    else:
+        raise CapabilityError(
+            "CONFIRMATION_EXECUTION_UNSUPPORTED",
+            "This confirmation request cannot be executed through this endpoint.",
+        )
+
+    dispatcher = build_django_capability_dispatcher(registry=registry)
     request_id = uuid.uuid4().hex
     context = ExecutionContext(
         actor=actor,
@@ -124,7 +134,7 @@ def _completed_result_for_challenge(*, challenge, actor, tenant):
         or challenge.consumed_at is None
         or challenge.approved_by_actor_id != actor.actor_id
         or challenge.approved_at is None
-        or challenge.capability_id != "orders.update_status"
+        or challenge.capability_id not in {"orders.update_status", "orders.cancel"}
         or challenge.capability_version != "1.0.0"
         or not isinstance(challenge.execution_payload, dict)
         or not challenge.idempotency_key
