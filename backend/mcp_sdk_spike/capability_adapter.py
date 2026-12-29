@@ -74,7 +74,7 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
             "oneOf": [
                 {
                     "required": ["order_id", "target_status"],
-                    "not": {"required": ["changes"]},
+                    "not": {"anyOf": [{"required": ["changes"]}, {"required": ["lines"]}]},
                 },
                 {
                     "required": ["changes"],
