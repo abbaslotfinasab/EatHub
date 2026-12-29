@@ -194,6 +194,11 @@ def build_restaurant_member_order_refund_capability(*, refund_order=None):
         except Exception as exc:
             from rest_framework.exceptions import ValidationError
             if isinstance(exc, ValidationError):
+                if isinstance(exc.detail, dict) and "confirmation" in exc.detail:
+                    raise CapabilityError(
+                        "REFUND_QUOTE_CHANGED",
+                        "The approved refund amount, currency or original receipt changed. Request a new confirmation.",
+                    ) from exc
                 raise CapabilityError(
                     "ORDER_REFUND_REJECTED",
                     "The refund could not be completed for the current order or payment evidence.",
