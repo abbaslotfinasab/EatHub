@@ -374,7 +374,7 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
             },
             format="json",
         )
-        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.status_code, 200, msg=f"Refund confirmation response: {approved.data!r}")
         refund = OrderRefund.objects.get(order=self.order)
         expected_result = {
             "refund_id": refund.pk,
