@@ -3,7 +3,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase, TransactionTestCase
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -438,6 +438,32 @@ class OrderPaymentEventServiceTests(TestCase):
         self.assertEqual(OrderRefund.objects.filter(order=order).count(), 1)
         with self.assertRaisesRegex(ValidationError, "different refund parameters"):
             OrderService.refund_order(**{**args, "reference": "OTHER-REFUND"})
+
+    def test_completed_refund_is_immutable_at_model_and_database_boundaries(self):
+        self.order.payment_method = Order.PaymentMethod.CUSTOMER_ACCOUNT
+        self.order.save(update_fields=["payment_method"])
+        OrderService.pay_order(
+            order=self.order, business=self.business, user=self.actor
+        )
+        refund = OrderService.refund_order(
+            business=self.business,
+            order_id=self.order.pk,
+            user=self.actor,
+            idempotency_key=uuid4(),
+            reason="Immutable refund",
+        )
+        refund.reference = "TAMPERED"
+        with self.assertRaisesRegex(ValidationError, "immutable"):
+            refund.save()
+        with self.assertRaisesRegex(ValidationError, "retained for audit"):
+            refund.delete()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                OrderRefund.objects.filter(pk=refund.pk).update(
+                    reference="DATABASE-TAMPER"
+                )
+        refund.refresh_from_db()
+        self.assertEqual(refund.reference, "")
 
     def test_refund_followup_failure_rolls_back_refund_order_and_audit_event(self):
         self.order.payment_method = Order.PaymentMethod.CUSTOMER_ACCOUNT
