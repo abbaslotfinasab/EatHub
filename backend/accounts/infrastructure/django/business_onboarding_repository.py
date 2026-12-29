@@ -22,11 +22,11 @@ class DjangoBusinessOnboardingRepository:
     ) -> Business:
         """Compatibility adapter for legacy internal callers requiring the ORM model."""
         return self._create_business_with_owner_model(
-            user_id=user_id, name=name, number=number, address=address, logo=logo,
+            user_id=user_id, name=name, number=number, address=address, logo=logo, default_currency=default_currency,
         )
 
     @staticmethod
-    def _create_business_with_owner_model(*, user_id, name, number, address, logo):
+    def _create_business_with_owner_model(*, user_id, name, number, address, logo, default_currency):
         # Serialize onboarding for one user; membership eligibility is independent
         # from the business selected by any particular browser tab.
         user = User.objects.select_for_update().get(pk=user_id)
