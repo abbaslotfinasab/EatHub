@@ -54,6 +54,7 @@ class OrderSerializer(serializers.Serializer):
     table = serializers.IntegerField(required=False, allow_null=True)
     business = BusinessSerializer(read_only=True)
     order_type = serializers.CharField()
+    currency = serializers.CharField(allow_null=True, read_only=True)
     status = serializers.CharField()
     inventory_tracking_enabled = serializers.BooleanField(
         allow_null=True, read_only=True
