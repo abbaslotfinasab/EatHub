@@ -28,7 +28,10 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {\n    ("orders.update_status", "1.0.0"),\n    ("orders.cancel", "1.0.0"),\n}
+_SUPPORTED_EXECUTION_CAPABILITIES = {
+    ("orders.update_status", "1.0.0"),
+    ("orders.cancel", "1.0.0"),
+}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
