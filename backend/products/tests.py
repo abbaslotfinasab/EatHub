@@ -1823,12 +1823,18 @@ class OrderWalletPaymentTests(TestCase):
             initial_activity_count,
         )
 
-    def test_cancelling_paid_wallet_order_preserves_settlement_until_refunded(self):
+    def test_cancelling_paid_wallet_order_is_blocked_until_refunded(self):
         self.update(payment_status=Order.PaymentStatus.PAID)
-        self.update(status=Order.Status.CANCELLED)
+        original_status = self.order.status
+        with self.assertRaisesRegex(
+            ValidationError,
+            "Paid orders cannot be cancelled until a valid refund",
+        ):
+            self.update(status=Order.Status.CANCELLED)
         self.order.refresh_from_db()
         self.account.refresh_from_db()
-        self.assertEqual(self.order.status, Order.Status.CANCELLED)
+        self.assertEqual(self.order.status, original_status)
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.PAID)
         self.assertEqual(self.account.balance, Decimal("74.50"))
         self.assertEqual(CustomerTransaction.objects.filter(order=self.order).count(), 1)
 
