@@ -243,7 +243,6 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"order_id": order_id, "status": status}
     if capability_id == "orders.record_actual_consumption":
-        from uuid import UUID
         required = {"order_id", "lines"}
         if (
             not required.issubset(payload)
