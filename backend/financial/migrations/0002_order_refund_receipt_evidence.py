@@ -97,6 +97,14 @@ class Migration(migrations.Migration):
                 name="order_refund_external_evidence_ck",
             ),
         ),
+        migrations.AddConstraint(
+            model_name="orderrefund",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("original_payment_event__isnull", False)),
+                fields=("original_payment_event",),
+                name="order_refund_original_payment_uq",
+            ),
+        ),
         migrations.RunPython(
             install_order_refund_guards,
             reverse_code=remove_order_refund_guards,
