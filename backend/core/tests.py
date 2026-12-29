@@ -329,14 +329,12 @@ class DashboardRecentOrdersPaginationTests(APITestCase):
             business=self.business,
             order_id=order.id,
             status=Order.Status.COMPLETED,
-            payment_status=Order.PaymentStatus.PAID,
             user=self.user,
         )
         OrderService.update_status(
             business=self.business,
             order_id=order.id,
             status=Order.Status.COMPLETED,
-            payment_status=Order.PaymentStatus.PAID,
             user=self.user,
         )
 
