@@ -307,8 +307,8 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
             "amount": str(amount),
             "amount_minor": amount_minor,
             "currency": order.currency,
-            "reason": payload["reason"],
-            "refund_reference": payload.get("reference", ""),
+            "reason": payload["reason"].strip(),
+            "refund_reference": payload.get("reference", "").strip(),
             "external_refund_confirmed": payload.get("confirm_external_refund", False),
         }
     if capability_id == "orders.update_status":
