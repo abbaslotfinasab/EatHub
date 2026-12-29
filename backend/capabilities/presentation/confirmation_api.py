@@ -425,7 +425,7 @@ def _completed_actual_consumption_result(*, challenge, actor, tenant):
         )
     except (CapabilityError, TypeError, ValueError, KeyError):
         return None
-    if canonical != payload or payload.get("idempotency_key") != challenge.idempotency_key:
+    if canonical != payload:
         return None
     if challenge.input_digest != payload_digest(canonical):
         return None
