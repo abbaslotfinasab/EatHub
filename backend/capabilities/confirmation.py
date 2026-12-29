@@ -264,54 +264,9 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
             result["confirm_external_refund"] = payload["confirm_external_refund"]
         return result
     if capability_id == "orders.refund":
-        from products.models import Order, OrderPaymentEvent
-        from products.services.order_service import OrderService
-
-        if not isinstance(business_id, str) or not business_id.isdecimal():
-            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified restaurant is required.")
-        order = Order.objects.select_related("business").filter(
-            pk=payload["order_id"], business_id=int(business_id)
-        ).first()
-        if order is None or not order.currency:
-            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The refundable order is unavailable.")
-        if order.payment_method == Order.PaymentMethod.CUSTOMER_ACCOUNT:
-            amount, _ = OrderService._validated_order_settlement(
-                order=order, business=order.business
-            )
-            amount_minor = OrderService._amount_minor_units(amount, order.currency)
-        else:
-            receipt = OrderPaymentEvent.objects.filter(
-                business_id=int(business_id),
-                order_id_snapshot=order.pk,
-                event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
-                to_payment_status=Order.PaymentStatus.PAID,
-                to_payment_method=order.payment_method,
-                source="STAFF",
-                currency=order.currency,
-                amount_minor__gt=0,
-            ).first()
-            if receipt is None or receipt.to_total_amount is None:
-                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The original payment receipt is unavailable.")
-            if OrderService._amount_minor_units(
-                receipt.to_total_amount, receipt.currency
-            ) != receipt.amount_minor:
-                raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The original payment receipt requires reconciliation.")
-            amount_minor = receipt.amount_minor
-            amount = Decimal(amount_minor).scaleb(
-                -OrderService._currency_minor_unit_exponent(receipt.currency)
-            )
-        return {
-            "title": "Refund and cancel restaurant order",
-            "order_id": order.pk,
-            "target_order_status": "cancelled",
-            "payment_method": order.payment_method,
-            "amount": str(amount),
-            "amount_minor": amount_minor,
-            "currency": order.currency,
-            "reason": payload["reason"].strip(),
-            "refund_reference": payload.get("reference", "").strip(),
-            "external_refund_confirmed": payload.get("confirm_external_refund", False),
-        }
+        return _order_refund_confirmation_context(
+            payload=payload, business_id=business_id
+        )[0]
     if capability_id == "orders.update_status":
         if set(payload) != {"order_id", "status"}:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
@@ -375,6 +330,73 @@ def _menu_item_operation_summary(item: dict) -> dict:
     if "image_url" in item:
         summary["image_url_changed"] = True
     return summary
+
+
+def _order_refund_confirmation_context(*, payload: dict, business_id: str):
+    """Bind the exact amount, currency and original receipt shown for approval."""
+    from products.models import Order, OrderPaymentEvent
+    from products.services.order_service import OrderService
+
+    if not isinstance(business_id, str) or not business_id.isdecimal():
+        raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "A verified restaurant is required.")
+    order = Order.objects.select_related("business").filter(
+        pk=payload["order_id"], business_id=int(business_id)
+    ).first()
+    if order is None or not order.currency:
+        raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The refundable order is unavailable.")
+
+    original_payment_event_id = None
+    if order.payment_method == Order.PaymentMethod.CUSTOMER_ACCOUNT:
+        amount, _ = OrderService._validated_order_settlement(
+            order=order, business=order.business
+        )
+        amount_minor = OrderService._amount_minor_units(amount, order.currency)
+    else:
+        receipts = list(OrderPaymentEvent.objects.filter(
+            business_id=int(business_id),
+            order_id_snapshot=order.pk,
+            event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+            to_payment_status=Order.PaymentStatus.PAID,
+            to_payment_method=order.payment_method,
+            source="STAFF",
+            currency=order.currency,
+            amount_minor__gt=0,
+        ).order_by("pk")[:2])
+        if len(receipts) != 1:
+            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The original payment receipt is unavailable.")
+        receipt = receipts[0]
+        if receipt.to_total_amount is None or OrderService._amount_minor_units(
+            receipt.to_total_amount, receipt.currency
+        ) != receipt.amount_minor:
+            raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The original payment receipt requires reconciliation.")
+        amount_minor = receipt.amount_minor
+        amount = Decimal(amount_minor).scaleb(
+            -OrderService._currency_minor_unit_exponent(receipt.currency)
+        )
+        original_payment_event_id = receipt.pk
+
+    if order.payment_method == Order.PaymentMethod.CUSTOMER_ACCOUNT:
+        amount = Decimal(amount_minor).scaleb(
+            -OrderService._currency_minor_unit_exponent(order.currency)
+        )
+    snapshot = {
+        "expected_refund_amount_minor": amount_minor,
+        "expected_refund_currency": order.currency,
+        "expected_original_payment_event_id": original_payment_event_id,
+    }
+    summary = {
+        "title": "Refund and cancel restaurant order",
+        "order_id": order.pk,
+        "target_order_status": "cancelled",
+        "payment_method": order.payment_method,
+        "amount": str(amount),
+        "amount_minor": amount_minor,
+        "currency": order.currency,
+        "reason": payload["reason"].strip(),
+        "refund_reference": payload.get("reference", "").strip(),
+        "external_refund_confirmed": payload.get("confirm_external_refund", False),
+    }
+    return summary, snapshot
 
 
 def _operation_summary(capability_id: str, payload: dict, *, business_id: str | None = None) -> dict:
@@ -572,6 +594,10 @@ class ConfirmationEvidenceService:
             if capability_id == "employees.deactivate":
                 operation_summary, execution_context = _employee_deactivation_confirmation_context(
                     payload=canonical_payload, actor=actor, tenant=tenant,
+                )
+            elif capability_id == "orders.refund":
+                operation_summary, execution_context = _order_refund_confirmation_context(
+                    payload=canonical_payload, business_id=tenant.business_id,
                 )
             else:
                 operation_summary = _operation_summary(capability_id, canonical_payload, business_id=tenant.business_id)
@@ -816,6 +842,9 @@ class ConfirmationEvidenceService:
         challenge.save(update_fields=("status", "consumed_at"))
         expected_membership_active = None
         expected_current_role_id = None
+        expected_refund_amount_minor = None
+        expected_refund_currency = None
+        expected_original_payment_event_id = None
         if capability_id == "employees.deactivate":
             snapshot = challenge.execution_context
             if (
@@ -828,6 +857,31 @@ class ConfirmationEvidenceService:
                 raise CapabilityError("CONFIRMATION_BINDING_MISMATCH", "The employee membership snapshot is invalid.")
             expected_membership_active = snapshot["expected_membership_active"]
             expected_current_role_id = snapshot["expected_current_role_id"]
+        elif capability_id == "orders.refund":
+            snapshot = challenge.execution_context
+            if (
+                not isinstance(snapshot, dict)
+                or set(snapshot) != {
+                    "expected_refund_amount_minor",
+                    "expected_refund_currency",
+                    "expected_original_payment_event_id",
+                }
+                or type(snapshot.get("expected_refund_amount_minor")) is not int
+                or snapshot["expected_refund_amount_minor"] < 1
+                or not isinstance(snapshot.get("expected_refund_currency"), str)
+                or not re.fullmatch(r"[A-Z]{3}", snapshot["expected_refund_currency"])
+                or (
+                    snapshot.get("expected_original_payment_event_id") is not None
+                    and (
+                        type(snapshot["expected_original_payment_event_id"]) is not int
+                        or snapshot["expected_original_payment_event_id"] < 1
+                    )
+                )
+            ):
+                raise CapabilityError("CONFIRMATION_BINDING_MISMATCH", "The refund quote snapshot is invalid.")
+            expected_refund_amount_minor = snapshot["expected_refund_amount_minor"]
+            expected_refund_currency = snapshot["expected_refund_currency"]
+            expected_original_payment_event_id = snapshot["expected_original_payment_event_id"]
         return OperationEvidence(
             capability_id=capability_id,
             version=version,
@@ -838,4 +892,7 @@ class ConfirmationEvidenceService:
             verified_by_actor_id=actor.actor_id,
             expected_membership_active=expected_membership_active,
             expected_current_role_id=expected_current_role_id,
+            expected_refund_amount_minor=expected_refund_amount_minor,
+            expected_refund_currency=expected_refund_currency,
+            expected_original_payment_event_id=expected_original_payment_event_id,
         )
