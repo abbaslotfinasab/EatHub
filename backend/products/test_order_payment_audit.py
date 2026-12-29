@@ -353,6 +353,38 @@ class OrderPaymentEventServiceTests(TestCase):
                     refund_event.metadata["original_payment_event_id"], receipt.pk
                 )
 
+    def test_cash_card_refund_requires_authenticated_operator(self):
+        order = Order.objects.create(
+            business=self.business,
+            order_type=Order.OrderType.TAKEAWAY,
+            payment_method=Order.PaymentMethod.CASH,
+            payment_status=Order.PaymentStatus.PENDING,
+            currency="USD",
+            total_amount=Decimal("25.50"),
+        )
+        OrderService.record_in_person_payment(
+            business=self.business,
+            order_id=order.pk,
+            user=self.actor,
+            idempotency_key=uuid4(),
+            method=Order.PaymentMethod.CASH,
+            amount_minor=2550,
+            reference="CASH-ORIGINAL-ACTOR",
+        )
+        with self.assertRaisesRegex(ValidationError, "authenticated restaurant operator"):
+            OrderService.refund_order(
+                business=self.business,
+                order_id=order.pk,
+                user=None,
+                idempotency_key=uuid4(),
+                reason="Cash refund",
+                reference="CASH-REFUND-ACTOR",
+                confirm_external_refund=True,
+            )
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+        self.assertFalse(OrderRefund.objects.filter(order=order).exists())
+
     def test_cash_card_refund_uses_original_receipt_not_current_order_total(self):
         order = Order.objects.create(
             business=self.business,
