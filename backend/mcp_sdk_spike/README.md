@@ -111,3 +111,8 @@ Descope and WorkOS were explicitly rejected. Do not reintroduce either service o
 The cryptographic spike tests generate local RSA keys and cover valid guest claims, wrong issuer/audience, expiry/not-before, excessive lifetime, wrong token type/algorithm, invalid signatures, unknown key IDs, client identity mismatch, guest/member binding rules and key rotation. No external identity provider or network endpoint is contacted by these tests.
 
 This validator does not issue OAuth tokens, implement Authorization Code + PKCE, client registration, consent, refresh/revocation endpoints or key lifecycle. Those are EatHub-owned responsibilities built on Django OAuth Toolkit. Production must configure the exact EatHub issuer/JWKS/resource profile and complete end-to-end lifecycle tests. Live EatHub TableSession and Membership checks remain mandatory even for a cryptographically valid JWT.
+
+
+### Confirmed restaurant order update
+
+The isolated `orders.update` MCP composition publishes only the versioned update capability. It permits `table`, `order_type`, and `notes`; financial fields, customer changes, line items, payment state, and lifecycle status remain outside this capability. Updates require the live `orders.update` permission and EatHub confirmation.
