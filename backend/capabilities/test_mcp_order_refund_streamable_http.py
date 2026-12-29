@@ -145,13 +145,11 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
         role = Role.objects.create(
             business=self.business,
             name="MCP E2E Manager",
-            code="mcp_e2e_manager",
-            is_system=False,
+            code="MANAGER",
+            is_system=True,
         )
         for code, description in (
-            ("orders.cancel", "Cancel restaurant orders"),
             ("payments.manage", "Manage restaurant payments and refunds"),
-            ("inventory.order.fulfill", "Release order inventory reservations"),
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code,
