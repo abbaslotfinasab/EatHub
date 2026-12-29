@@ -29,7 +29,7 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.create_for_business", "1.0.0"), ("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
@@ -170,6 +170,45 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
     if capability_id.startswith("menus."):
         return _canonical_menu_payload(capability_id, payload)
+    if capability_id == "orders.create_for_business":
+        required = {"idempotency_key", "order_type", "items"}
+        allowed = required | {"customer_id", "table", "notes"}
+        if not required.issubset(payload) or not set(payload).issubset(allowed):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        try:
+            key = str(__import__("uuid").UUID(payload["idempotency_key"]))
+        except (ValueError, TypeError, AttributeError):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        if payload["order_type"] not in {"dine_in", "takeaway", "delivery"}:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        customer_id, table, notes = payload.get("customer_id"), payload.get("table"), payload.get("notes")
+        if customer_id is not None and (type(customer_id) is not int or customer_id < 1):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        if table is not None and (type(table) is not int or table < 1):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        if notes is not None and (not isinstance(notes, str) or len(notes) > 2000):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        items = payload["items"]
+        if not isinstance(items, list) or not 1 <= len(items) <= 100:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        canonical_items = []
+        for item in items:
+            if not isinstance(item, dict) or not {"menu_item_id", "quantity"}.issubset(item) or not set(item).issubset({"menu_item_id", "quantity", "notes"}):
+                raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+            menu_item_id, quantity, item_notes = item.get("menu_item_id"), item.get("quantity"), item.get("notes")
+            if type(menu_item_id) is not int or menu_item_id < 1 or type(quantity) is not int or not 1 <= quantity <= 1000:
+                raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+            if item_notes is not None and (not isinstance(item_notes, str) or len(item_notes) > 1000):
+                raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+            clean = {"menu_item_id": menu_item_id, "quantity": quantity}
+            if "notes" in item:
+                clean["notes"] = item_notes
+            canonical_items.append(clean)
+        result = {"idempotency_key": key, "order_type": payload["order_type"], "items": canonical_items}
+        if "customer_id" in payload: result["customer_id"] = customer_id
+        if "table" in payload: result["table"] = table
+        if "notes" in payload: result["notes"] = notes
+        return result
     if capability_id == "orders.update_status":
         if set(payload) != {"order_id", "status"}:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
@@ -238,6 +277,15 @@ def _operation_summary(capability_id: str, payload: dict) -> dict:
         }
     if capability_id == "menus.delete_item":
         return {"title": "Delete menu item", "item_id": payload["item_id"]}
+    if capability_id == "orders.create_for_business":
+        return {
+            "title": "Create restaurant order",
+            "order_type": payload["order_type"],
+            "customer_id": payload.get("customer_id"),
+            "table": payload.get("table"),
+            "items": [{"menu_item_id": item["menu_item_id"], "quantity": item["quantity"]} for item in payload["items"]],
+            "item_count": len(payload["items"]),
+        }
     if capability_id == "orders.update_status":
         return {"title": "Update order status", "order_id": payload["order_id"], "target_status": payload["status"]}
     if capability_id == "employees.update_role":
