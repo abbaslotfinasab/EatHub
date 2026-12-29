@@ -2,14 +2,16 @@ from django.core.files.storage import default_storage
 from rest_framework import serializers
 
 from accounts.models import Business
+from accounts.currency import validate_iso_4217_currency
 
 
 class BusinessCreateSerializer(serializers.ModelSerializer):
+    default_currency = serializers.CharField(required=True, validators=[validate_iso_4217_currency])
     logo = serializers.CharField(required=False, allow_null=True, allow_blank=True)
 
     class Meta:
         model = Business
-        fields = ["name", "number", "address", "logo"]
+        fields = ["name", "number", "address", "logo", "default_currency"]
 
     def validate_logo(self, value):
         if value in (None, ""):
@@ -28,6 +30,7 @@ class BusinessSerializer(serializers.Serializer):
     logo = serializers.SerializerMethodField()
     number = serializers.CharField(allow_blank=True, allow_null=True)
     address = serializers.CharField(allow_blank=True)
+    default_currency = serializers.CharField(allow_null=True, allow_blank=True)
 
     def get_logo(self, obj):
         logo_url = getattr(obj, "logo_url", None)
@@ -44,6 +47,7 @@ class BusinessProfileUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(required=False, max_length=255)
     number = serializers.CharField(required=False, allow_blank=True, max_length=20)
     address = serializers.CharField(required=False, allow_blank=True)
+    default_currency = serializers.CharField(required=False, validators=[validate_iso_4217_currency])
     logo = serializers.CharField(required=False, allow_null=True, allow_blank=True)
 
     def validate_logo(self, value):

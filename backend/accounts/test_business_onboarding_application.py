@@ -20,7 +20,7 @@ class CreateBusinessTests(TestCase):
         use_case = CreateBusiness(repository)
 
         result = use_case.execute(
-            user_id=7, name="Test Cafe", number="123", address="Main Street", logo="logo.png",
+            user_id=7, name="Test Cafe", number="123", address="Main Street", logo="logo.png", default_currency="GBP",
         )
 
         self.assertEqual(result, repository.result)
@@ -30,11 +30,12 @@ class CreateBusinessTests(TestCase):
             "number": "123",
             "address": "Main Street",
             "logo": "logo.png",
+            "default_currency": "GBP",
         }])
 
     def test_optional_business_fields_keep_legacy_defaults(self):
         repository = FakeBusinessOnboardingRepository()
-        CreateBusiness(repository).execute(user_id=9, name="No Frills Cafe")
+        CreateBusiness(repository).execute(user_id=9, name="No Frills Cafe", default_currency="USD")
 
         self.assertEqual(repository.calls, [{
             "user_id": 9,
@@ -42,4 +43,5 @@ class CreateBusinessTests(TestCase):
             "number": "",
             "address": "",
             "logo": None,
+            "default_currency": "USD",
         }])

@@ -9,3 +9,4 @@ class BusinessProfileReadModel:
     logo_url: str | None
     number: str | None
     address: str
+    default_currency: str | None

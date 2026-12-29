@@ -1,6 +1,7 @@
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 from products.models import CustomerTransaction, OrderRefund, OrderPaymentEvent
+from accounts.models import Business
 
 from products.models import CustomerAccount, OrderItem, Order, MenuItem, OrderStatusHistory
 from django.db import IntegrityError, transaction
@@ -92,6 +93,9 @@ class OrderService:
     def _create_order_transaction(
         *, business, validated_data, user, idempotency_key, payload_fingerprint
     ):
+        business = Business.objects.select_for_update(of=("self",)).get(pk=business.pk)
+        if not business.default_currency:
+            raise ValidationError({"currency": "Set the business default currency before creating orders."})
         items_data = list(validated_data["items"])
         customer = validated_data.get("customer")
         if customer and customer.business_id != business.id:
@@ -122,6 +126,7 @@ class OrderService:
 
         order = Order.objects.create(
             business=business,
+            currency=business.default_currency,
             customer=customer,
             table=validated_data.get("table"),
             order_type=validated_data["order_type"],

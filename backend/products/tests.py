@@ -45,7 +45,7 @@ class OrderListPaginationTests(APITestCase):
             name="Other Orders Pagination User",
             number="7002",
         )
-        self.business = Business.objects.create(name="Orders Business")
+        self.business = Business.objects.create(name="Orders Business", default_currency="GBP")
         self.other_business = Business.objects.create(name="Other Orders Business")
         role = Role.objects.create(
             business=self.business,
@@ -2472,7 +2472,7 @@ class WalletRefundMigrationTests(TestCase):
 
 class OrderCreationValidationRegressionTests(TestCase):
     def setUp(self):
-        self.business = Business.objects.create(name="Order Creation Validation Business")
+        self.business = Business.objects.create(name="Order Creation Validation Business", default_currency="GBP")
         self.menu = Menu.objects.create(
             business=self.business,
             name="Regression Menu",
@@ -2548,7 +2548,7 @@ class OrderCreationPostgresConcurrencyTests(TransactionTestCase):
     """Verify concurrent retries for one create intent persist one order."""
 
     def setUp(self):
-        self.business = Business.objects.create(name="Concurrent Order Creation Business")
+        self.business = Business.objects.create(name="Concurrent Order Creation Business", default_currency="GBP")
         self.menu = Menu.objects.create(
             business=self.business, name="Concurrent Menu", category="Test"
         )
@@ -3210,7 +3210,7 @@ class OrderCatalogProductSnapshotTests(TestCase):
     def setUp(self):
         from catalog.models import Product
 
-        self.business = Business.objects.create(name="Order Catalog Snapshot Business")
+        self.business = Business.objects.create(name="Order Catalog Snapshot Business", default_currency="GBP")
         self.menu = Menu.objects.create(
             business=self.business,
             name="Snapshot Menu",

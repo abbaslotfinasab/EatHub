@@ -22,7 +22,7 @@ class UpdateBusinessProfile:
     def execute(
         self, *, actor_id: int, business_id: int,
         name: str | object = _UNSET, number: str | object = _UNSET,
-        address: str | object = _UNSET, logo_path: str | None | object = _UNSET,
+        address: str | object = _UNSET, default_currency: str | object = _UNSET, logo_path: str | None | object = _UNSET,
     ) -> None:
         if type(actor_id) is not int or actor_id < 1 or type(business_id) is not int or business_id < 1:
             raise BusinessProfileAccessDeniedError()
@@ -33,6 +33,8 @@ class UpdateBusinessProfile:
             changes["number"] = number
         if address is not _UNSET:
             changes["address"] = address
+        if default_currency is not _UNSET:
+            changes["default_currency"] = default_currency
         if logo_path is not _UNSET:
             changes["logo_path"] = logo_path
         if not changes:
