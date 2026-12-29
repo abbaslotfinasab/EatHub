@@ -30,7 +30,7 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.create_for_business", "1.0.0"), ("orders.update", "1.0.0"), ("orders.update_status", "1.0.0"), ("orders.record_actual_consumption", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.create_for_business", "1.0.0"), ("orders.update", "1.0.0"), ("orders.update_status", "1.0.0"), ("orders.cancel", "1.0.0"), ("orders.record_actual_consumption", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
@@ -235,6 +235,10 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
                 raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
             result["notes"] = notes
         return result
+    if capability_id == "orders.cancel":
+        if set(payload) != {"order_id"} or type(payload.get("order_id")) is not int or payload["order_id"] < 1:
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        return {"order_id": payload["order_id"]}
     if capability_id == "orders.update_status":
         if set(payload) != {"order_id", "status"}:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
@@ -348,6 +352,12 @@ def _operation_summary(capability_id: str, payload: dict) -> dict:
             "title": "Update restaurant order",
             "order_id": payload["order_id"],
             "changes": {key: value for key, value in payload.items() if key != "order_id"},
+        }
+    if capability_id == "orders.cancel":
+        return {
+            "title": "Cancel restaurant order",
+            "order_id": payload["order_id"],
+            "inventory": "Release remaining reservation only; preserve actual consumption.",
         }
     if capability_id == "orders.update_status":
         return {"title": "Update order status", "order_id": payload["order_id"], "target_status": payload["status"]}
