@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from core.models import BaseModel
@@ -94,7 +95,7 @@ class OrderRefund(BaseModel):
 
     def save(self, *args, **kwargs):
         if self.pk:
-            raise models.ValidationError("Completed order refunds are immutable.")
+            raise ValidationError("Completed order refunds are immutable.")
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
