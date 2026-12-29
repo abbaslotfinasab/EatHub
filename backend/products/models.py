@@ -9,6 +9,7 @@ from django.core.validators import RegexValidator
 from core.models import BaseModel
 
 from accounts.models import Business, User
+from accounts.currency import validate_iso_4217_currency
 from customer.models import Customer
 
 
@@ -94,7 +95,7 @@ class Order(BaseModel):
     # Null is reserved for historical orders; new orders snapshot Business.default_currency.
     currency = models.CharField(
         max_length=3, null=True, blank=True,
-        validators=[RegexValidator(r"^[A-Z]{3}$", "Use a three-letter uppercase currency code.")],
+        validators=[validate_iso_4217_currency],
     )
     # Null means legacy order; otherwise this freezes inventory mode at confirmation.
     inventory_tracking_enabled = models.BooleanField(null=True, blank=True, default=None)
