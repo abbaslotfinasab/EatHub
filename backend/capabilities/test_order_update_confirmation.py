@@ -8,10 +8,9 @@ from django.utils import timezone
 from capabilities.confirmation import _canonical_execution_payload, _operation_summary
 from capabilities.models import ConfirmationChallenge
 from capabilities.schema_validation import JsonSchema202012Validator
-from capabilities.types import CapabilityError
 from mcp_sdk_spike.capability_adapter import _PENDING_CONFIRMATION_OUTPUT_SCHEMA
 from capabilities.presentation.confirmation_api import _completed_execution_result
-from capabilities.types import ActorContext, ActorType, TenantContext, payload_digest
+from capabilities.types import ActorContext, ActorType, CapabilityError, TenantContext, payload_digest
 
 
 class OrderUpdateConfirmationPayloadTests(SimpleTestCase):
@@ -73,11 +72,12 @@ class OrderUpdateConfirmationPayloadTests(SimpleTestCase):
             {"order_id": True, "notes": "Invalid id"},
             {"order_id": 41, "table": 0},
             {"order_id": 41, "order_type": "unknown"},
+            {"order_id": 41, "order_type": []},
             {"order_id": 41, "notes": 12},
             {"order_id": 41, "notes": "x" * 2001},
         )
         for payload in invalid_payloads:
-            with self.subTest(payload=payload), self.assertRaises(Exception):
+            with self.subTest(payload=payload), self.assertRaises(CapabilityError):
                 _canonical_execution_payload(
                     capability_id="orders.update",
                     version="1.0.0",

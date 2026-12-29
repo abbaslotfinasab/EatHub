@@ -82,6 +82,23 @@ def build_restaurant_member_order_update_capability(*, update_order=None) -> Cap
             or payload["order_id"] < 1
             or not (set(payload) - {"order_id"})
             or not set(payload).issubset(_EDITABLE_FIELDS | {"order_id"})
+            or (
+                "table" in payload
+                and payload["table"] is not None
+                and (type(payload["table"]) is not int or payload["table"] < 1)
+            )
+            or (
+                "order_type" in payload
+                and (
+                    not isinstance(payload["order_type"], str)
+                    or payload["order_type"] not in {"dine_in", "takeaway", "delivery"}
+                )
+            )
+            or (
+                "notes" in payload
+                and payload["notes"] is not None
+                and (not isinstance(payload["notes"], str) or len(payload["notes"]) > 2000)
+            )
         ):
             raise CapabilityError(
                 "ORDER_UPDATE_INPUT_INVALID",
