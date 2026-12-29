@@ -2284,18 +2284,19 @@ class OrderWalletPaymentTests(TestCase):
             )
             order.status = Order.Status.READY
             order.save(update_fields=("status",))
-            OrderService.update_status(
-                business=self.business,
-                order_id=order.id,
-                payment_status=Order.PaymentStatus.PAID,
-            )
+            with self.assertRaises(ValidationError):
+                OrderService.update_status(
+                    business=self.business,
+                    order_id=order.id,
+                    payment_status=Order.PaymentStatus.PAID,
+                )
             OrderService.update_status(
                 business=self.business,
                 order_id=order.id,
                 status=Order.Status.COMPLETED,
             )
             order.refresh_from_db()
-            self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+            self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
             self.assertFalse(CustomerTransaction.objects.filter(order=order).exists())
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, Decimal("100.00"))

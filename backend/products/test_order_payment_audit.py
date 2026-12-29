@@ -6,6 +6,7 @@ from uuid import uuid4
 from django.db import DatabaseError, connection
 from django.test import TestCase, TransactionTestCase
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase
 
 from accounts.models import Business, Membership, Permission, Role, RolePermission, User
@@ -41,6 +42,7 @@ class OrderPaymentEventServiceTests(TestCase):
             order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CASH,
             payment_status=Order.PaymentStatus.PENDING,
+            currency="USD",
             subtotal=Decimal("25.50"),
             total_amount=Decimal("25.50"),
         )
@@ -59,6 +61,137 @@ class OrderPaymentEventServiceTests(TestCase):
         self.assertEqual(event.from_payment_method, Order.PaymentMethod.CASH)
         self.assertEqual(event.to_payment_method, Order.PaymentMethod.CARD)
         self.assertEqual(event.actor_id, self.actor.pk)
+
+    def test_generic_status_update_cannot_settle_cash_or_card(self):
+        for method in (Order.PaymentMethod.CASH, Order.PaymentMethod.CARD):
+            with self.subTest(method=method):
+                self.order.payment_method = method
+                self.order.payment_status = Order.PaymentStatus.PENDING
+                self.order.save(update_fields=["payment_method", "payment_status"])
+
+                with self.assertRaisesRegex(ValidationError, "dedicated payment receipt operation"):
+                    OrderService.update_status(
+                        business=self.business,
+                        order_id=self.order.pk,
+                        payment_status=Order.PaymentStatus.PAID,
+                        user=self.actor,
+                    )
+
+                self.order.refresh_from_db()
+                self.assertEqual(self.order.payment_method, method)
+                self.assertEqual(self.order.payment_status, Order.PaymentStatus.PENDING)
+                self.assertFalse(
+                    OrderPaymentEvent.objects.filter(
+                        order_id_snapshot=self.order.pk
+                    ).exists()
+                )
+
+    def test_failed_payment_requires_reconciliation_before_receipt(self):
+        self.order.payment_status = Order.PaymentStatus.FAILED
+        self.order.save(update_fields=["payment_status"])
+
+        with self.assertRaisesRegex(ValidationError, "explicit reconciliation"):
+            OrderService.record_in_person_payment(
+                business=self.business,
+                order_id=self.order.pk,
+                user=self.actor,
+                idempotency_key=uuid4(),
+                method=Order.PaymentMethod.CASH,
+                amount_minor=2550,
+                reference="RETRY-1",
+            )
+
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.FAILED)
+        self.assertFalse(
+            OrderPaymentEvent.objects.filter(
+                order_id_snapshot=self.order.pk,
+                event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+            ).exists()
+        )
+
+    def test_cash_receipt_settles_exact_order_amount_and_is_idempotent(self):
+        key = uuid4()
+        order, event = OrderService.record_in_person_payment(
+            business=self.business,
+            order_id=self.order.pk,
+            user=self.actor,
+            idempotency_key=key,
+            method=Order.PaymentMethod.CASH,
+            amount_minor=2550,
+            reference="TILL-100",
+        )
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+        self.assertEqual(order.payment_method, Order.PaymentMethod.CASH)
+        self.assertEqual(event.amount_minor, 2550)
+        self.assertEqual(event.currency, "USD")
+        self.assertEqual(event.source, "STAFF")
+        self.assertEqual(event.reference, "TILL-100")
+        self.assertEqual(event.actor_id, self.actor.pk)
+
+        replay_order, replay_event = OrderService.record_in_person_payment(
+            business=self.business,
+            order_id=self.order.pk,
+            user=self.actor,
+            idempotency_key=key,
+            method=Order.PaymentMethod.CASH,
+            amount_minor=2550,
+            reference="TILL-100",
+        )
+        self.assertEqual(replay_order.pk, order.pk)
+        self.assertEqual(replay_event.pk, event.pk)
+        self.assertEqual(
+            OrderPaymentEvent.objects.filter(
+                business=self.business, idempotency_key=key
+            ).count(),
+            1,
+        )
+
+    def test_receipt_rejects_wrong_amount_and_legacy_currency(self):
+        with self.assertRaisesRegex(ValidationError, "exactly match"):
+            OrderService.record_in_person_payment(
+                business=self.business,
+                order_id=self.order.pk,
+                user=self.actor,
+                idempotency_key=uuid4(),
+                method=Order.PaymentMethod.CARD,
+                amount_minor=2549,
+            )
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.PENDING)
+
+        legacy_order = Order.objects.create(
+            business=self.business,
+            customer=self.customer,
+            order_type=Order.OrderType.TAKEAWAY,
+            payment_method=Order.PaymentMethod.CASH,
+            payment_status=Order.PaymentStatus.PENDING,
+            subtotal=Decimal("25.50"),
+            total_amount=Decimal("25.50"),
+        )
+        with self.assertRaisesRegex(ValidationError, "without a currency snapshot"):
+            OrderService.record_in_person_payment(
+                business=self.business,
+                order_id=legacy_order.pk,
+                user=self.actor,
+                idempotency_key=uuid4(),
+                method=Order.PaymentMethod.CASH,
+                amount_minor=2550,
+            )
+
+    def test_receipt_idempotency_key_cannot_be_reused_with_changed_payload(self):
+        key = uuid4()
+        OrderService.record_in_person_payment(
+            business=self.business, order_id=self.order.pk, user=self.actor,
+            idempotency_key=key, method=Order.PaymentMethod.CASH,
+            amount_minor=2550, reference="TILL-100",
+        )
+        with self.assertRaisesRegex(ValidationError, "different payment receipt"):
+            OrderService.record_in_person_payment(
+                business=self.business, order_id=self.order.pk, user=self.actor,
+                idempotency_key=key, method=Order.PaymentMethod.CARD,
+                amount_minor=2550, reference="TILL-100",
+            )
 
     def test_wallet_settlement_records_payment_event(self):
         self.order.payment_method = Order.PaymentMethod.CUSTOMER_ACCOUNT
