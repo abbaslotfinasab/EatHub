@@ -344,7 +344,7 @@ class ConfirmedOrderCancelStreamableHTTPTests(TransactionTestCase):
             challenge_path,
             {
                 "order_id": self.order.pk,
-                "status": "cancelled",
+                "status": "preparing",
                 "idempotency_key": "attacker-controlled-key",
             },
             format="json",
