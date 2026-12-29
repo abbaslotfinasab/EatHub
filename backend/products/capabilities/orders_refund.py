@@ -108,9 +108,10 @@ def _validate_request(payload, context):
             amount, _ = OrderService._validated_order_settlement(
                 order=order, business=order.business
             )
+            amount_minor = OrderService._amount_minor_units(amount, order.currency)
         except Exception as exc:
             raise CapabilityError("WALLET_REFUND_UNAVAILABLE", "The wallet settlement requires reconciliation.") from exc
-        if not order.customer_id or amount <= 0:
+        if not order.customer_id or amount <= 0 or amount_minor <= 0:
             raise CapabilityError("WALLET_REFUND_UNAVAILABLE", "No valid wallet settlement exists to refund.")
     elif order.payment_method in (Order.PaymentMethod.CASH, Order.PaymentMethod.CARD):
         if confirmed is not True or not reference:
