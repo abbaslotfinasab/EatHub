@@ -44,7 +44,6 @@ class ConfirmationEvidenceServiceTests(TestCase):
         self.assertEqual(challenge.operation_summary, {
             "title": "Cancel restaurant order",
             "order_id": 42,
-            "inventory": "Release remaining reservation only; preserve actual consumption.",
         })
         self.assertTrue(challenge.idempotency_key.startswith("confirmation:"))
 
