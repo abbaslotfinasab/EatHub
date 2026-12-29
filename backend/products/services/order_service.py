@@ -850,6 +850,8 @@ class OrderService:
     def refund_order(
         *, business, order_id, user, idempotency_key, reason, reference="",
         amount=None, confirm_external_refund=False,
+        expected_refund_amount_minor=None, expected_refund_currency=None,
+        expected_original_payment_event_id=None,
     ):
         try:
             return OrderService._refund_order_transaction(
@@ -861,6 +863,9 @@ class OrderService:
                 reference=reference,
                 amount=amount,
                 confirm_external_refund=confirm_external_refund,
+                expected_refund_amount_minor=expected_refund_amount_minor,
+                expected_refund_currency=expected_refund_currency,
+                expected_original_payment_event_id=expected_original_payment_event_id,
             )
         except IntegrityError:
             # The key is unique across refunds. If a concurrent request claimed
@@ -879,6 +884,9 @@ class OrderService:
                 reference=reference,
                 amount=amount,
                 confirm_external_refund=confirm_external_refund,
+                expected_refund_amount_minor=expected_refund_amount_minor,
+                expected_refund_currency=expected_refund_currency,
+                expected_original_payment_event_id=expected_original_payment_event_id,
             )
 
     @staticmethod
@@ -886,6 +894,8 @@ class OrderService:
     def _refund_order_transaction(
         *, business, order_id, user, idempotency_key, reason, reference="",
         amount=None, confirm_external_refund=False,
+        expected_refund_amount_minor=None, expected_refund_currency=None,
+        expected_original_payment_event_id=None,
     ):
         """Record a full refund; cash/card completion is an explicit manual attestation."""
         existing = OrderRefund.objects.select_for_update().filter(
@@ -900,6 +910,9 @@ class OrderService:
                 reference=reference,
                 amount=amount,
                 confirm_external_refund=confirm_external_refund,
+                expected_refund_amount_minor=expected_refund_amount_minor,
+                expected_refund_currency=expected_refund_currency,
+                expected_original_payment_event_id=expected_original_payment_event_id,
             )
 
         order = get_object_or_404(
@@ -1020,6 +1033,26 @@ class OrderService:
         refund_amount_minor = OrderService._amount_minor_units(
             refund_amount, order.currency
         )
+        snapshot_supplied = any(value is not None for value in (
+            expected_refund_amount_minor,
+            expected_refund_currency,
+            expected_original_payment_event_id,
+        ))
+        if snapshot_supplied and (
+            type(expected_refund_amount_minor) is not int
+            or expected_refund_amount_minor < 1
+            or expected_refund_currency != order.currency
+            or expected_original_payment_event_id != (
+                original_payment_event.pk if original_payment_event else None
+            )
+            or expected_refund_amount_minor != refund_amount_minor
+        ):
+            raise ValidationError({
+                "confirmation": (
+                    "The refundable amount, currency or original receipt changed "
+                    "after approval. Request a new refund confirmation."
+                )
+            })
         refund = OrderRefund.objects.create(
             order=order,
             business=business,
@@ -1114,7 +1147,8 @@ class OrderService:
     @staticmethod
     def _get_idempotent_refund(
         *, existing, business, order_id, reason, reference, amount,
-        confirm_external_refund,
+        confirm_external_refund, expected_refund_amount_minor=None,
+        expected_refund_currency=None, expected_original_payment_event_id=None,
     ):
         if existing.business_id != business.id or existing.order_id != order_id:
             raise ValidationError({"idempotency_key": "This key belongs to another refund."})
@@ -1129,6 +1163,14 @@ class OrderService:
             and existing.reference == (reference or "").strip()
             and amount_matches
             and confirm_external_refund == existing.external_refund_confirmed
+            and (
+                expected_refund_amount_minor is None
+                or (
+                    existing.amount_minor == expected_refund_amount_minor
+                    and existing.currency == expected_refund_currency
+                    and existing.original_payment_event_id == expected_original_payment_event_id
+                )
+            )
         )
         if not same_request:
             raise ValidationError({
