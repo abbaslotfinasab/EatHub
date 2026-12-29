@@ -48,6 +48,8 @@ from products.infrastructure.django.order_refund_read_repository import DjangoOr
 from products.infrastructure.django.order_status_history_read_repository import DjangoOrderStatusHistoryReadRepository
 from products.infrastructure.django.order_actual_consumption_read_repository import DjangoOrderActualConsumptionReadRepository
 from products.services.order_inventory_service import OrderInventoryService
+from products.services.order_service import OrderService
+from accounts.models import Business, User
 from products.infrastructure.django.order_payment_event_read_repository import DjangoOrderPaymentEventReadRepository
 from products.infrastructure.django.order_actual_consumption_repository import DjangoOrderActualConsumptionRepository
 from products.infrastructure.django.order_status_update_repository import (
@@ -59,6 +61,23 @@ from products.infrastructure.django.order_read_repository import DjangoOrderRead
 from products.infrastructure.django.order_application_read_repository import (
     DjangoOrderApplicationReadRepository,
 )
+
+
+def record_order_in_person_payment(*, business_id: int, order_id: int, actor_id: int,
+                                    idempotency_key, method: str, amount_minor: int,
+                                    reference: str = ""):
+    """Compose the private, staff-authorized in-person payment receipt workflow."""
+    business = Business.objects.get(pk=business_id)
+    actor = User.objects.get(pk=actor_id)
+    return OrderService.record_in_person_payment(
+        business=business,
+        order_id=order_id,
+        user=actor,
+        idempotency_key=idempotency_key,
+        method=method,
+        amount_minor=amount_minor,
+        reference=reference,
+    )
 
 
 def record_order_actual_consumption(*, data: OrderActualConsumptionInput):
