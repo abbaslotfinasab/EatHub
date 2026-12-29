@@ -2,10 +2,11 @@ from django.core.files.storage import default_storage
 from rest_framework import serializers
 
 from accounts.models import Business
+from accounts.currency import validate_iso_4217_currency
 
 
 class BusinessCreateSerializer(serializers.ModelSerializer):
-    default_currency = serializers.RegexField(r"^[A-Z]{3}$", required=True)
+    default_currency = serializers.CharField(required=True, validators=[validate_iso_4217_currency])
     logo = serializers.CharField(required=False, allow_null=True, allow_blank=True)
 
     class Meta:
@@ -46,7 +47,7 @@ class BusinessProfileUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(required=False, max_length=255)
     number = serializers.CharField(required=False, allow_blank=True, max_length=20)
     address = serializers.CharField(required=False, allow_blank=True)
-    default_currency = serializers.RegexField(r"^[A-Z]{3}$", required=False)
+    default_currency = serializers.CharField(required=False, validators=[validate_iso_4217_currency])
     logo = serializers.CharField(required=False, allow_null=True, allow_blank=True)
 
     def validate_logo(self, value):
