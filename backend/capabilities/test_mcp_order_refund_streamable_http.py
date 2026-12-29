@@ -149,7 +149,7 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
             is_system=False,
         )
         for code, description in (
-            ("orders.update", "Update restaurant orders"),
+            ("orders.cancel", "Cancel restaurant orders"),
             ("payments.manage", "Manage restaurant payments and refunds"),
             ("inventory.order.fulfill", "Release order inventory reservations"),
         ):
