@@ -954,6 +954,10 @@ class OrderService:
             if amount is not None and Decimal(str(amount)) != refund_amount:
                 raise ValidationError({"amount": "Wallet refunds use the outstanding ledger amount."})
         elif order.payment_method in (Order.PaymentMethod.CASH, Order.PaymentMethod.CARD):
+            if user is None or user.pk is None:
+                raise ValidationError(
+                    "An authenticated restaurant operator is required to attest a cash/card refund."
+                )
             if confirm_external_refund is not True:
                 raise ValidationError({
                     "confirm_external_refund": (
