@@ -27,10 +27,9 @@ INPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["order_id", "idempotency_key", "lines"],
+    "required": ["order_id", "lines"],
     "properties": {
         "order_id": {"type": "integer", "minimum": 1},
-        "idempotency_key": {"type": "string", "format": "uuid"},
         "lines": {
             "type": "array", "minItems": 1, "maxItems": 100,
             "items": {
@@ -82,12 +81,6 @@ def _validate(payload, context):
     if not isinstance(payload, dict):
         raise CapabilityError("ORDER_CONSUMPTION_INPUT_INVALID", "Provide an order and one or more actual-consumption lines.")
     business_id, _actor_id, key = _trusted_context(context)
-    try:
-        supplied_key = UUID(payload["idempotency_key"])
-    except (ValueError, TypeError, KeyError, AttributeError):
-        raise CapabilityError("ORDER_CONSUMPTION_INPUT_INVALID", "A valid idempotency key and consumption lines are required.")
-    if supplied_key != key:
-        raise CapabilityError("IDEMPOTENCY_KEY_MISMATCH", "The consumption key must match the confirmed operation key.")
     if (
         not isinstance(payload, dict)
         or type(payload.get("order_id")) is not int or payload["order_id"] < 1
