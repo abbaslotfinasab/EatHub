@@ -167,6 +167,16 @@ def build_restaurant_member_order_refund_capability(*, refund_order=None):
 
     def handler(payload, context):
         business_id, actor_id = _validate_request(payload, context)
+        evidence = context.confirmation
+        if (
+            evidence is None
+            or evidence.expected_refund_amount_minor is None
+            or evidence.expected_refund_currency is None
+        ):
+            raise CapabilityError(
+                "CONFIRMATION_BINDING_MISMATCH",
+                "The approved refund amount and currency snapshot is unavailable.",
+            )
         try:
             result = refund(
                 business_id=business_id,
@@ -176,6 +186,9 @@ def build_restaurant_member_order_refund_capability(*, refund_order=None):
                     "reason": payload["reason"].strip(),
                     "reference": payload.get("reference", "").strip(),
                     "confirm_external_refund": payload.get("confirm_external_refund", False),
+                    "expected_refund_amount_minor": evidence.expected_refund_amount_minor,
+                    "expected_refund_currency": evidence.expected_refund_currency,
+                    "expected_original_payment_event_id": evidence.expected_original_payment_event_id,
                 },
             )
         except Exception as exc:
