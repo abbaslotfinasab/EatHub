@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from rest_framework.exceptions import ValidationError
 
@@ -22,6 +22,7 @@ from products.models import Order, OrderItemIngredientRequirement
 
 _QUANTITY_PATTERN = r"^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,12})?$"
 _UNITS = ("kg", "g", "l", "ml", "pc", "pk")
+_IDEMPOTENCY_NAMESPACE = UUID("6a1dfdd2-6408-4e6e-bd86-5c8d46a88f8e")
 
 INPUT_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -70,10 +71,9 @@ def _trusted_context(context) -> tuple[int, int, UUID]:
     permissions = context.actor.permissions
     if not {"orders.update", "inventory.order.fulfill"}.issubset(permissions):
         raise CapabilityError("PERMISSION_DENIED", "The current member cannot record actual order consumption.")
-    try:
-        key = UUID(context.idempotency_key)
-    except (ValueError, TypeError, AttributeError):
+    if not isinstance(context.idempotency_key, str) or not context.idempotency_key:
         raise CapabilityError("IDEMPOTENCY_KEY_REQUIRED", "A verified idempotency key is required.")
+    key = uuid5(_IDEMPOTENCY_NAMESPACE, context.idempotency_key)
     return int(business_id), int(actor_id), key
 
 
