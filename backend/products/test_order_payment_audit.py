@@ -533,6 +533,41 @@ class OrderPaymentEventApiTests(APITestCase):
         )
         return role
 
+    def test_cash_card_refund_api_uses_original_receipt_and_returns_currency(self):
+        order, receipt = OrderService.record_in_person_payment(
+            business=self.business,
+            order_id=self.order.pk,
+            user=self.user,
+            idempotency_key=uuid4(),
+            method=Order.PaymentMethod.CARD,
+            amount_minor=2550,
+            reference="POS-CARD-ORIGINAL",
+        )
+        key = uuid4()
+        response = self.client.post(
+            f"/api/products/orders/{order.pk}/refund/",
+            {
+                "idempotency_key": str(key),
+                "reason": "Card refund completed at POS",
+                "reference": "POS-CARD-REFUND",
+                "confirm_external_refund": True,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["currency"], "USD")
+        self.assertEqual(response.data["amount_minor"], 2550)
+        self.assertTrue(response.data["external_refund_confirmed"])
+        self.assertEqual(
+            response.data["original_payment_event_id"], receipt.pk
+        )
+        recovered = self.client.get(
+            f"/api/products/orders/{order.pk}/refund/"
+        )
+        self.assertEqual(recovered.status_code, status.HTTP_200_OK)
+        self.assertEqual(recovered.data["id"], response.data["id"])
+        self.assertEqual(recovered.data["currency"], "USD")
+
     def test_payment_event_endpoint_returns_scoped_event_and_actor(self):
         response = self.client.get(
             f"/api/products/orders/{self.order.pk}/payment-events/"
