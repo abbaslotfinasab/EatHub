@@ -487,8 +487,113 @@ def _completed_actual_consumption_result(*, challenge, actor, tenant):
     }
 
 
+def _completed_order_refund_result(*, challenge, actor, tenant):
+    """Return only a refund proven by the consumed challenge and immutable ledger rows."""
+    payload = challenge.execution_payload
+    if (
+        challenge.capability_id != "orders.refund"
+        or challenge.capability_version != "1.0.0"
+        or challenge.status != ConfirmationChallenge.Status.CONSUMED
+        or challenge.actor_id != actor.actor_id
+        or challenge.business_id != tenant.business_id
+        or challenge.table_session_id is not None
+        or challenge.approved_by_actor_id != actor.actor_id
+        or challenge.approved_at is None
+        or challenge.consumed_at is None
+        or not isinstance(payload, dict)
+        or not {"order_id", "reason"}.issubset(payload)
+        or not set(payload).issubset({"order_id", "reason", "reference", "confirm_external_refund"})
+        or type(payload.get("order_id")) is not int
+        or payload["order_id"] < 1
+        or not isinstance(payload.get("reason"), str)
+        or not payload["reason"].strip()
+        or len(payload["reason"]) > 500
+        or ("reference" in payload and (
+            not isinstance(payload["reference"], str) or len(payload["reference"]) > 128
+        ))
+        or ("confirm_external_refund" in payload
+            and type(payload["confirm_external_refund"]) is not bool)
+        or not isinstance(challenge.idempotency_key, str)
+        or not challenge.idempotency_key
+    ):
+        return None
+
+    expected_key_digest = hashlib.sha256(challenge.idempotency_key.encode("utf-8")).hexdigest()
+    if (
+        challenge.idempotency_digest != expected_key_digest
+        or challenge.input_digest != payload_digest(payload)
+    ):
+        return None
+
+    scope = (
+        f"{challenge.capability_id}@{challenge.capability_version}:"
+        f"{actor.actor_id}:{tenant.business_id}:no-session"
+    )
+    try:
+        record = IdempotencyRecord.objects.get(scope=scope, key=challenge.idempotency_key)
+    except IdempotencyRecord.DoesNotExist:
+        return None
+    if (
+        record.completed_at is None
+        or record.fingerprint != challenge.input_digest
+        or not isinstance(record.result, dict)
+        or set(record.result) != {
+            "refund_id", "order_id", "status", "payment_method", "amount",
+            "amount_minor", "currency", "reference",
+            "external_refund_confirmed", "original_payment_event_id",
+        }
+        or type(record.result.get("refund_id")) is not int
+        or type(record.result.get("order_id")) is not int
+        or record.result.get("order_id") != payload["order_id"]
+        or record.result.get("status") != "refunded"
+        or type(record.result.get("amount_minor")) is not int
+        or record.result["amount_minor"] < 1
+        or not isinstance(record.result.get("currency"), str)
+        or len(record.result["currency"]) != 3
+        or type(record.result.get("external_refund_confirmed")) is not bool
+        or not isinstance(record.result.get("payment_method"), str)
+        or not isinstance(record.result.get("amount"), str)
+        or not isinstance(record.result.get("reference"), str)
+        or (
+            record.result.get("original_payment_event_id") is not None
+            and type(record.result.get("original_payment_event_id")) is not int
+        )
+    ):
+        return None
+
+    from financial.models import OrderRefund
+    from products.models import Order
+    try:
+        refund = OrderRefund.objects.get(
+            pk=record.result["refund_id"],
+            business_id=tenant.business_id,
+            order_id=payload["order_id"],
+            idempotency_key=challenge.idempotency_key,
+        )
+        order = Order.objects.get(pk=payload["order_id"], business_id=tenant.business_id)
+    except (OrderRefund.DoesNotExist, Order.DoesNotExist):
+        return None
+
+    if (
+        order.status != Order.Status.CANCELLED
+        or order.payment_status != Order.PaymentStatus.REFUNDED
+        or refund.payment_method != record.result["payment_method"]
+        or str(refund.amount) != record.result["amount"]
+        or refund.amount_minor != record.result["amount_minor"]
+        or refund.currency != record.result["currency"]
+        or refund.reference != record.result["reference"]
+        or refund.external_refund_confirmed != record.result["external_refund_confirmed"]
+        or refund.original_payment_event_id != record.result["original_payment_event_id"]
+        or refund.reason != payload["reason"].strip()
+    ):
+        return None
+    return dict(record.result)
+
+
 def _completed_execution_result(*, challenge, actor, tenant):
     """Read the already-committed result; never creates or replays execution."""
+    if challenge.capability_id == "orders.refund":
+        return _completed_order_refund_result(challenge=challenge, actor=actor, tenant=tenant)
     if challenge.capability_id == "orders.update":
         return _completed_order_update_result(challenge=challenge, actor=actor, tenant=tenant)
     if challenge.capability_id == "orders.record_actual_consumption":
