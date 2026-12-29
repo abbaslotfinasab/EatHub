@@ -109,6 +109,24 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
                         },
                     },
                 },
+                {
+                    "required": ["order_id", "lines"],
+                    "not": {"anyOf": [{"required": ["target_status"]}, {"required": ["changes"]}]},
+                    "properties": {
+                        "lines": {
+                            "type": "array", "minItems": 1, "maxItems": 100,
+                            "items": {
+                                "type": "object", "additionalProperties": False,
+                                "required": ["requirement_id", "quantity"],
+                                "properties": {
+                                    "requirement_id": {"type": "integer", "minimum": 1},
+                                    "quantity": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\\\.[0-9]{1,12})?$", "maxLength": 37},
+                                    "unit": {"type": "string", "enum": ["kg", "g", "l", "ml", "pc", "pk"]},
+                                },
+                            },
+                        },
+                    },
+                },
             ],
             "properties": {
                 "title": {"type": "string"},
