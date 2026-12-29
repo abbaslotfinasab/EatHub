@@ -19,7 +19,7 @@ from products.application.order_actual_consumption import (
 from products.models import Order, OrderItemIngredientRequirement
 
 
-_QUANTITY_PATTERN = r"^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$"
+_QUANTITY_PATTERN = r"^(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,12})?$"
 _UNITS = ("kg", "g", "l", "ml", "pc", "pk")
 
 INPUT_SCHEMA = {
@@ -78,6 +78,8 @@ def _trusted_context(context) -> tuple[int, int, UUID]:
 
 
 def _validate(payload, context):
+    if not isinstance(payload, dict):
+        raise CapabilityError("ORDER_CONSUMPTION_INPUT_INVALID", "Provide an order and one or more actual-consumption lines.")
     business_id, _actor_id, key = _trusted_context(context)
     try:
         supplied_key = UUID(payload["idempotency_key"])
