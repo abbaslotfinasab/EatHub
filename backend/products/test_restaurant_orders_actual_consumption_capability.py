@@ -43,7 +43,6 @@ class RestaurantActualConsumptionCapabilityTests(SimpleTestCase):
         self.key = uuid4()
         self.payload = {
             "order_id": 91,
-            "idempotency_key": str(self.key),
             "lines": [{"requirement_id": 11, "quantity": "1.250", "unit": "kg"}],
         }
 
@@ -90,7 +89,6 @@ class RestaurantActualConsumptionCapabilityTests(SimpleTestCase):
         )
         for context, payload, expected in (
             (make_context(permissions={"orders.update"}), self.payload, "PERMISSION_DENIED"),
-            (make_context(key=str(uuid4())), self.payload, "IDEMPOTENCY_KEY_MISMATCH"),
             (make_context(business_id="0"), self.payload, "TENANT_CONTEXT_INVALID"),
         ):
             with self.assertRaises(CapabilityError) as raised:
@@ -117,7 +115,7 @@ class RestaurantActualConsumptionCapabilityTests(SimpleTestCase):
 
     def test_contract_and_confirmation_invariants(self):
         self.assertFalse(INPUT_SCHEMA["additionalProperties"])
-        self.assertEqual(set(INPUT_SCHEMA["properties"]), {"order_id", "idempotency_key", "lines"})
+        self.assertEqual(set(INPUT_SCHEMA["properties"]), {"order_id", "lines"})
         self.assertFalse(OUTPUT_SCHEMA["additionalProperties"])
         capability = build_restaurant_member_actual_consumption_capability(
             record_consumption=lambda **_kwargs: None,
