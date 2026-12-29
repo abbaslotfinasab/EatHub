@@ -357,6 +357,7 @@ def _operation_summary(capability_id: str, payload: dict) -> dict:
         return {
             "title": "Cancel restaurant order",
             "order_id": payload["order_id"],
+            "target_status": "cancelled",
         }
     if capability_id == "orders.update_status":
         return {"title": "Update order status", "order_id": payload["order_id"], "target_status": payload["status"]}
