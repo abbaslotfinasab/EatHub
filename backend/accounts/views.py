@@ -254,6 +254,7 @@ class BusinessCreateAPIView(APIView):
             number=serializer.validated_data.get("number", ""),
             address=serializer.validated_data.get("address", ""),
             logo=serializer.validated_data.get("logo"),
+            default_currency=serializer.validated_data["default_currency"],
         )
         return Response({
             "id": business.business_id,
@@ -296,6 +297,8 @@ class BusinessProfileAPIView(ApplicationTenantAPIView):
             update_kwargs["number"] = changes["number"]
         if "address" in changes:
             update_kwargs["address"] = changes["address"]
+        if "default_currency" in changes:
+            update_kwargs["default_currency"] = changes["default_currency"]
         if "logo" in changes:
             update_kwargs["logo_path"] = changes["logo"] or None
         try:
