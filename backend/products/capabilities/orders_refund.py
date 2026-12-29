@@ -45,7 +45,7 @@ OUTPUT_SCHEMA = {
     },
 }
 
-_REQUIRED_PERMISSIONS = frozenset({"orders.update", "payments.manage", "inventory.order.fulfill"})
+_REQUIRED_PERMISSIONS = frozenset({"orders.cancel", "payments.manage", "inventory.order.fulfill"})
 
 
 def _trusted_context(context):
@@ -61,7 +61,7 @@ def _trusted_context(context):
     if not _REQUIRED_PERMISSIONS.issubset(context.actor.permissions):
         raise CapabilityError(
             "PERMISSION_DENIED",
-            "The current member cannot update orders, manage refunds and release remaining inventory.",
+            "The current member cannot cancel orders, manage refunds and release remaining inventory.",
         )
     return int(business_id), int(actor_id)
 
