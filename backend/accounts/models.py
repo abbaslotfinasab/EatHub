@@ -2,6 +2,7 @@ import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
 
@@ -91,6 +92,12 @@ class Business(BaseModel):
 
     is_active = models.BooleanField(
         default=True
+    )
+
+    # Explicit currency; null is retained for unconfigured legacy businesses.
+    default_currency = models.CharField(
+        max_length=3, null=True, blank=True,
+        validators=[RegexValidator(r"^[A-Z]{3}$", "Use a three-letter uppercase currency code.")],
     )
 
     # Preserve inventory for existing businesses; onboarding opts out by default.
