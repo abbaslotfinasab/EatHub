@@ -45,7 +45,7 @@ OUTPUT_SCHEMA = {
     },
 }
 
-_REQUIRED_PERMISSIONS = frozenset({"orders.cancel", "payments.manage", "inventory.order.fulfill"})
+_REQUIRED_PERMISSIONS = frozenset({"payments.manage"})
 
 
 def _trusted_context(context):
@@ -61,7 +61,33 @@ def _trusted_context(context):
     if not _REQUIRED_PERMISSIONS.issubset(context.actor.permissions):
         raise CapabilityError(
             "PERMISSION_DENIED",
-            "The current member cannot cancel orders, manage refunds and release remaining inventory.",
+            "The current member cannot manage restaurant payments and refunds.",
+        )
+
+    from accounts.enums import RoleCode
+    from accounts.models import Membership, Permission, RolePermission
+
+    membership = Membership.objects.select_related("role").filter(
+        business_id=int(business_id),
+        user_id=int(actor_id),
+        is_active=True,
+        user__is_active=True,
+        business__is_active=True,
+    ).first()
+    if membership is None or membership.role.code not in {
+        RoleCode.OWNER, RoleCode.MANAGER, RoleCode.ACCOUNTANT,
+    }:
+        raise CapabilityError(
+            "PERMISSION_DENIED",
+            "Only an active restaurant Owner, Manager or Accountant can issue refunds.",
+        )
+    payment_permission = Permission.objects.filter(code="payments.manage").first()
+    if payment_permission is None or not RolePermission.objects.filter(
+        role_id=membership.role_id, permission_id=payment_permission.pk
+    ).exists():
+        raise CapabilityError(
+            "PERMISSION_DENIED",
+            "The current restaurant role does not have payment management permission.",
         )
     return int(business_id), int(actor_id)
 
