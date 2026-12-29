@@ -100,6 +100,7 @@ class ActualConsumptionConfirmationReadbackTests(SimpleTestCase):
             },
         )
         event_filter.return_value.first.return_value = SimpleNamespace(
+            inventory_operation_id=8,
             lines=SimpleNamespace(count=lambda: 1),
         )
         result = _completed_execution_result(
