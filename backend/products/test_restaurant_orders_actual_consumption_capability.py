@@ -34,7 +34,7 @@ def make_context(*, business_id="17", actor_id="7", permissions=None, key=None):
         disclosure_purpose="restaurant_order_management",
         request_id="request-consumption",
         correlation_id="correlation-consumption",
-        idempotency_key=key or str(uuid4()),
+        idempotency_key=key,
     )
 
 
