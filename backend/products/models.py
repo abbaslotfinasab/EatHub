@@ -4,6 +4,7 @@ from django.conf import settings
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.core.validators import RegexValidator
 
 from core.models import BaseModel
 
@@ -91,7 +92,10 @@ class Order(BaseModel):
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE)
     # Null is reserved for historical orders; new orders snapshot Business.default_currency.
-    currency = models.CharField(max_length=3, null=True, blank=True)
+    currency = models.CharField(
+        max_length=3, null=True, blank=True,
+        validators=[RegexValidator(r"^[A-Z]{3}$", "Use a three-letter uppercase currency code.")],
+    )
     # Null means legacy order; otherwise this freezes inventory mode at confirmation.
     inventory_tracking_enabled = models.BooleanField(null=True, blank=True, default=None)
 
@@ -134,6 +138,13 @@ class Order(BaseModel):
     notes = models.TextField(null=True, blank=True)
     idempotency_key = models.UUIDField(null=True, blank=True)
     payload_fingerprint = models.CharField(max_length=64, null=True, blank=True)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous_currency = type(self).objects.filter(pk=self.pk).values_list("currency", flat=True).first()
+            if previous_currency != self.currency:
+                raise ValidationError("An order currency snapshot is immutable.")
+        return super().save(*args, **kwargs)
 
     class Meta:
         constraints = [
