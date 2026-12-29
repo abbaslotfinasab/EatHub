@@ -272,7 +272,7 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         order = Order.objects.select_related("business").filter(
             pk=payload["order_id"], business_id=int(business_id)
         ).first()
-        if order is None or order.currency is None:
+        if order is None or not order.currency:
             raise CapabilityError("CONFIRMATION_CONTEXT_INVALID", "The refundable order is unavailable.")
         if order.payment_method == Order.PaymentMethod.CUSTOMER_ACCOUNT:
             amount, _ = OrderService._validated_order_settlement(
