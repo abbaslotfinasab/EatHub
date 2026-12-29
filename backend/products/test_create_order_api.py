@@ -11,7 +11,7 @@ from products.models import Menu, MenuItem, Order
 
 class CreateOrderApiRegressionTests(APITestCase):
     def setUp(self):
-        self.business = Business.objects.create(name="Create Order API Business")
+        self.business = Business.objects.create(name="Create Order API Business", default_currency="GBP")
         self.user = User.objects.create_user(
             email="create-order-api@example.test",
             password="test-password",
