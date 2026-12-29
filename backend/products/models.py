@@ -90,6 +90,8 @@ class Order(BaseModel):
         CUSTOMER_ACCOUNT = "customer_account"
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE)
+    # Null is reserved for historical orders; new orders snapshot Business.default_currency.
+    currency = models.CharField(max_length=3, null=True, blank=True)
     # Null means legacy order; otherwise this freezes inventory mode at confirmation.
     inventory_tracking_enabled = models.BooleanField(null=True, blank=True, default=None)
 
