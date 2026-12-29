@@ -303,7 +303,7 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
                     tool = listed.tools[0]
                     self.assertEqual(
                         tool.output_schema["properties"]["status"]["const"],
-                        "refunded",
+                        "confirmation_required",
                     )
                     return await client.call_tool(
                         "orders.refund",
