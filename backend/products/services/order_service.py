@@ -649,6 +649,152 @@ class OrderService:
         return order
 
     @staticmethod
+    def _currency_minor_unit_exponent(currency):
+        """ISO 4217 minor-unit exponent for supported currency codes."""
+        if currency in {"BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"}:
+            return 0
+        if currency in {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}:
+            return 3
+        if currency in {"CLF", "UYW"}:
+            return 4
+        # ISO 4217 default minor unit for the remaining active codes.
+        return 2
+
+    @staticmethod
+    def _amount_minor_units(amount, currency):
+        exponent = OrderService._currency_minor_unit_exponent(currency)
+        multiplier = Decimal(10) ** exponent
+        scaled = Decimal(amount) * multiplier
+        if scaled != scaled.to_integral_value():
+            raise ValidationError({
+                "amount_minor": "The order total cannot be represented exactly in this currency's minor unit."
+            })
+        return int(scaled)
+
+    @staticmethod
+    def _in_person_payment_fingerprint(*, business_id, order_id, method, amount_minor, reference):
+        payload = {
+            "business_id": business_id,
+            "order_id": order_id,
+            "method": method,
+            "amount_minor": amount_minor,
+            "reference": reference or "",
+            "source": "STAFF",
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def record_in_person_payment(*, business, order_id, user, idempotency_key, method,
+                                 amount_minor, reference=""):
+        """Record a full cash/card receipt without moving funds or invoking wallet logic."""
+        fingerprint = OrderService._in_person_payment_fingerprint(
+            business_id=business.pk,
+            order_id=order_id,
+            method=method,
+            amount_minor=amount_minor,
+            reference=reference,
+        )
+        try:
+            return OrderService._record_in_person_payment_transaction(
+                business=business,
+                order_id=order_id,
+                user=user,
+                idempotency_key=idempotency_key,
+                method=method,
+                amount_minor=amount_minor,
+                reference=reference,
+                fingerprint=fingerprint,
+            )
+        except IntegrityError:
+            existing = OrderPaymentEvent.objects.filter(
+                business=business,
+                idempotency_key=idempotency_key,
+                event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+            ).first()
+            if existing is None:
+                raise
+            if existing.payload_fingerprint != fingerprint:
+                raise ValidationError({"idempotency_key": "This key was already used with a different payment receipt."})
+            order = Order.objects.get(pk=existing.order_id_snapshot, business=business)
+            return order, existing
+
+    @staticmethod
+    @transaction.atomic
+    def _record_in_person_payment_transaction(*, business, order_id, user, idempotency_key,
+                                              method, amount_minor, reference, fingerprint):
+        if user is None or user.pk is None:
+            raise ValidationError("An authenticated restaurant operator is required.")
+        if method not in (Order.PaymentMethod.CASH, Order.PaymentMethod.CARD):
+            raise ValidationError({"method": "Only CASH and CARD receipts are supported."})
+        if type(amount_minor) is not int or amount_minor <= 0:
+            raise ValidationError({"amount_minor": "Provide a positive integer minor-unit amount."})
+        if not isinstance(reference, str) or len(reference) > 128:
+            raise ValidationError({"reference": "Receipt reference must be at most 128 characters."})
+
+        order = Order.objects.select_for_update().filter(
+            pk=order_id, business_id=business.pk
+        ).first()
+        if order is None:
+            raise ValidationError("The order is unavailable.")
+        existing = OrderPaymentEvent.objects.filter(
+            business=business,
+            idempotency_key=idempotency_key,
+            event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+        ).first()
+        if existing is not None:
+            if existing.payload_fingerprint != fingerprint:
+                raise ValidationError({"idempotency_key": "This key was already used with a different payment receipt."})
+            return order, existing
+
+        if order.currency is None:
+            raise ValidationError({"currency": "Legacy orders without a currency snapshot cannot be settled."})
+        if order.status in (Order.Status.CANCELLED, Order.Status.FAILED):
+            raise ValidationError({"order_id": "Cancelled or failed orders cannot be settled."})
+        if order.payment_status == Order.PaymentStatus.REFUNDED:
+            raise ValidationError({"order_id": "Refunded orders cannot be settled again."})
+        if order.payment_status == Order.PaymentStatus.PAID:
+            raise ValidationError({"order_id": "This order is already settled."})
+        if order.payment_status not in (
+            Order.PaymentStatus.PENDING,
+            Order.PaymentStatus.UNPAID,
+            Order.PaymentStatus.FAILED,
+        ):
+            raise ValidationError({"order_id": "The current payment state cannot be settled."})
+
+        expected_minor = OrderService._amount_minor_units(order.total_amount, order.currency)
+        if amount_minor != expected_minor:
+            raise ValidationError({
+                "amount_minor": "The receipt amount must exactly match the outstanding order total."
+            })
+
+        before_status = order.payment_status
+        before_method = order.payment_method
+        order.payment_method = method
+        order.payment_status = Order.PaymentStatus.PAID
+        order.save(update_fields=["payment_method", "payment_status"])
+        event = OrderPaymentEvent.objects.create(
+            business=business,
+            order_id_snapshot=order.pk,
+            event_type=OrderPaymentEvent.EventType.PAYMENT_SETTLED,
+            from_payment_status=before_status,
+            to_payment_status=Order.PaymentStatus.PAID,
+            from_payment_method=before_method,
+            to_payment_method=method,
+            from_total_amount=order.total_amount,
+            to_total_amount=order.total_amount,
+            amount_minor=amount_minor,
+            currency=order.currency,
+            source="STAFF",
+            reference=reference or "",
+            idempotency_key=idempotency_key,
+            payload_fingerprint=fingerprint,
+            metadata={"receipt_source": "STAFF"},
+            actor=user,
+        )
+        return order, event
+
+    @staticmethod
     @transaction.atomic
     def pay_order(*, order, business, user=None):
         """Explicitly settle an order to its current total, idempotently."""
