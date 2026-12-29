@@ -6,6 +6,7 @@ from uuid import uuid4
 from django.db import DatabaseError, connection
 from django.test import TestCase, TransactionTestCase
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase
 
 from accounts.models import Business, Membership, Permission, Role, RolePermission, User
@@ -67,7 +68,7 @@ class OrderPaymentEventServiceTests(TestCase):
                 self.order.payment_status = Order.PaymentStatus.PENDING
                 self.order.save(update_fields=["payment_method", "payment_status"])
 
-                with self.assertRaisesRegex(Exception, "dedicated payment receipt operation"):
+                with self.assertRaisesRegex(ValidationError, "dedicated payment receipt operation"):
                     OrderService.update_status(
                         business=self.business,
                         order_id=self.order.pk,
