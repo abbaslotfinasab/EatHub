@@ -100,7 +100,7 @@ class OrderStatusUpdateSerializer(serializers.Serializer):
 class OrderRefundInputSerializer(serializers.Serializer):
     idempotency_key = serializers.UUIDField()
     reason = serializers.CharField(required=True, allow_blank=False, trim_whitespace=True)
-    reference = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    reference = serializers.CharField(required=False, allow_blank=True, max_length=128)
     amount = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, min_value=0
     )
