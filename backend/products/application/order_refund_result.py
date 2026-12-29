@@ -16,3 +16,7 @@ class OrderRefundResult:
     reference: str
     created_at: datetime
     idempotency_key: UUID
+    currency: str | None = None
+    amount_minor: int | None = None
+    external_refund_confirmed: bool = False
+    original_payment_event_id: int | None = None
