@@ -1,4 +1,4 @@
-"""Loopback Streamable HTTP E2E for a confirmed restaurant order-cancel MCP tool.
+"""Loopback Streamable HTTP E2E for a confirmed restaurant order-refund MCP tool.
 
 The token validator and external-subject mapping are deterministic test doubles.
 Membership/RBAC, capability dispatch, confirmation persistence, order mutation,
@@ -51,8 +51,6 @@ from mcp_sdk_spike.django_adapter_composition import (
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import (
     AccessTokenValidationError,
-    OAuthScopePolicy,
-    OAuthScopeRequirement,
     TokenPrincipalKind,
     ValidatedAccessToken,
 )
