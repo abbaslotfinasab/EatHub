@@ -60,6 +60,30 @@ class OrderPaymentEventServiceTests(TestCase):
         self.assertEqual(event.to_payment_method, Order.PaymentMethod.CARD)
         self.assertEqual(event.actor_id, self.actor.pk)
 
+    def test_generic_status_update_cannot_settle_cash_or_card(self):
+        for method in (Order.PaymentMethod.CASH, Order.PaymentMethod.CARD):
+            with self.subTest(method=method):
+                self.order.payment_method = method
+                self.order.payment_status = Order.PaymentStatus.PENDING
+                self.order.save(update_fields=["payment_method", "payment_status"])
+
+                with self.assertRaisesRegex(Exception, "dedicated payment receipt operation"):
+                    OrderService.update_status(
+                        business=self.business,
+                        order_id=self.order.pk,
+                        payment_status=Order.PaymentStatus.PAID,
+                        user=self.actor,
+                    )
+
+                self.order.refresh_from_db()
+                self.assertEqual(self.order.payment_method, method)
+                self.assertEqual(self.order.payment_status, Order.PaymentStatus.PENDING)
+                self.assertFalse(
+                    OrderPaymentEvent.objects.filter(
+                        order_id_snapshot=self.order.pk
+                    ).exists()
+                )
+
     def test_wallet_settlement_records_payment_event(self):
         self.order.payment_method = Order.PaymentMethod.CUSTOMER_ACCOUNT
         self.order.save(update_fields=["payment_method"])
