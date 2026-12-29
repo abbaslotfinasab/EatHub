@@ -1,7 +1,7 @@
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 from django.test import SimpleTestCase
 
@@ -66,7 +66,10 @@ class RestaurantActualConsumptionCapabilityTests(SimpleTestCase):
         data = calls[0]["data"]
         self.assertEqual(data.business_id, 17)
         self.assertEqual(data.actor_id, 7)
-        self.assertEqual(data.idempotency_key, self.key)
+        self.assertEqual(
+            data.idempotency_key,
+            uuid5(UUID("6a1dfdd2-6408-4e6e-bd86-5c8d46a88f8e"), str(self.key)),
+        )
         self.assertEqual(data.lines, (OrderActualConsumptionLineInput(11, "1.250", "kg"),))
 
     @patch("products.capabilities.orders_actual_consumption.Order.objects.filter")
