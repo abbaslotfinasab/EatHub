@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 import uvicorn
+from asgiref.sync import sync_to_async
 from django.core.asgi import get_asgi_application
 from django.db import connection, connections
 from django.test import TransactionTestCase, override_settings
@@ -118,7 +119,7 @@ def _reserve_loopback_port() -> int:
 
 
 @override_settings(
-    CAPABILITY_RATE_LIMIT_REDIS_URL="redis://127.0.0.1:6379/1",
+    CAPABILITY_RATE_LIMIT_REDIS_URL="redis://127.0.0.1:6379/14",
     CAPABILITY_RATE_LIMIT_POLICIES={
         "restaurant_order_mutation": {
             "capacity": 10,
@@ -199,6 +200,10 @@ class ConfirmedOrderStatusStreamableHTTPTests(TransactionTestCase):
 
     def tearDown(self) -> None:
         self._stop_loopback_server()
+        # MCP ORM work runs on asgiref's process-wide thread-sensitive executor.
+        # Close that thread's Django connections before terminating any leftover
+        # sessions; otherwise the next loopback test can inherit a stale wrapper.
+        asyncio.run(sync_to_async(connections.close_all, thread_sensitive=True)())
         self._terminate_test_database_worker_connections()
         super().tearDown()
 
@@ -299,7 +304,7 @@ class ConfirmedOrderStatusStreamableHTTPTests(TransactionTestCase):
                     )
 
         pending_result = asyncio.run(call_real_mcp_protocol())
-        self.assertFalse(pending_result.is_error)
+        self.assertFalse(pending_result.is_error, str(pending_result.content))
         pending = pending_result.structured_content
         self.assertEqual(pending["status"], "confirmation_required")
         self.assertEqual(pending["capability"], "orders.update_status")
