@@ -230,7 +230,7 @@ class BusinessOnboardingAPITests(TestCase):
         self.client.force_authenticate(user=user)
         response = self.client.post(
             BUSINESS_CREATE_URL,
-            {"name": name, "number": f"{name[:8].lower().replace(' ', '-')}-phone"},
+            {"name": name, "number": f"{name[:8].lower().replace(' ', '-')}-phone", "default_currency": "GBP"},
             format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
@@ -258,7 +258,7 @@ class BusinessOnboardingAPITests(TestCase):
         )
         response = self.client.post(
             BUSINESS_CREATE_URL,
-            {"name": "New Cafe", "number": "new-cafe-phone"},
+            {"name": "New Cafe", "number": "new-cafe-phone", "default_currency": "GBP"},
             format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
@@ -379,7 +379,7 @@ class BusinessOnboardingAPITests(TestCase):
         with patch.object(RolePermission, "save", autospec=True, side_effect=save_then_fail):
             response = self.client.post(
                 BUSINESS_CREATE_URL,
-                {"name": "Rollback Cafe"},
+                {"name": "Rollback Cafe", "default_currency": "GBP"},
                 format="json",
             )
 
