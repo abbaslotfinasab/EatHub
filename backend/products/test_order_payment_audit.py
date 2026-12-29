@@ -136,12 +136,19 @@ class OrderPaymentEventServiceTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.order.payment_status, Order.PaymentStatus.PENDING)
 
-        self.order.currency = None
-        self.order.save(update_fields=["currency"])
+        legacy_order = Order.objects.create(
+            business=self.business,
+            customer=self.customer,
+            order_type=Order.OrderType.TAKEAWAY,
+            payment_method=Order.PaymentMethod.CASH,
+            payment_status=Order.PaymentStatus.PENDING,
+            subtotal=Decimal("25.50"),
+            total_amount=Decimal("25.50"),
+        )
         with self.assertRaisesRegex(ValidationError, "without a currency snapshot"):
             OrderService.record_in_person_payment(
                 business=self.business,
-                order_id=self.order.pk,
+                order_id=legacy_order.pk,
                 user=self.actor,
                 idempotency_key=uuid4(),
                 method=Order.PaymentMethod.CASH,
