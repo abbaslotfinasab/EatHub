@@ -71,6 +71,7 @@ class OrderRead:
     table: int | None
     business: BusinessRead
     order_type: str
+    currency: str | None
     status: str
     inventory_tracking_enabled: bool | None
     payment_method: str
