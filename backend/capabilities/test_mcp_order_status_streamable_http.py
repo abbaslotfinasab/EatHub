@@ -118,7 +118,7 @@ def _reserve_loopback_port() -> int:
 
 
 @override_settings(
-    CAPABILITY_RATE_LIMIT_REDIS_URL="redis://127.0.0.1:6379/1",
+    CAPABILITY_RATE_LIMIT_REDIS_URL="redis://127.0.0.1:6379/14",
     CAPABILITY_RATE_LIMIT_POLICIES={
         "restaurant_order_mutation": {
             "capacity": 10,
