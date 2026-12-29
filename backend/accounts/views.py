@@ -259,9 +259,11 @@ class BusinessCreateAPIView(APIView):
         return Response({
             "id": business.business_id,
             "name": business.business_name,
+            "default_currency": serializer.validated_data["default_currency"],
             "active_business": {
                 "id": business.business_id,
                 "name": business.business_name,
+                "default_currency": serializer.validated_data["default_currency"],
                 "role": "owner",
             },
         })
