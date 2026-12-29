@@ -71,9 +71,12 @@ def _trusted_context(context) -> tuple[int, int, UUID]:
     permissions = context.actor.permissions
     if not {"orders.update", "inventory.order.fulfill"}.issubset(permissions):
         raise CapabilityError("PERMISSION_DENIED", "The current member cannot record actual order consumption.")
-    if not isinstance(context.idempotency_key, str) or not context.idempotency_key:
-        raise CapabilityError("IDEMPOTENCY_KEY_REQUIRED", "A verified idempotency key is required.")
-    key = uuid5(_IDEMPOTENCY_NAMESPACE, context.idempotency_key)
+    retry_key = context.idempotency_key
+    key = (
+        uuid5(_IDEMPOTENCY_NAMESPACE, retry_key)
+        if isinstance(retry_key, str) and retry_key
+        else None
+    )
     return int(business_id), int(actor_id), key
 
 
@@ -126,6 +129,8 @@ def build_restaurant_member_actual_consumption_capability(*, record_consumption=
 
     def handler(payload, context):
         business_id, actor_id, key = _validate(payload, context)
+        if key is None:
+            raise CapabilityError("IDEMPOTENCY_KEY_REQUIRED", "A verified confirmation idempotency key is required.")
         data = OrderActualConsumptionInput(
             business_id=business_id,
             order_id=payload["order_id"],
