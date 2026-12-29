@@ -138,6 +138,7 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
         order = SimpleNamespace(
             id=78,
             order_type="takeaway",
+            currency=None,
             status="pending",
             created_at=self.created,
             updated_at=self.updated,
