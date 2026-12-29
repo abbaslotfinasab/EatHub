@@ -1,6 +1,8 @@
 """Confirmed, tenant-scoped full refunds for paid restaurant orders."""
 from __future__ import annotations
 
+import logging
+
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType, Availability, CapabilityError, ConfirmationMode, Effect,
@@ -218,6 +220,7 @@ def build_restaurant_member_order_refund_capability(*, refund_order=None):
                 },
             )
         except Exception as exc:
+            logging.getLogger(__name__).exception("Confirmed order refund execution failed")
             from rest_framework.exceptions import ValidationError
             if isinstance(exc, ValidationError):
                 if isinstance(exc.detail, dict) and "confirmation" in exc.detail:
