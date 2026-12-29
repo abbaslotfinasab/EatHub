@@ -31,6 +31,7 @@ def make_order(item_count=2):
     return SimpleNamespace(
         id=91,
         order_type="takeaway",
+        currency="GBP",
         status="preparing",
         created_at=now,
         updated_at=now,
@@ -76,6 +77,7 @@ class RestaurantMemberOrdersGetCapabilityTests(SimpleTestCase):
         self.assertEqual(use_case.calls, [(17, 91)])
         self.assertEqual(result["id"], 91)
         self.assertEqual(result["status"], "preparing")
+        self.assertEqual(result["currency"], "GBP")
         self.assertEqual(
             result["items"],
             [{"name": "Dish 0", "quantity": 1},
