@@ -65,12 +65,12 @@ class BusinessOnboardingCapabilityTests(TestCase):
         CapabilityPolicy().authorize(
             self.definition,
             context(),
-            {"name": "Cafe"},
+            {"name": "Cafe", "default_currency": "GBP"},
         )
 
     def test_uses_only_authenticated_actor_and_delegates_to_canonical_use_case(self):
         output = self.definition.handler(
-            {"name": "  EatHub Cafe  ", "number": " 123 ", "address": " Main Street "},
+            {"name": "  EatHub Cafe  ", "number": " 123 ", "address": " Main Street ", "default_currency": "GBP"},
             context(actor_id="52"),
         )
         self.assertEqual(output, {
@@ -84,18 +84,19 @@ class BusinessOnboardingCapabilityTests(TestCase):
             "number": "123",
             "address": "Main Street",
             "logo": None,
+            "default_currency": "GBP",
         }])
         self.validator.validate(output, self.definition.output_schema)
 
     def test_client_cannot_supply_user_or_business_identity(self):
         self.assertEqual(
             set(self.definition.input_schema["properties"]),
-            {"name", "number", "address"},
+            {"name", "number", "address", "default_currency"},
         )
         self.assertFalse(self.definition.input_schema["additionalProperties"])
         with self.assertRaises(CapabilityError):
             self.validator.validate(
-                {"name": "Cafe", "user_id": 999, "business_id": 999},
+                {"name": "Cafe", "default_currency": "GBP", "user_id": 999, "business_id": 999},
                 self.definition.input_schema,
             )
         self.assertEqual(self.use_case.calls, [])
@@ -104,10 +105,10 @@ class BusinessOnboardingCapabilityTests(TestCase):
         for actor_id in (None, "", "0", "not-a-user"):
             with self.subTest(actor_id=actor_id):
                 with self.assertRaises(CapabilityError):
-                    self.definition.handler({"name": "Cafe"}, context(actor_id=actor_id))
+                    self.definition.handler({"name": "Cafe", "default_currency": "GBP"}, context(actor_id=actor_id))
         self.assertEqual(self.use_case.calls, [])
 
     def test_rejects_whitespace_only_business_name(self):
         with self.assertRaises(CapabilityError):
-            self.definition.handler({"name": "   "}, context())
+            self.definition.handler({"name": "   ", "default_currency": "GBP"}, context())
         self.assertEqual(self.use_case.calls, [])
