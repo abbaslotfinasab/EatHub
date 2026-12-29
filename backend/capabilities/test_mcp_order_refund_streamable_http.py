@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from decimal import Decimal
+from uuid import uuid4
 import socket
 import threading
 import time
@@ -55,7 +56,7 @@ from mcp_sdk_spike.token_validation_contract import (
     TokenPrincipalKind,
     ValidatedAccessToken,
 )
-from products.models import Order, OrderRefund
+from products.models import Order, OrderRefund, OrderPaymentEvent
 from products.services.order_service import OrderService
 
 
@@ -168,6 +169,19 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
             business=self.business,
             order_type=Order.OrderType.TAKEAWAY,
             status=Order.Status.CONFIRMED,
+            payment_method=Order.PaymentMethod.CASH,
+            payment_status=Order.PaymentStatus.PENDING,
+            currency="USD",
+            total_amount=Decimal("25.50"),
+        )
+        self.payment_order, self.payment_receipt = OrderService.record_in_person_payment(
+            business=self.business,
+            order_id=self.order.pk,
+            user=self.user,
+            idempotency_key=uuid4(),
+            method=Order.PaymentMethod.CASH,
+            amount_minor=2550,
+            reference="POS-ORIGINAL-REFUND-E2E",
         )
 
         principal_resolver = McpPrincipalContextResolver(
@@ -183,12 +197,6 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
             expected_issuer=TEST_ISSUER,
             expected_audience=TEST_AUDIENCE,
             allowed_client_ids=frozenset({TEST_CLIENT_ID}),
-            oauth_scope_policy=OAuthScopePolicy((
-                OAuthScopeRequirement(
-                    capability_id="orders.refund",
-                    required_scopes=frozenset({TEST_SCOPE}),
-                ),
-            )),
             confirmation_public_base_url="https://app.eathub.test",
         )
         mcp_app = adapter.build_server().streamable_http_app(
@@ -207,7 +215,7 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
         # Close that thread's Django connections before terminating any leftover
         # sessions; otherwise the next loopback test can inherit a stale wrapper.
         asyncio.run(sync_to_async(connections.close_all, thread_sensitive=True)())
-        asyncio.run(sync_to_async(connections.close_all, thread_sensitive=True)())\n        self._terminate_test_database_worker_connections()
+        self._terminate_test_database_worker_connections()
         super().tearDown()
 
     def _terminate_test_database_worker_connections(self) -> None:
@@ -368,8 +376,10 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
             },
             format="json",
         )
+        self.assertEqual(approved.status_code, 200)
+        refund = OrderRefund.objects.get(order=self.order)
         expected_result = {
-            "refund_id": OrderRefund.objects.get(order=self.order).pk,
+            "refund_id": refund.pk,
             "order_id": self.order.pk,
             "status": "refunded",
             "payment_method": "cash",
@@ -380,13 +390,11 @@ class ConfirmedOrderRefundStreamableHTTPTests(TransactionTestCase):
             "external_refund_confirmed": True,
             "original_payment_event_id": self.payment_receipt.pk,
         }
-        self.assertEqual(approved.status_code, 200)
         self.assertEqual(approved.data["result"], expected_result)
 
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.CANCELLED)
         self.assertEqual(self.order.payment_status, Order.PaymentStatus.REFUNDED)
-        refund = OrderRefund.objects.get(order=self.order)
         self.assertEqual(refund.amount, Decimal("25.50"))
         self.assertEqual(refund.currency, "USD")
         self.assertEqual(refund.amount_minor, 2550)
