@@ -7,6 +7,7 @@ from django.db import models
 from django.db.models import Q
 
 from accounts.enums import InvitationStatus
+from accounts.currency import validate_iso_4217_currency
 from accounts.managers import UserManager
 from accounts.utils import generate_english_slug
 from core.models import BaseModel
@@ -97,7 +98,7 @@ class Business(BaseModel):
     # Explicit currency; null is retained for unconfigured legacy businesses.
     default_currency = models.CharField(
         max_length=3, null=True, blank=True,
-        validators=[RegexValidator(r"^[A-Z]{3}$", "Use a three-letter uppercase currency code.")],
+        validators=[validate_iso_4217_currency],
     )
 
     # Preserve inventory for existing businesses; onboarding opts out by default.
