@@ -81,8 +81,8 @@ class Migration(migrations.Migration):
             model_name="orderrefund",
             constraint=models.CheckConstraint(
                 condition=(
-                    models.Q(("currency__isnull", True), ("amount_minor__isnull", True))
-                    | models.Q(("currency__isnull", False), ("amount_minor__gt", 0))
+                    models.Q(("amount_minor__isnull", True), ("currency__isnull", True))
+                    | models.Q(("amount_minor__gt", 0), ("currency__isnull", False))
                 ),
                 name="order_refund_currency_amount_ck",
             ),
