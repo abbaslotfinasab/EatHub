@@ -107,6 +107,11 @@ def _validate(payload, context):
         raise CapabilityError("ORDER_NOT_SETTLEABLE", "Cancelled or failed orders cannot be settled.")
     if order.payment_status == Order.PaymentStatus.PAID:
         raise CapabilityError("ORDER_ALREADY_SETTLED", "This order is already settled.")
+    if order.payment_status == Order.PaymentStatus.FAILED:
+        raise CapabilityError(
+            "PAYMENT_RECONCILIATION_REQUIRED",
+            "Failed payments require explicit reconciliation before a new receipt can be recorded.",
+        )
     try:
         expected_minor = OrderService._amount_minor_units(order.total_amount, order.currency)
     except ValidationError as exc:
