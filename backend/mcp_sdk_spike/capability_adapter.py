@@ -84,20 +84,37 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
                             {"required": ["target_status"]},
                         ],
                     },
+                    "properties": {
+                        "changes": {
+                            "type": "object", "minProperties": 1, "additionalProperties": False,
+                            "properties": {
+                                "name": {"type": "string", "maxLength": 255},
+                                "number": {"type": "string", "maxLength": 20},
+                                "address": {"type": "string", "maxLength": 2000},
+                            },
+                        },
+                    },
+                },
+                {
+                    "required": ["order_id", "changes"],
+                    "not": {"required": ["target_status"]},
+                    "properties": {
+                        "changes": {
+                            "type": "object", "minProperties": 1, "additionalProperties": False,
+                            "properties": {
+                                "table": {"type": ["integer", "null"], "minimum": 1},
+                                "order_type": {"type": "string", "enum": ["dine_in", "takeaway", "delivery"]},
+                                "notes": {"type": ["string", "null"], "maxLength": 2000},
+                            },
+                        },
+                    },
                 },
             ],
             "properties": {
                 "title": {"type": "string"},
                 "order_id": {"type": "integer", "minimum": 1},
                 "target_status": {"type": "string"},
-                "changes": {
-                    "type": "object", "minProperties": 1, "additionalProperties": False,
-                    "properties": {
-                        "name": {"type": "string", "maxLength": 255},
-                        "number": {"type": "string", "maxLength": 20},
-                        "address": {"type": "string", "maxLength": 2000},
-                    },
-                },
+                "changes": {"type": "object", "minProperties": 1, "additionalProperties": False},
             },
         },
         "confirmation_url": {"type": "string", "format": "uri"},

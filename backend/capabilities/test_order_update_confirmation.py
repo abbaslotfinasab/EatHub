@@ -7,6 +7,9 @@ from django.utils import timezone
 
 from capabilities.confirmation import _canonical_execution_payload, _operation_summary
 from capabilities.models import ConfirmationChallenge
+from capabilities.schema_validation import JsonSchema202012Validator
+from capabilities.types import CapabilityError
+from mcp_sdk_spike.capability_adapter import _PENDING_CONFIRMATION_OUTPUT_SCHEMA
 from capabilities.presentation.confirmation_api import _completed_execution_result
 from capabilities.types import ActorContext, ActorType, TenantContext, payload_digest
 
@@ -34,6 +37,34 @@ class OrderUpdateConfirmationPayloadTests(SimpleTestCase):
                 "notes": "Pickup at side door",
             },
         })
+
+    def test_pending_confirmation_schema_accepts_order_update_summary(self):
+        JsonSchema202012Validator().validate({
+            "status": "confirmation_required",
+            "capability": "orders.update",
+            "version": "1.0.0",
+            "operation": {
+                "title": "Update restaurant order",
+                "order_id": 41,
+                "changes": {"table": None, "order_type": "takeaway", "notes": "Updated"},
+            },
+            "confirmation_url": "https://eathub.example/confirm/opaque-locator",
+            "expires_at": "2026-12-29T10:00:00Z",
+        }, _PENDING_CONFIRMATION_OUTPUT_SCHEMA)
+
+        with self.assertRaises(CapabilityError):
+            JsonSchema202012Validator().validate({
+                "status": "confirmation_required",
+                "capability": "orders.update",
+                "version": "1.0.0",
+                "operation": {
+                    "title": "Invalid mixed summary",
+                    "order_id": 41,
+                    "changes": {"payment_status": "paid"},
+                },
+                "confirmation_url": "https://eathub.example/confirm/opaque-locator",
+                "expires_at": "2026-12-29T10:00:00Z",
+            }, _PENDING_CONFIRMATION_OUTPUT_SCHEMA)
 
     def test_rejects_empty_unknown_and_malformed_order_update_payloads(self):
         invalid_payloads = (

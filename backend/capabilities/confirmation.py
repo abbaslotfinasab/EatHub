@@ -225,7 +225,7 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
                 raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
             result["table"] = table
         if "order_type" in payload:
-            if payload["order_type"] not in {"dine_in", "takeaway", "delivery"}:
+            if not isinstance(payload["order_type"], str) or payload["order_type"] not in {"dine_in", "takeaway", "delivery"}:
                 raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
             result["order_type"] = payload["order_type"]
         if "notes" in payload:
