@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from capabilities.models import ConfirmationChallenge
 from capabilities.confirmation import ConfirmationEvidenceService
-from capabilities.types import ActorContext, ActorType, CapabilityError, TenantContext
+from capabilities.types import ActorContext, ActorType, CapabilityError, TenantContext, payload_digest
 
 
 class ConfirmationEvidenceServiceTests(TestCase):
@@ -28,6 +28,25 @@ class ConfirmationEvidenceServiceTests(TestCase):
             idempotency_key=self.key,
             operation_summary=self.summary,
         )
+
+    def test_dedicated_order_cancel_uses_canonical_confirmation_payload(self):
+        payload = {"order_id": 42}
+        locator, challenge = self.service.issue(
+            capability_id="orders.cancel",
+            version="1.0.0",
+            input_digest=payload_digest(payload),
+            actor=self.actor,
+            tenant=self.tenant,
+            execution_payload=payload,
+        )
+        self.assertTrue(locator)
+        self.assertEqual(challenge.execution_payload, payload)
+        self.assertEqual(challenge.operation_summary, {
+            "title": "Cancel restaurant order",
+            "order_id": 42,
+            "inventory": "Release remaining reservation only; preserve actual consumption.",
+        })
+        self.assertTrue(challenge.idempotency_key.startswith("confirmation:"))
 
     def test_locator_is_not_stored_in_database(self):
         locator, challenge = self._issue()
