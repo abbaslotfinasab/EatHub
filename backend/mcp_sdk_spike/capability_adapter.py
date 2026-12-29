@@ -74,7 +74,7 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
             "oneOf": [
                 {
                     "required": ["order_id", "target_status"],
-                    "not": {"required": ["changes"]},
+                    "not": {"anyOf": [{"required": ["changes"]}, {"required": ["lines"]}]},
                 },
                 {
                     "required": ["changes"],
@@ -109,12 +109,42 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
                         },
                     },
                 },
+                {
+                    "required": ["order_id", "lines"],
+                    "not": {"anyOf": [{"required": ["target_status"]}, {"required": ["changes"]}]},
+                    "properties": {
+                        "lines": {
+                            "type": "array", "minItems": 1, "maxItems": 100,
+                            "items": {
+                                "type": "object", "additionalProperties": False,
+                                "required": ["requirement_id", "quantity"],
+                                "properties": {
+                                    "requirement_id": {"type": "integer", "minimum": 1},
+                                    "quantity": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$", "maxLength": 37},
+                                    "unit": {"type": "string", "enum": ["kg", "g", "l", "ml", "pc", "pk"]},
+                                },
+                            },
+                        },
+                    },
+                },
             ],
             "properties": {
                 "title": {"type": "string"},
                 "order_id": {"type": "integer", "minimum": 1},
                 "target_status": {"type": "string"},
                 "changes": {"type": "object", "minProperties": 1},
+                "lines": {
+                    "type": "array", "minItems": 1, "maxItems": 100,
+                    "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["requirement_id", "quantity"],
+                        "properties": {
+                            "requirement_id": {"type": "integer", "minimum": 1},
+                            "quantity": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$", "maxLength": 37},
+                            "unit": {"type": "string", "enum": ["kg", "g", "l", "ml", "pc", "pk"]},
+                        },
+                    },
+                },
             },
         },
         "confirmation_url": {"type": "string", "format": "uri"},

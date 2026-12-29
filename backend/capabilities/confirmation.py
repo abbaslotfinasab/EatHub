@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 from decimal import Decimal, InvalidOperation
 from datetime import timedelta
@@ -29,7 +30,7 @@ from capabilities.types import (
 
 DEFAULT_CONFIRMATION_TTL = timedelta(minutes=5)
 
-_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.create_for_business", "1.0.0"), ("orders.update", "1.0.0"), ("orders.update_status", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
+_SUPPORTED_EXECUTION_CAPABILITIES = {("orders.create_for_business", "1.0.0"), ("orders.update", "1.0.0"), ("orders.update_status", "1.0.0"), ("orders.record_actual_consumption", "1.0.0"), ("businesses.update_profile", "1.0.0"), ("employees.update_role", "1.0.0"), ("employees.deactivate", "1.0.0"), ("menus.create", "1.0.0"), ("menus.update", "1.0.0"), ("menus.delete", "1.0.0"), ("menus.create_item", "1.0.0"), ("menus.update_item", "1.0.0"), ("menus.delete_item", "1.0.0")}
 _ORDER_STATUSES = frozenset({
     "confirmed", "preparing", "ready", "completed", "cancelled", "failed",
 })
@@ -241,6 +242,37 @@ def _canonical_execution_payload(*, capability_id: str, version: str, payload: d
         if type(order_id) is not int or order_id < 1 or not isinstance(status, str) or status not in _ORDER_STATUSES:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
         return {"order_id": order_id, "status": status}
+    if capability_id == "orders.record_actual_consumption":
+        required = {"order_id", "lines"}
+        if (
+            not required.issubset(payload)
+            or not set(payload).issubset(required)
+            or type(payload.get("order_id")) is not int
+            or payload["order_id"] < 1
+            or not isinstance(payload.get("lines"), list)
+            or not 1 <= len(payload["lines"]) <= 100
+        ):
+            raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+        lines, seen = [], set()
+        for line in payload["lines"]:
+            if (
+                not isinstance(line, dict)
+                or not {"requirement_id", "quantity"}.issubset(line)
+                or not set(line).issubset({"requirement_id", "quantity", "unit"})
+                or type(line.get("requirement_id")) is not int
+                or line["requirement_id"] < 1
+                or line["requirement_id"] in seen
+                or not isinstance(line.get("quantity"), str)
+                or not re.fullmatch(r"(?:0|[1-9][0-9]{0,23})(?:\.[0-9]{1,12})?", line["quantity"])
+                or ("unit" in line and line["unit"] not in {"kg", "g", "l", "ml", "pc", "pk"})
+            ):
+                raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
+            seen.add(line["requirement_id"])
+            clean = {"requirement_id": line["requirement_id"], "quantity": line["quantity"]}
+            if "unit" in line:
+                clean["unit"] = line["unit"]
+            lines.append(clean)
+        return {"order_id": payload["order_id"], "lines": lines}
     if capability_id == "employees.update_role":
         if set(payload) != {"membership_id", "role_id"}:
             raise CapabilityError("CONFIRMATION_PAYLOAD_INVALID", "The confirmed operation payload is invalid.")
@@ -319,6 +351,19 @@ def _operation_summary(capability_id: str, payload: dict) -> dict:
         }
     if capability_id == "orders.update_status":
         return {"title": "Update order status", "order_id": payload["order_id"], "target_status": payload["status"]}
+    if capability_id == "orders.record_actual_consumption":
+        return {
+            "title": "Record actual order consumption",
+            "order_id": payload["order_id"],
+            "lines": [
+                {
+                    "requirement_id": line["requirement_id"],
+                    "quantity": line["quantity"],
+                    **({"unit": line["unit"]} if "unit" in line else {}),
+                }
+                for line in payload["lines"]
+            ],
+        }
     if capability_id == "employees.update_role":
         return {"title": "Change employee role", "membership_id": payload["membership_id"], "target_role_id": payload["role_id"]}
     return {"title": "Update business profile", "changes": dict(payload)}
