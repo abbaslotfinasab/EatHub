@@ -143,6 +143,15 @@ def _validate_request(payload, context):
                 "PAYMENT_RECEIPT_RECONCILIATION_REQUIRED",
                 "The original payment receipt is inconsistent and requires reconciliation.",
             )
+        if receipt.to_total_amount is None or (
+            OrderService._amount_minor_units(
+                receipt.to_total_amount, receipt.currency
+            ) != receipt.amount_minor
+        ):
+            raise CapabilityError(
+                "PAYMENT_RECEIPT_RECONCILIATION_REQUIRED",
+                "The original payment receipt is inconsistent and requires reconciliation.",
+            )
     else:
         raise CapabilityError("ORDER_PAYMENT_METHOD_UNSUPPORTED", "This order payment method cannot be refunded.")
 
