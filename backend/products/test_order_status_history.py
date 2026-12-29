@@ -17,7 +17,7 @@ from products.services.order_service import OrderService
 
 class OrderStatusHistoryServiceTests(TestCase):
     def setUp(self):
-        self.business = Business.objects.create(name="Order History Business")
+        self.business = Business.objects.create(name="Order History Business", default_currency="GBP")
         self.actor = User.objects.create_user(
             email="order-history@example.test",
             password="test-password",
