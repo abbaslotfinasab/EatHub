@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
+from urllib.parse import urlsplit
 
 from mcp_oauth_server.config import IssuerConfig
 from mcp_oauth_server.signing import SigningKey
@@ -29,6 +30,23 @@ class GuestTokenResponse:
     access_token: str
     token_type: str
     expires_in: int
+
+
+def _valid_pkce_exchange_inputs(redirect_uri: object, code_verifier: object) -> bool:
+    if not isinstance(redirect_uri, str) or not redirect_uri:
+        return False
+    try:
+        parsed = urlsplit(redirect_uri)
+        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.fragment:
+            return False
+    except ValueError:
+        return False
+    return (
+        isinstance(code_verifier, str)
+        and 43 <= len(code_verifier) <= 128
+        and code_verifier.isascii()
+        and all(char.isalnum() or char in "-._~" for char in code_verifier)
+    )
 
 
 def _consume_handoff(
@@ -71,11 +89,7 @@ def issue_guest_access_token(
         or client_id != client_id.strip()
         or not isinstance(allowed_client_ids, frozenset)
         or client_id not in allowed_client_ids
-    ):
-        raise GuestOAuthExchangeError("Guest authorization exchange is unavailable.")
-    if (
-        not isinstance(redirect_uri, str) or not redirect_uri
-        or not isinstance(code_verifier, str)
+        or not _valid_pkce_exchange_inputs(redirect_uri, code_verifier)
         or not callable(signing_key_loader)
         or not isinstance(issuer_config, IssuerConfig)
         or not callable(handoff_consumer)
