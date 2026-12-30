@@ -252,8 +252,15 @@ class McpCapabilityAdapter:
             definition.capability_id for definition in self._published.values()
         }:
             raise ValueError("Every published capability must have exactly one configured disclosure purpose.")
-        if any(not isinstance(value, str) or not value.strip() for value in self._disclosure_purposes_by_capability.values()):
-            raise ValueError("Capability disclosure purposes must be non-empty server-configured strings.")
+        for capability_id, purpose in self._disclosure_purposes_by_capability.items():
+            definition = next(
+                item for item in self._published.values()
+                if item.capability_id == capability_id
+            )
+            if not isinstance(purpose, str) or not purpose.strip():
+                raise ValueError("Capability disclosure purposes must be non-empty server-configured strings.")
+            if purpose not in definition.allowed_disclosure_purposes:
+                raise ValueError("A capability disclosure purpose must be explicitly allowed by that capability.")
 
     async def list_tools(
         self,
