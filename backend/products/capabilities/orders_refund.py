@@ -1,7 +1,7 @@
 """Confirmed, tenant-scoped full refunds for paid restaurant orders."""
 from __future__ import annotations
 
-import logging
+import uuid
 
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
@@ -211,7 +211,7 @@ def build_restaurant_member_order_refund_capability(*, refund_order=None):
                 order_id=payload["order_id"],
                 actor_id=actor_id,
                 validated_data={
-                    "idempotency_key": context.idempotency_key,
+                    "idempotency_key": uuid.uuid5(uuid.NAMESPACE_URL, context.idempotency_key),
                     "reason": payload["reason"].strip(),
                     "reference": payload.get("reference", "").strip(),
                     "confirm_external_refund": payload.get("confirm_external_refund", False),
@@ -221,7 +221,6 @@ def build_restaurant_member_order_refund_capability(*, refund_order=None):
                 },
             )
         except Exception as exc:
-            logging.getLogger(__name__).exception("Confirmed order refund execution failed")
             from rest_framework.exceptions import ValidationError
             if isinstance(exc, ValidationError):
                 if isinstance(exc.detail, dict) and "confirmation" in exc.detail:
