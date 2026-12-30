@@ -103,6 +103,8 @@ def create_guest_oauth_authorization_transaction(
         or len(client_id) > _CLIENT_ID_MAX_LENGTH
         or not isinstance(registered_clients, Mapping)
         or client_id not in registered_clients
+        or not isinstance(registered_clients.get(client_id), Collection)
+        or isinstance(registered_clients.get(client_id), (str, bytes))
         or not _valid_https_redirect(redirect_uri)
         or redirect_uri not in registered_clients[client_id]
         or not _valid_opaque_state(state)
