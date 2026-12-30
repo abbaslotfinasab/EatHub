@@ -34,18 +34,8 @@ from accounts.capabilities.business_menu_mutations import (
     BUSINESS_MENU_MUTATION_PUBLICATION_ALLOWLIST,
     build_business_menu_mutation_capability_registry,
 )
-from mcp_sdk_spike.business_onboarding_composition import (
-    build_business_onboarding_oauth_scope_policy,
-)
-from mcp_sdk_spike.business_profile_composition import (
-    build_business_profile_oauth_scope_policy,
-)
-from mcp_sdk_spike.business_menu_mutations_composition import (
-    build_business_menu_mutation_oauth_scope_policy,
-)
 from mcp_sdk_spike.restaurant_member_orders_composition import (
     RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
-    build_restaurant_member_orders_oauth_scope_policy,
     build_restaurant_member_orders_registry,
 )
 from products.capabilities.orders_list import DISCLOSURE_PURPOSE as ORDERS_PURPOSE
