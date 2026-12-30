@@ -411,8 +411,7 @@ def issue_guest_oauth_authorization_code(
             ):
                 raise TableContextInvalid("Guest authorization is unavailable.")
 
-            raw_code = secrets.token_urlsafe(32)
-            code_digest = hashlib.sha256(raw_code.encode("ascii")).hexdigest()
+            raw_code, code_digest, code_key_version = DjangoSecretMaterial().issue("oauth_code")
             code_expiry = min(auth_transaction.expires_at, handoff.expires_at, now + timedelta(minutes=2))
             if code_expiry <= now:
                 raise TableContextInvalid("Guest authorization is unavailable.")
@@ -423,6 +422,7 @@ def issue_guest_oauth_authorization_code(
                 authorization_transaction=auth_transaction,
                 handoff_code=handoff,
                 code_digest=code_digest,
+                code_key_version=code_key_version,
                 client_id=auth_transaction.client_id,
                 redirect_uri=auth_transaction.redirect_uri,
                 code_challenge=auth_transaction.code_challenge,
@@ -454,10 +454,10 @@ def redeem_guest_oauth_authorization_code(
     ):
         raise TableContextInvalid("Guest authorization is unavailable.")
 
-    # Authorization codes are CSPRNG-generated 256-bit one-time secrets, not passwords;
-    # an unkeyed SHA-256 digest is the standard storage form for high-entropy bearer codes.
-    code_digest = hashlib.sha256(raw_authorization_code.encode("ascii")).hexdigest()
+    # Resolve the opaque code using the same versioned HMAC keyring used by table credentials.
+    code_digests = DjangoSecretMaterial().candidates("oauth_code", raw_authorization_code)
     # RFC 7636 requires S256 for PKCE; replacing this with a password hash would break the protocol.
+    # lgtm[py/weak-sensitive-data-hashing] -- this is protocol-mandated PKCE S256, not password storage.
     verifier_digest = base64.urlsafe_b64encode(
         hashlib.sha256(code_verifier.encode("ascii")).digest()
     ).rstrip(b"=").decode("ascii")
@@ -465,7 +465,7 @@ def redeem_guest_oauth_authorization_code(
     try:
         with transaction.atomic():
             code_locator = GuestOAuthAuthorizationCode.objects.filter(
-                code_digest=code_digest, consumed_at__isnull=True,
+                code_digest__in=code_digests, consumed_at__isnull=True,
                 expires_at__gt=timezone.now(),
             ).values("pk", "handoff_code_id").first()
             if code_locator is None:
@@ -476,7 +476,7 @@ def redeem_guest_oauth_authorization_code(
             # Lock OAuth rows only after the authority chain, preserving the
             # Business → Table → QR → Session → Handoff lock order.
             code = GuestOAuthAuthorizationCode.objects.select_for_update(of=("self",)).filter(
-                pk=code_locator["pk"], code_digest=code_digest,
+                pk=code_locator["pk"], code_digest__in=code_digests,
                 handoff_code_id=handoff.pk, consumed_at__isnull=True,
                 expires_at__gt=now,
             ).first()
