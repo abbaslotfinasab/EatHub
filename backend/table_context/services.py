@@ -454,7 +454,10 @@ def redeem_guest_oauth_authorization_code(
     ):
         raise TableContextInvalid("Guest authorization is unavailable.")
 
+    # Authorization codes are CSPRNG-generated 256-bit one-time secrets, not passwords;
+    # an unkeyed SHA-256 digest is the standard storage form for high-entropy bearer codes.
     code_digest = hashlib.sha256(raw_authorization_code.encode("ascii")).hexdigest()
+    # RFC 7636 requires S256 for PKCE; replacing this with a password hash would break the protocol.
     verifier_digest = base64.urlsafe_b64encode(
         hashlib.sha256(code_verifier.encode("ascii")).digest()
     ).rstrip(b"=").decode("ascii")
