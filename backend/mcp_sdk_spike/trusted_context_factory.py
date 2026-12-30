@@ -11,7 +11,7 @@ import uuid
 from dataclasses import replace
 from typing import Protocol
 
-from capabilities.types import ActorType, TenantMode
+from capabilities.types import TenantMode
 from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
 
 
