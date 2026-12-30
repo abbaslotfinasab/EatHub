@@ -244,6 +244,9 @@ class McpCapabilityAdapter:
                 continue
             if tool_name in self._published:
                 raise ValueError("Duplicate MCP tool publication mapping.")
+            validate_trust_domain = getattr(context_factory, "validate_definition", None)
+            if callable(validate_trust_domain):
+                validate_trust_domain(definition)
             self._published[tool_name] = definition
 
     async def list_tools(
@@ -302,7 +305,18 @@ class McpCapabilityAdapter:
         try:
             # This factory must consume only authenticated transport state.
             # Tool arguments are deliberately not passed to it.
-            authenticated_context = self._context_factory.resolve(ctx)
+            resolve_for_capability = getattr(
+                self._context_factory, "resolve_for_capability", None
+            )
+            if callable(resolve_for_capability):
+                authenticated_context = resolve_for_capability(
+                    ctx,
+                    capability_id=definition.capability_id,
+                    version=definition.version,
+                    definition=definition,
+                )
+            else:
+                authenticated_context = self._context_factory.resolve(ctx)
             execution_context = authenticated_context.execution
             if execution_context.channel != "mcp":
                 raise CapabilityError(
