@@ -8,11 +8,10 @@ from __future__ import annotations
 
 from capabilities.confirmation_coordinator import ConfirmationCoordinator
 from capabilities.registry import CapabilityRegistry
-from capabilities.types import Effect
 from mcp_sdk_spike.django_adapter_composition import (
     build_django_mcp_capability_adapter,
 )
-from capabilities.token_validation_contract import (
+from mcp_sdk_spike.token_validation_contract import (
     OAuthScopePolicy,
     OAuthScopeRequirement,
 )
