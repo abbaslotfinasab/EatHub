@@ -39,6 +39,10 @@ class ProductionCompositionTests(TestCase):
             disclosure_purpose="customer_menu_browsing",
             rate_limit_redis_url="rediss://redis.example.test:6379/0",
             guest_issuers=frozenset({GUEST_ISSUER}),
+            allowed_client_ids_by_issuer={
+                MEMBER_ISSUER: frozenset({"member-client"}),
+                GUEST_ISSUER: frozenset({"guest-client"}),
+            },
         )
         self.validators = {
             MEMBER_ISSUER: FakeValidator(MEMBER_ISSUER),
@@ -61,7 +65,10 @@ class ProductionCompositionTests(TestCase):
         factory = self._build()
         authenticator = factory._authenticator
         self.assertEqual(authenticator._trusted_issuers, frozenset(self.validators))
-        self.assertEqual(authenticator._allowed_client_ids, frozenset({"registered-client"}))
+        self.assertEqual(authenticator._allowed_client_ids_by_issuer, {
+            MEMBER_ISSUER: frozenset({"member-client"}),
+            GUEST_ISSUER: frozenset({"guest-client"}),
+        })
         self.assertEqual(authenticator._expected_audience, AUDIENCE)
 
     def test_multi_issuer_factory_accepts_capability_scoped_trust_registry(self):
