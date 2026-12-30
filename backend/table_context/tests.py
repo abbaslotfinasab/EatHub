@@ -1,4 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
+import base64
+import hashlib
 from datetime import timedelta
 from threading import Barrier, Event
 from unittest import skipUnless
@@ -15,6 +17,7 @@ from mcp_sdk_spike.table_session_lookup import DjangoTableSessionLookup
 from table_context.services import (
     TableContextInvalid,
     consume_handoff_code,
+    bind_handoff_for_guest_oauth,
     consume_handoff_for_oauth,
     deactivate_table,
     issue_qr_credential,
@@ -75,7 +78,20 @@ class TableContextLifecycleTests(TestCase):
         issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
 
-        binding = consume_handoff_for_oauth(resolved.handoff_code)
+        verifier = "v" * 43
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        client_id = "chatgpt-guest-client"
+        redirect_uri = "https://chatgpt.com/aip/eathub/callback"
+        bind_handoff_for_guest_oauth(
+            resolved.handoff_code, client_id=client_id,
+            redirect_uri=redirect_uri, code_challenge=challenge,
+        )
+        binding = consume_handoff_for_oauth(
+            resolved.handoff_code, client_id=client_id,
+            redirect_uri=redirect_uri, code_verifier=verifier,
+        )
         issued_at = timezone.now()
         claims = build_guest_access_token_claims(
             binding,
@@ -98,7 +114,10 @@ class TableContextLifecycleTests(TestCase):
 
         # The same one-time handoff cannot be consumed to mint a second claim set.
         with self.assertRaises(TableContextInvalid):
-            second_binding = consume_handoff_for_oauth(resolved.handoff_code)
+            second_binding = consume_handoff_for_oauth(
+                resolved.handoff_code, client_id=client_id,
+                redirect_uri=redirect_uri, code_verifier=verifier,
+            )
             build_guest_access_token_claims(
                 second_binding,
                 issuer="https://guest-auth.example.test",
@@ -123,7 +142,10 @@ class TableContextLifecycleTests(TestCase):
         self.assertIsNotNone(session.session_token_digest)
         self.assertEqual(len(session.session_token_digest), 64)
         with self.assertRaises(TableContextInvalid):
-            consume_handoff_for_oauth(resolved.handoff_code)
+            consume_handoff_for_oauth(
+                resolved.handoff_code, client_id=client_id,
+                redirect_uri=redirect_uri, code_verifier=verifier,
+            )
 
     def test_qr_rotation_revokes_the_previous_credential(self):
         first = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
