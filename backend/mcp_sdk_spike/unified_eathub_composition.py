@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from capabilities.confirmation_coordinator import ConfirmationCoordinator
 from capabilities.registry import CapabilityRegistry
 from mcp_sdk_spike.django_adapter_composition import build_django_mcp_capability_adapter
 from mcp_sdk_spike.trust_domain_registry import (
@@ -168,6 +167,8 @@ def build_unified_eathub_mcp_capability_adapter(
     confirmation coordinator is shared by all confirmation-gated order writes.
     No route, OAuth client, secret, Staging or Production setting is changed.
     """
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
+
     canonical = registry or build_unified_eathub_capability_registry()
     allowlist: Mapping[str, tuple[str, str]] = UNIFIED_EATHUB_PUBLICATION_ALLOWLIST
     expected = set(allowlist.values())
