@@ -136,7 +136,7 @@ def _execute_approved_challenge(*, locator: str, challenge, actor, tenant):
     context = ExecutionContext(
         actor=actor, tenant=tenant, channel="mcp_confirmation",
         disclosure_purpose=purpose, request_id=uuid.uuid4().hex,
-        correlation_id=uuid.uuid4().hex, idempotency_key=uuid.uuid5(uuid.NAMESPACE_URL, challenge.idempotency_key),
+        correlation_id=uuid.uuid4().hex, idempotency_key=challenge.idempotency_key,
     )
     return DjangoConfirmationExecutor().execute(
         dispatcher=_build_confirmation_dispatcher(challenge.capability_id),
