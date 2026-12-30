@@ -53,10 +53,19 @@ class McpOAuthTrustedContextFactory:
             raise PermissionError("A capability ID and version are required for context resolution.")
         return self._resolve(request_context, self._disclosure_purpose)
 
-    def resolve_for_capability(self, request_context, *, capability_id: str, version: str):
+    def validate_definition(self, definition) -> None:
+        if self._trust_domains is None:
+            raise ValueError("No capability trust-domain registry is configured.")
+        self._trust_domains.validate_definition(definition)
+
+    def resolve_for_capability(
+        self, request_context, *, capability_id: str, version: str, definition=None
+    ):
         if self._trust_domains is None:
             raise PermissionError("No capability trust-domain registry is configured.")
         descriptor = self._trust_domains.resolve(capability_id, version)
+        if definition is not None:
+            self._trust_domains.validate_definition(definition)
         authenticated = self._resolve(request_context, descriptor.disclosure_purpose)
         execution = authenticated.execution
         if execution.actor.actor_type not in descriptor.allowed_actor_types:
