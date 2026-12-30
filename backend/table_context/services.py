@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import unicodedata
 from urllib.parse import urlsplit
 
 from django.db import transaction
@@ -367,7 +368,7 @@ def _locked_handoff_by_id(handoff_id):
 
 
 def issue_guest_oauth_authorization_code(
-    transaction_id, raw_handoff_code, *, browser_binding_secret,
+    transaction_id, raw_handoff_code, *, raw_state, browser_binding_secret,
 ):
     """Approve a browser-bound transaction and mint a distinct one-time code.
 
@@ -377,6 +378,9 @@ def issue_guest_oauth_authorization_code(
     if (
         isinstance(transaction_id, bool)
         or not isinstance(transaction_id, int) or transaction_id <= 0
+        or not isinstance(raw_state, str)
+        or not 1 <= len(raw_state) <= 512
+        or any(unicodedata.category(char) == "Cc" for char in raw_state)
         or not isinstance(browser_binding_secret, str)
         or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", browser_binding_secret)
     ):
@@ -398,8 +402,10 @@ def issue_guest_oauth_authorization_code(
             binding_digest = hashlib.sha256(
                 browser_binding_secret.encode("ascii")
             ).hexdigest()
+            state_digest = hashlib.sha256(raw_state.encode("utf-8")).hexdigest()
             if (
                 auth_transaction is None
+                or not hmac.compare_digest(auth_transaction.state_digest, state_digest)
                 or not hmac.compare_digest(
                     auth_transaction.browser_binding_digest, binding_digest,
                 )
