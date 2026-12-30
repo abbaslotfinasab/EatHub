@@ -32,7 +32,6 @@ from accounts.capabilities.invitations import (
 from mcp_sdk_spike.restaurant_member_orders_composition import (
     RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
     build_restaurant_member_orders_registry,
-    build_restaurant_member_orders_oauth_scope_policy,
 )
 from products.capabilities.menu_search import build_guest_menu_capability_registry
 
@@ -140,13 +139,17 @@ def build_unified_eathub_oauth_scope_policy() -> OAuthScopePolicy:
                 required_scopes=frozenset({"invitation:write"}),
             ),
         ),
-        *build_restaurant_member_orders_oauth_scope_policy()._requirements.items(),
-    ]
-    # Expand the order policy's immutable-by-convention mapping into typed requirements.
-    requirements[-9:] = [
-        OAuthScopeRequirement(capability_id=capability_id, required_scopes=scopes)
-        for capability_id, scopes in build_restaurant_member_orders_oauth_scope_policy()._requirements.items()
-    ]
+        *[
+            OAuthScopeRequirement(
+                capability_id=capability_id,
+                required_scopes=(
+                    frozenset({"eathub:orders:read"})
+                    if capability_id in {"orders.list", "orders.get"}
+                    else frozenset({"eathub:orders:write"})
+                ),
+            )
+            for capability_id, _version in RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST.values()
+        ],
     requirements.append(
         OAuthScopeRequirement(
             capability_id="menu.search_items",
