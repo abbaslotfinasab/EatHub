@@ -6,8 +6,11 @@ an unauthenticated MCP server.
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
 from urllib.parse import urlparse
 
 from django.core.exceptions import ImproperlyConfigured
@@ -23,6 +26,7 @@ class McpRuntimeConfig:
     disclosure_purpose: str
     rate_limit_redis_url: str
     guest_issuers: frozenset[str] = frozenset()
+    allowed_client_ids_by_issuer: Mapping[str, frozenset[str]] | None = None
 
 
 def _https_url(value: str, setting_name: str) -> str:
@@ -82,6 +86,33 @@ def _issuer_set(raw_value: str, setting_name: str) -> frozenset[str]:
     return frozenset(_https_url(value, setting_name) for value in values)
 
 
+
+def _issuer_client_map(raw_value: str, expected_issuers: frozenset[str]) -> Mapping[str, frozenset[str]]:
+    """Parse an exact issuer -> client-ID map; no shared or fallback clients."""
+    try:
+        raw = json.loads(raw_value)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ImproperlyConfigured(
+            "EATHUB_MCP_ALLOWED_CLIENT_IDS_BY_ISSUER must be a JSON object keyed by exact issuer URL."
+        ) from exc
+    if not isinstance(raw, dict) or set(raw) != set(expected_issuers):
+        raise ImproperlyConfigured(
+            "EATHUB_MCP_ALLOWED_CLIENT_IDS_BY_ISSUER must classify every configured issuer exactly once."
+        )
+    parsed: dict[str, frozenset[str]] = {}
+    for issuer, values in raw.items():
+        if (
+            not isinstance(values, list) or not values
+            or any(not isinstance(value, str) or not value or value != value.strip() for value in values)
+            or len(values) != len(set(values))
+        ):
+            raise ImproperlyConfigured(
+                "Every issuer must have a non-empty list of unique, non-blank client IDs."
+            )
+        parsed[issuer] = frozenset(values)
+    return MappingProxyType(parsed)
+
+
 def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
     """Load production prerequisites; disabled mode needs no secrets or endpoints."""
     env = os.environ if environ is None else environ
@@ -113,15 +144,13 @@ def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
     if issuer in guest_issuers:
         raise ImproperlyConfigured("The member issuer cannot also be a guest issuer.")
     audience = _https_url(env.get("EATHUB_MCP_RESOURCE_AUDIENCE", ""), "EATHUB_MCP_RESOURCE_AUDIENCE")
-    clients = frozenset(
-        item.strip()
-        for item in env.get("EATHUB_MCP_ALLOWED_CLIENT_IDS", "").split(",")
-        if item.strip()
+    allowed_client_ids_by_issuer = _issuer_client_map(
+        env.get("EATHUB_MCP_ALLOWED_CLIENT_IDS_BY_ISSUER", ""),
+        frozenset({issuer}) | guest_issuers,
     )
-    if not clients:
-        raise ImproperlyConfigured(
-            "EATHUB_MCP_ALLOWED_CLIENT_IDS must contain at least one registered client ID."
-        )
+    # Retain the union for legacy diagnostics only. Multi-issuer authentication
+    # consumes the issuer-specific mapping and never this union.
+    clients = frozenset().union(*allowed_client_ids_by_issuer.values())
     purpose = env.get("EATHUB_MCP_DISCLOSURE_PURPOSE", "customer_menu_browsing").strip()
     if purpose not in {
         "business_onboarding",
@@ -132,5 +161,6 @@ def load_mcp_runtime_config(environ=None) -> McpRuntimeConfig:
         raise ImproperlyConfigured("EATHUB_MCP_DISCLOSURE_PURPOSE is not a supported disclosure purpose.")
     redis_url = _redis_url(env.get("CAPABILITY_RATE_LIMIT_REDIS_URL", "").strip())
     return McpRuntimeConfig(
-        True, path, issuer, audience, clients, purpose, redis_url, guest_issuers
+        True, path, issuer, audience, clients, purpose, redis_url, guest_issuers,
+        allowed_client_ids_by_issuer,
     )
