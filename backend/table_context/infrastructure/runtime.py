@@ -56,14 +56,14 @@ class DjangoSecretMaterial(SecretMaterial):
     """Generate high-entropy handoff/session secrets and keyring candidates."""
 
     def issue(self, purpose: str) -> tuple[str, str, str]:
-        if purpose not in {"handoff", "session"}:
+        if purpose not in {"handoff", "session", "oauth_code"}:
             raise ValueError("Unsupported table-context secret purpose.")
         raw = secrets.token_urlsafe(24 if purpose == "handoff" else 32)
         version, key = _active_key()
         return raw, _digest(purpose, raw, key), version
 
     def candidates(self, purpose: str, raw_value: str) -> tuple[str, ...]:
-        if purpose not in {"qr", "handoff", "session"}:
+        if purpose not in {"qr", "handoff", "session", "oauth_code"}:
             raise ValueError("Unsupported table-context secret purpose.")
         if not isinstance(raw_value, str) or not raw_value:
             return ()
