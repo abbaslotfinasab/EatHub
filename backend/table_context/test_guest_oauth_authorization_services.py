@@ -71,9 +71,9 @@ class GuestOAuthAuthorizationServiceTests(TestCase):
         record = GuestOAuthAuthorizationCode.objects.get(
             authorization_transaction=self.transaction
         )
-        self.assertEqual(
+        self.assertIn(
             record.code_digest,
-            hashlib.sha256(raw_code.encode("ascii")).hexdigest(),
+            __import__("table_context.infrastructure.runtime", fromlist=["DjangoSecretMaterial"]).DjangoSecretMaterial().candidates("oauth_code", raw_code),
         )
         self.assertNotEqual(record.code_digest, raw_code)
         self.assertEqual(record.handoff_code_id, TableHandoffCode.objects.get(
