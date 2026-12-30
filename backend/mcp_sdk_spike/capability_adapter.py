@@ -224,6 +224,7 @@ class McpCapabilityAdapter:
         oauth_scope_policy: OAuthScopePolicy,
         publication_allowlist: Mapping[str, tuple[str, str]],
         confirmation_coordinator: ConfirmationCoordinator | None = None,
+        disclosure_purposes_by_capability: Mapping[str, str] | None = None,
     ) -> None:
         self._registry = registry
         self._dispatcher = dispatcher
@@ -231,6 +232,7 @@ class McpCapabilityAdapter:
         self._schema_validator = schema_validator
         self._oauth_scope_policy = oauth_scope_policy
         self._confirmation_coordinator = confirmation_coordinator
+        self._disclosure_purposes_by_capability = dict(disclosure_purposes_by_capability or {})
         self._published: dict[str, CapabilityDefinition] = {}
 
         for tool_name, (capability_id, version) in publication_allowlist.items():
@@ -245,6 +247,13 @@ class McpCapabilityAdapter:
             if tool_name in self._published:
                 raise ValueError("Duplicate MCP tool publication mapping.")
             self._published[tool_name] = definition
+
+        if self._disclosure_purposes_by_capability and set(self._disclosure_purposes_by_capability) != {
+            definition.capability_id for definition in self._published.values()
+        }:
+            raise ValueError("Every published capability must have exactly one configured disclosure purpose.")
+        if any(not isinstance(value, str) or not value.strip() for value in self._disclosure_purposes_by_capability.values()):
+            raise ValueError("Capability disclosure purposes must be non-empty server-configured strings.")
 
     async def list_tools(
         self,
@@ -302,7 +311,14 @@ class McpCapabilityAdapter:
         try:
             # This factory must consume only authenticated transport state.
             # Tool arguments are deliberately not passed to it.
-            authenticated_context = self._context_factory.resolve(ctx)
+            disclosure_purpose = self._disclosure_purposes_by_capability.get(definition.capability_id)
+            if disclosure_purpose is not None:
+                resolver = getattr(self._context_factory, "resolve_for_purpose", None)
+                if not callable(resolver):
+                    raise PermissionError("Capability-scoped disclosure is not supported by this context factory.")
+                authenticated_context = resolver(ctx, disclosure_purpose)
+            else:
+                authenticated_context = self._context_factory.resolve(ctx)
             execution_context = authenticated_context.execution
             if execution_context.channel != "mcp":
                 raise CapabilityError(
