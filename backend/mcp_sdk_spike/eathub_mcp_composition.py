@@ -11,7 +11,6 @@ from capabilities.confirmation_coordinator import ConfirmationCoordinator
 from capabilities.registry import CapabilityRegistry
 from mcp_sdk_spike.django_adapter_composition import (
     build_django_mcp_capability_adapter,
-    build_invitation_oauth_scope_policy,
 )
 from mcp_sdk_spike.token_validation_contract import (
     OAuthScopePolicy,
@@ -102,17 +101,6 @@ def build_eathub_mcp_registry() -> CapabilityRegistry:
 def build_eathub_mcp_oauth_scope_policy() -> OAuthScopePolicy:
     """Keep OAuth scopes distinct from the capability's independent EatHub RBAC."""
     requirements = []
-    for policy in (
-        build_business_onboarding_oauth_scope_policy(),
-        build_business_profile_oauth_scope_policy(),
-        build_invitation_oauth_scope_policy(),
-        build_business_menu_mutation_oauth_scope_policy(),
-        build_restaurant_member_orders_oauth_scope_policy(),
-    ):
-        # OAuthScopePolicy intentionally exposes authorization, not mutable policy
-        # internals. The unified map is therefore declared explicitly below.
-        del policy
-
     requirements.extend((
         OAuthScopeRequirement("businesses.create", frozenset({"business:create"})),
         OAuthScopeRequirement("businesses.get_profile", frozenset({"eathub:mcp:read"})),
