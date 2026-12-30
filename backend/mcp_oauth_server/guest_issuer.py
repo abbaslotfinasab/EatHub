@@ -1,10 +1,9 @@
-"""First-party, non-refreshable guest token issuance after a trusted OAuth exchange.
+"""First-party, non-refreshable guest token issuance after a PKCE exchange.
 
-This service is deliberately not an HTTP endpoint and does not implement OAuth
-authorization or PKCE. The caller must invoke it only after the authorization
-server has validated the registered client, exact redirect URI, state and
-S256 PKCE verifier. It consumes the handoff exactly once and never returns the
-internal TableSession bearer.
+The caller must validate the registered client and exact redirect URI before
+invoking this service. The handoff consumer independently verifies the
+persisted S256 challenge, client binding and redirect binding while consuming
+the one-time TableSession handoff.
 """
 from __future__ import annotations
 
@@ -32,9 +31,13 @@ class GuestTokenResponse:
     expires_in: int
 
 
-def _consume_handoff(raw_code: str):
+def _consume_handoff(
+    raw_code: str, *, client_id: str, redirect_uri: str, code_verifier: str,
+):
     from table_context.services import consume_handoff_for_oauth
-    return consume_handoff_for_oauth(raw_code)
+    return consume_handoff_for_oauth(
+        raw_code, client_id=client_id, redirect_uri=redirect_uri, code_verifier=code_verifier,
+    )
 
 
 def issue_guest_access_token(
@@ -42,16 +45,18 @@ def issue_guest_access_token(
     *,
     client_id: str,
     allowed_client_ids: frozenset[str],
+    redirect_uri: str,
+    code_verifier: str,
     issuer_config: IssuerConfig,
     signing_key_loader: Callable[[], SigningKey],
-    handoff_consumer: Callable[[str], object] = _consume_handoff,
+    handoff_consumer: Callable[..., object] = _consume_handoff,
     now: datetime | None = None,
 ) -> GuestTokenResponse:
-    """Consume one handoff and issue a short-lived guest access token.
+    """Verify a bound S256 PKCE exchange, consume once, and issue a guest bearer.
 
-    All client, issuer, audience and key inputs are trusted server-side
-    configuration. client_id must come from the already-validated OAuth
-    authorization transaction, never from an untrusted tool argument.
+    Client, issuer, audience and key inputs are trusted server-side
+    configuration. Client and redirect values must come from the already
+    validated OAuth authorization transaction, never untrusted tool claims.
     """
     if (
         not isinstance(raw_handoff_code, str)
@@ -68,15 +73,24 @@ def issue_guest_access_token(
         or client_id not in allowed_client_ids
     ):
         raise GuestOAuthExchangeError("Guest authorization exchange is unavailable.")
-    if not isinstance(issuer_config, IssuerConfig) or not callable(signing_key_loader):
-        raise GuestOAuthExchangeError("Guest authorization exchange is unavailable.")
-    if not callable(handoff_consumer):
+    if (
+        not isinstance(redirect_uri, str) or not redirect_uri
+        or not isinstance(code_verifier, str)
+        or not callable(signing_key_loader)
+        or not isinstance(issuer_config, IssuerConfig)
+        or not callable(handoff_consumer)
+    ):
         raise GuestOAuthExchangeError("Guest authorization exchange is unavailable.")
 
     try:
-        # Consumption is intentionally first and single-use. If signing fails,
-        # the caller must restart with a fresh QR/handoff flow.
-        binding = handoff_consumer(raw_handoff_code)
+        # The consumer verifies client + redirect + S256 and consumes the
+        # handoff in one transaction. Signing failure never restores the code.
+        binding = handoff_consumer(
+            raw_handoff_code,
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            code_verifier=code_verifier,
+        )
         current_time = now or datetime.now(timezone.utc)
         claims = build_guest_access_token_claims(
             binding,
@@ -93,7 +107,6 @@ def issue_guest_access_token(
             raise GuestTokenIssuanceError("Guest token lifetime is empty.")
         return GuestTokenResponse(access_token=token, token_type="Bearer", expires_in=expires_in)
     except Exception as exc:
-        # Do not leak whether a handoff exists, its state, or signing details.
         raise GuestOAuthExchangeError(
             "Guest authorization exchange is unavailable. Start a new QR session."
         ) from exc
