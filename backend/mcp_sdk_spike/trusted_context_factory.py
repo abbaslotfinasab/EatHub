@@ -38,6 +38,11 @@ class McpOAuthTrustedContextFactory:
         self._disclosure_purpose = disclosure_purpose
 
     def resolve(self, request_context):
+        return self.resolve_for_purpose(request_context, self._disclosure_purpose)
+
+    def resolve_for_purpose(self, request_context, disclosure_purpose: str):
+        if not isinstance(disclosure_purpose, str) or not disclosure_purpose.strip():
+            raise PermissionError("The MCP disclosure purpose is not configured.")
         request = getattr(request_context, "request", None)
         headers = getattr(request, "headers", None)
         if headers is None:
@@ -78,7 +83,7 @@ class McpOAuthTrustedContextFactory:
             business_selector=business_selector,
             request_id=uuid.uuid4().hex,
             correlation_id=uuid.uuid4().hex,
-            disclosure_purpose=self._disclosure_purpose,
+            disclosure_purpose=disclosure_purpose,
         )
         if idempotency_key is None:
             return authenticated
