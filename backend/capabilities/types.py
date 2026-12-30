@@ -81,6 +81,9 @@ class OperationEvidence:
     verified_by_actor_id: str | None = None
     expected_membership_active: bool | None = None
     expected_current_role_id: int | None = None
+    expected_refund_amount_minor: int | None = None
+    expected_refund_currency: str | None = None
+    expected_original_payment_event_id: int | None = None
 
     def matches(self, *, capability_id: str, version: str, input_digest: str,
                 actor: ActorContext, tenant: TenantContext) -> bool:

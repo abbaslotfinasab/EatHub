@@ -85,6 +85,7 @@ class OrderInventoryLifecycleTests(TestCase):
         self.order = Order.objects.create(
             business=self.business, order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CASH, total_amount=Decimal("20"),
+            currency="USD",
         )
         self.order_item = OrderItem.objects.create(
             order=self.order, menu_item=self.menu_item, menu_item_name=self.menu_item.name,

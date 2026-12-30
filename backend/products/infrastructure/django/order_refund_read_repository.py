@@ -35,6 +35,10 @@ class DjangoOrderRefundReadRepository:
                 reference=refund.reference,
                 created_at=refund.created_at,
                 idempotency_key=refund.idempotency_key,
+                currency=refund.currency,
+                amount_minor=refund.amount_minor,
+                external_refund_confirmed=refund.external_refund_confirmed,
+                original_payment_event_id=refund.original_payment_event_id,
             )
             for refund in OrderRefund.objects.filter(
                 order_id=order.pk,

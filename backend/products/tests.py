@@ -454,6 +454,7 @@ class OrderFinancialAuthorizationAndRefundApiTests(APITestCase):
             order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
             total_amount=Decimal("25.50"),
+            currency="USD",
         )
 
     def user_for(self, role_code, business=None):
@@ -620,6 +621,7 @@ class OrderFinancialAuthorizationAndRefundApiTests(APITestCase):
                     payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
                     payment_status=Order.PaymentStatus.PENDING,
                     total_amount=Decimal("25.50"),
+                    currency="USD",
                 )
                 self.client.force_authenticate(user)
                 paid = self.client.patch(
@@ -1130,6 +1132,7 @@ class OrderRefundPostgresConcurrencyTests(TransactionTestCase):
             payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
             payment_status=Order.PaymentStatus.PENDING,
             total_amount=Decimal("25.50"),
+            currency="USD",
         )
         self.user = User.objects.create_user(
             email="concurrent-refund@example.com",
@@ -1206,6 +1209,7 @@ class OrderWalletPaymentTests(TestCase):
             order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
             total_amount=Decimal("25.50"),
+            currency="USD",
         )
 
     def update(self, status=None, **kwargs):

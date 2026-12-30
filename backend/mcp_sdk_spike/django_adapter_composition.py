@@ -283,3 +283,48 @@ def build_restaurant_member_order_cancel_mcp_capability_adapter(
         rate_limiter=rate_limiter,
         confirmation_coordinator=coordinator,
     )
+
+
+RESTAURANT_MEMBER_ORDER_REFUND_PUBLICATION_ALLOWLIST = {
+    "orders.refund": ("orders.refund", "1.0.0"),
+}
+
+
+def build_restaurant_member_order_refund_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    confirmation_public_base_url: str,
+    rate_limiter=None,
+):
+    """Compose the full-refund capability for an explicitly configured MCP boundary."""
+    from products.capabilities.orders_refund import (
+        build_restaurant_member_order_refund_registry,
+    )
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
+
+    scope_policy = OAuthScopePolicy((
+        OAuthScopeRequirement(
+            capability_id="orders.refund",
+            required_scopes=frozenset({"eathub:orders:write"}),
+        ),
+    ))
+    coordinator = ConfirmationCoordinator(
+        public_base_url=confirmation_public_base_url,
+    )
+    return build_django_mcp_capability_adapter(
+        registry=build_restaurant_member_order_refund_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose="restaurant_order_management",
+        oauth_scope_policy=scope_policy,
+        publication_allowlist=RESTAURANT_MEMBER_ORDER_REFUND_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+        confirmation_coordinator=coordinator,
+    )
