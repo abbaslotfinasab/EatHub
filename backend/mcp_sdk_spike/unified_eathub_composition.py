@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from capabilities.registry import CapabilityRegistry
-from mcp_sdk_spike.django_adapter_composition import build_django_mcp_capability_adapter
 from mcp_sdk_spike.trust_domain_registry import (
     CapabilityTrustDomain,
     CapabilityTrustDomainRegistry,
@@ -19,24 +18,28 @@ from mcp_sdk_spike.token_validation_contract import (
     OAuthScopePolicy,
     OAuthScopeRequirement,
 )
-from accounts.capabilities.business_onboarding import (
-    DISCLOSURE_PURPOSE as BUSINESS_ONBOARDING_DISCLOSURE_PURPOSE,
-    build_business_onboarding_capability_registry,
-)
-from accounts.capabilities.invitations import (
-    DISCLOSURE_PURPOSE as INVITATIONS_DISCLOSURE_PURPOSE,
-    INVITATION_PUBLICATION_ALLOWLIST,
-    build_invitation_capability_registry,
-)
-from mcp_sdk_spike.restaurant_member_orders_composition import (
-    RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
-    build_restaurant_member_orders_registry,
-)
-from products.capabilities.menu_search import build_guest_menu_capability_registry
 
 
 BUSINESS_ONBOARDING_PUBLICATION_ALLOWLIST = {
     "businesses.create": ("businesses.create", "1.0.0"),
+}
+INVITATION_PUBLICATION_ALLOWLIST = {
+    "invitations.list_mine": ("invitations.list_mine", "1.1.0"),
+    "invitations.accept": ("invitations.accept", "1.0.0"),
+    "invitations.decline": ("invitations.decline", "1.0.0"),
+    "invitations.create": ("invitations.create", "1.0.0"),
+    "invitations.revoke": ("invitations.revoke", "1.0.0"),
+}
+RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST = {
+    "orders.list": ("orders.list", "1.0.0"),
+    "orders.get": ("orders.get", "1.0.0"),
+    "orders.create_for_business": ("orders.create_for_business", "1.0.0"),
+    "orders.update": ("orders.update", "1.0.0"),
+    "orders.update_status": ("orders.update_status", "1.0.0"),
+    "orders.record_actual_consumption": ("orders.record_actual_consumption", "1.0.0"),
+    "orders.record_payment": ("orders.record_payment", "1.0.0"),
+    "orders.cancel": ("orders.cancel", "1.0.0"),
+    "orders.refund": ("orders.refund", "1.0.0"),
 }
 GUEST_MENU_PUBLICATION_ALLOWLIST = {
     "menu.search_items": ("menu.search_items", "1.0.0"),
@@ -48,9 +51,9 @@ UNIFIED_EATHUB_PUBLICATION_ALLOWLIST = {
     **GUEST_MENU_PUBLICATION_ALLOWLIST,
 }
 DISCLOSURE_PURPOSE_BY_CAPABILITY = {
-    "businesses.create": BUSINESS_ONBOARDING_DISCLOSURE_PURPOSE,
+    "businesses.create": "business_onboarding",
     **{
-        capability_id: INVITATIONS_DISCLOSURE_PURPOSE
+        capability_id: "account_access_management"
         for capability_id, _ in INVITATION_PUBLICATION_ALLOWLIST.values()
     },
     **{
@@ -63,6 +66,11 @@ DISCLOSURE_PURPOSE_BY_CAPABILITY = {
 
 def build_unified_eathub_capability_registry() -> CapabilityRegistry:
     """Combine the canonical registries without changing any capability contract."""
+    from accounts.capabilities.business_onboarding import build_business_onboarding_capability_registry
+    from accounts.capabilities.invitations import build_invitation_capability_registry
+    from mcp_sdk_spike.restaurant_member_orders_composition import build_restaurant_member_orders_registry
+    from products.capabilities.menu_search import build_guest_menu_capability_registry
+
     registry = CapabilityRegistry()
     builders = (
         build_business_onboarding_capability_registry,
@@ -150,6 +158,7 @@ def build_unified_eathub_oauth_scope_policy() -> OAuthScopePolicy:
     ]
     return OAuthScopePolicy(tuple(requirements))
 
+
 def build_unified_eathub_mcp_capability_adapter(
     *,
     token_validator,
@@ -168,6 +177,7 @@ def build_unified_eathub_mcp_capability_adapter(
     No route, OAuth client, secret, Staging or Production setting is changed.
     """
     from capabilities.confirmation_coordinator import ConfirmationCoordinator
+    from mcp_sdk_spike.django_adapter_composition import build_django_mcp_capability_adapter
 
     canonical = registry or build_unified_eathub_capability_registry()
     allowlist: Mapping[str, tuple[str, str]] = UNIFIED_EATHUB_PUBLICATION_ALLOWLIST
