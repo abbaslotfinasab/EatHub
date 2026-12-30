@@ -1,7 +1,7 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from capabilities.types import Availability, ConfirmationMode, Effect
+from capabilities.types import Availability, ConfirmationMode, Effect, IdempotencyMode
 from mcp_sdk_spike.restaurant_member_orders_composition import (
     RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
     build_restaurant_member_orders_mcp_adapter,
@@ -60,7 +60,7 @@ class RestaurantMemberOrdersCompositionTests(TestCase):
                 ConfirmationMode.EXPLICIT_USER,
                 capability_id,
             )
-            self.assertNotEqual(definition.idempotency.value, "not_applicable", capability_id)
+            self.assertNotEqual(definition.idempotency, IdempotencyMode.NOT_APPLICABLE, capability_id)
             self.assertEqual(definition.availability, Availability.CONFIRMATION_ONLY)
 
     def test_oauth_scope_policy_separates_read_and_write_tools(self):
@@ -76,7 +76,7 @@ class RestaurantMemberOrdersCompositionTests(TestCase):
                 granted_scopes=frozenset({"eathub:orders:write"}),
             )
 
-        with self.assertRaises(Exception):
+        with self.assertRaises(OAuthScopeDeniedError):
             policy.authorize(
                 capability_id="orders.refund",
                 granted_scopes=frozenset({"eathub:orders:read"}),
