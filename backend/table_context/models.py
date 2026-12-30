@@ -149,6 +149,7 @@ class GuestOAuthAuthorizationCode(BaseModel):
         related_name="guest_oauth_authorization_code",
     )
     code_digest = models.CharField(max_length=64, unique=True)
+    code_key_version = models.CharField(max_length=32)
     client_id = models.CharField(max_length=128)
     redirect_uri = models.TextField()
     code_challenge = models.CharField(max_length=43)
