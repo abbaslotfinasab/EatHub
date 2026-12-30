@@ -61,6 +61,7 @@ class ProductionMcpAsgiCompositionTests(TestCase):
             allowed_client_ids=frozenset({"registered-client"}),
             disclosure_purpose="customer_menu_browsing",
             rate_limit_redis_url="rediss://redis.example.test:6379/0",
+            guest_issuers=frozenset({GUEST_ISSUER}),
         )
         self.validators = {
             MEMBER_ISSUER: _Validator(MEMBER_ISSUER),
