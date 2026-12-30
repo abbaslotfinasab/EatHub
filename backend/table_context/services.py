@@ -363,6 +363,79 @@ def _locked_handoff_by_id(handoff_id):
     return handoff, session, now
 
 
+
+
+def issue_guest_oauth_authorization_code(
+    transaction_id, raw_handoff_code, *, browser_binding_secret,
+):
+    """Approve a browser-bound transaction and mint a distinct one-time code.
+
+    The raw QR handoff is accepted only on this same-origin approval step.
+    It is never copied into the OAuth authorization code or redirect.
+    """
+    if (
+        isinstance(transaction_id, bool)
+        or not isinstance(transaction_id, int) or transaction_id <= 0
+        or not isinstance(browser_binding_secret, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", browser_binding_secret)
+    ):
+        raise TableContextInvalid("Guest authorization is unavailable.")
+
+    try:
+        with transaction.atomic():
+            # Resolve and lock the live QR authority chain before locking the
+            # OAuth transaction, avoiding reverse-order lock acquisition.
+            handoff, _session, now = _locked_handoff(raw_handoff_code)
+            auth_transaction = GuestOAuthAuthorizationTransaction.objects.select_for_update(
+                of=("self",)
+            ).filter(
+                pk=transaction_id,
+                expires_at__gt=now,
+                approved_at__isnull=True,
+                completed_at__isnull=True,
+            ).first()
+            binding_digest = hashlib.sha256(
+                browser_binding_secret.encode("ascii")
+            ).hexdigest()
+            if (
+                auth_transaction is None
+                or not hmac.compare_digest(
+                    auth_transaction.browser_binding_digest, binding_digest,
+                )
+                or handoff.oauth_bound_at is None
+                or handoff.oauth_client_id != auth_transaction.client_id
+                or handoff.oauth_redirect_uri != auth_transaction.redirect_uri
+                or handoff.oauth_code_challenge != auth_transaction.code_challenge
+                or hasattr(handoff, "guest_oauth_authorization_code")
+            ):
+                raise TableContextInvalid("Guest authorization is unavailable.")
+
+            raw_code = secrets.token_urlsafe(32)
+            code_digest = hashlib.sha256(raw_code.encode("ascii")).hexdigest()
+            code_expiry = min(auth_transaction.expires_at, handoff.expires_at, now + timezone.timedelta(minutes=2))
+            if code_expiry <= now:
+                raise TableContextInvalid("Guest authorization is unavailable.")
+
+            auth_transaction.approved_at = now
+            auth_transaction.save(update_fields=("approved_at", "updated_at"))
+            GuestOAuthAuthorizationCode.objects.create(
+                authorization_transaction=auth_transaction,
+                handoff_code=handoff,
+                code_digest=code_digest,
+                client_id=auth_transaction.client_id,
+                redirect_uri=auth_transaction.redirect_uri,
+                code_challenge=auth_transaction.code_challenge,
+                scope=auth_transaction.scope,
+                resource=auth_transaction.resource,
+                expires_at=code_expiry,
+            )
+            return raw_code
+    except TableContextInvalid:
+        raise
+    except Exception as exc:
+        raise TableContextInvalid("Guest authorization is unavailable.") from exc
+
+
 def redeem_guest_oauth_authorization_code(
     raw_authorization_code, *, client_id, redirect_uri, code_verifier,
 ):
