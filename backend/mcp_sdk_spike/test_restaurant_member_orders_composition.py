@@ -2,6 +2,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from capabilities.types import Availability, ConfirmationMode, Effect, IdempotencyMode
+from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError
 from mcp_sdk_spike.restaurant_member_orders_composition import (
     RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
     build_restaurant_member_orders_mcp_adapter,
