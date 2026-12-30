@@ -568,7 +568,7 @@ def _completed_order_refund_result(*, challenge, actor, tenant):
             pk=record.result["refund_id"],
             business_id=tenant.business_id,
             order_id=payload["order_id"],
-            idempotency_key=challenge.idempotency_key,
+            idempotency_key=uuid.uuid5(uuid.NAMESPACE_URL, challenge.idempotency_key),
         )
         order = Order.objects.get(pk=payload["order_id"], business_id=tenant.business_id)
     except (OrderRefund.DoesNotExist, Order.DoesNotExist):
