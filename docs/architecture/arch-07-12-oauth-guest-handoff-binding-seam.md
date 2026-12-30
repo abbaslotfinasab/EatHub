@@ -10,7 +10,7 @@ A provider authorization flow needs a server-derived TableSession reference to p
 
 ## Implementation
 
-`table_context.services.consume_handoff_for_oauth(raw_code)`:
+`table_context.services.consume_handoff_for_oauth(raw_code, client_id, redirect_uri, code_verifier)`:
 1. Reuses the existing atomic, single-use `consume_handoff_code` lifecycle and lock ordering.
 2. Activates the TableSession by issuing its internal random bearer digest exactly as the existing session lifecycle requires.
 3. Returns only `OAuthGuestSessionBinding(table_session_id, expires_at)`.
@@ -31,3 +31,21 @@ A lifecycle test verifies the DTO has no bearer/business/table fields, the inter
 - The provider's actual OAuth access-token profile, claim projection, audience, client identity, token type and revocation behavior must pass the separate provider POC. The validator's RFC 9068 profile must not be weakened without an explicit reviewed ADR.
 
 No OAuth provider is selected. No public route, production setting, credential, deployment or merge is authorized by this slice.
+
+
+## Guest PKCE binding (implementation slice)
+
+The one-time QR handoff is bound to exactly one registered guest OAuth client,
+its exact HTTPS redirect URI, and an S256 PKCE challenge before token exchange.
+The authorization adapter must validate client registration and redirect URI
+against trusted server-side metadata before calling
+`bind_handoff_for_guest_oauth`. The token adapter supplies the same trusted
+client and redirect transaction values plus the verifier to
+`consume_handoff_for_oauth`. That service compares the S256 challenge and
+consumes the handoff within one transaction while revalidating the
+Business → Table → QR → TableSession → Handoff chain.
+
+PKCE is mandatory; `plain` is unsupported. The handoff can be bound only once,
+and a wrong verifier/client/redirect does not consume it. This slice does not
+create HTTP authorization/token endpoints, a consent page, or a mounted URL
+route. It remains a provider-neutral persistence and exchange boundary.
