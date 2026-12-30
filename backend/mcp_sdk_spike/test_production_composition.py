@@ -38,6 +38,7 @@ class ProductionCompositionTests(TestCase):
             allowed_client_ids=frozenset({"registered-client"}),
             disclosure_purpose="customer_menu_browsing",
             rate_limit_redis_url="rediss://redis.example.test:6379/0",
+            guest_issuers=frozenset({GUEST_ISSUER}),
         )
         self.validators = {
             MEMBER_ISSUER: FakeValidator(MEMBER_ISSUER),
@@ -62,7 +63,6 @@ class ProductionCompositionTests(TestCase):
         self.assertEqual(authenticator._trusted_issuers, frozenset(self.validators))
         self.assertEqual(authenticator._allowed_client_ids, frozenset({"registered-client"}))
         self.assertEqual(authenticator._expected_audience, AUDIENCE)
-
 
     def test_multi_issuer_factory_accepts_capability_scoped_trust_registry(self):
         trust_domains = CapabilityTrustDomainRegistry((
@@ -109,6 +109,10 @@ class ProductionCompositionTests(TestCase):
         with self.assertRaises(ValueError):
             self._build(guest_issuers=frozenset({MEMBER_ISSUER, GUEST_ISSUER}))
 
+    def test_runtime_guest_allow_list_must_match_composition_exactly(self):
+        with self.assertRaisesRegex(ValueError, "runtime-configured guest issuer"):
+            self._build(guest_issuers=frozenset())
+
     def test_validator_with_mismatched_audience_is_rejected(self):
         validators = {
             MEMBER_ISSUER: FakeValidator(MEMBER_ISSUER, "https://wrong.example"),
@@ -120,7 +124,6 @@ class ProductionCompositionTests(TestCase):
     def test_missing_member_validator_is_rejected(self):
         with self.assertRaises(ValueError):
             self._build(validators_by_issuer={GUEST_ISSUER: self.validators[GUEST_ISSUER]})
-
 
     def test_adapter_rejects_registry_mismatch_with_dispatcher(self):
         with self.assertRaisesRegex(ValueError, "exact capability registry"):
