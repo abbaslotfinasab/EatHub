@@ -11,6 +11,11 @@ import uuid
 from dataclasses import replace
 from typing import Protocol
 
+from capabilities.types import ActorType, TenantMode
+from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
+
+
+
 
 class McpAuthenticator(Protocol):
     def authenticate(
@@ -30,14 +35,47 @@ class McpOAuthTrustedContextFactory:
         self,
         *,
         authenticator: McpAuthenticator,
-        disclosure_purpose: str,
+        disclosure_purpose: str | None = None,
+        trust_domains: CapabilityTrustDomainRegistry | None = None,
     ) -> None:
-        if not isinstance(disclosure_purpose, str) or not disclosure_purpose.strip():
-            raise ValueError("A server-configured disclosure purpose is required.")
+        if trust_domains is None and (
+            not isinstance(disclosure_purpose, str) or not disclosure_purpose.strip()
+        ):
+            raise ValueError("A server-configured disclosure purpose or trust-domain registry is required.")
+        if trust_domains is not None and disclosure_purpose is not None:
+            raise ValueError("Use either a fixed disclosure purpose or a trust-domain registry, not both.")
         self._authenticator = authenticator
         self._disclosure_purpose = disclosure_purpose
+        self._trust_domains = trust_domains
 
     def resolve(self, request_context):
+        if self._trust_domains is not None:
+            raise PermissionError("A capability ID and version are required for context resolution.")
+        return self._resolve(request_context, self._disclosure_purpose)
+
+    def resolve_for_capability(self, request_context, *, capability_id: str, version: str):
+        if self._trust_domains is None:
+            raise PermissionError("No capability trust-domain registry is configured.")
+        descriptor = self._trust_domains.resolve(capability_id, version)
+        authenticated = self._resolve(request_context, descriptor.disclosure_purpose)
+        execution = authenticated.execution
+        if execution.actor.actor_type not in descriptor.allowed_actor_types:
+            raise PermissionError("The MCP principal is not authorized for this capability.")
+        business_id = execution.tenant.business_id
+        table_session_id = execution.tenant.table_session_id
+        tenant_matches = {
+            TenantMode.PUBLIC: business_id is None and table_session_id is None,
+            TenantMode.REQUIRED: bool(business_id) and table_session_id is None,
+            TenantMode.TABLE_SESSION: bool(business_id) and bool(table_session_id),
+            TenantMode.PLATFORM: business_id is None and table_session_id is None,
+        }[descriptor.tenant_mode]
+        if not tenant_matches:
+            raise PermissionError("The MCP tenant context is not authorized for this capability.")
+        if execution.disclosure_purpose != descriptor.disclosure_purpose:
+            raise PermissionError("The MCP disclosure context is not authorized.")
+        return authenticated
+
+    def _resolve(self, request_context, disclosure_purpose: str):
         request = getattr(request_context, "request", None)
         headers = getattr(request, "headers", None)
         if headers is None:
@@ -78,7 +116,7 @@ class McpOAuthTrustedContextFactory:
             business_selector=business_selector,
             request_id=uuid.uuid4().hex,
             correlation_id=uuid.uuid4().hex,
-            disclosure_purpose=self._disclosure_purpose,
+            disclosure_purpose=disclosure_purpose,
         )
         if idempotency_key is None:
             return authenticated
