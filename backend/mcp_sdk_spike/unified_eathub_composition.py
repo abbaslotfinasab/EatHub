@@ -117,28 +117,22 @@ def build_unified_eathub_oauth_scope_policy() -> OAuthScopePolicy:
             capability_id="businesses.create",
             required_scopes=frozenset({"business:create"}),
         ),
-        *(
-            OAuthScopeRequirement(
-                capability_id="invitations.list_mine",
-                required_scopes=frozenset({"invitation:read"}),
-            ),
-            OAuthScopeRequirement(
-                capability_id="invitations.accept",
-                required_scopes=frozenset({"invitation:write"}),
-            ),
-            OAuthScopeRequirement(
-                capability_id="invitations.decline",
-                required_scopes=frozenset({"invitation:write"}),
-            ),
-            OAuthScopeRequirement(
-                capability_id="invitations.create",
-                required_scopes=frozenset({"invitation:write"}),
-            ),
-            OAuthScopeRequirement(
-                capability_id="invitations.revoke",
-                required_scopes=frozenset({"invitation:write"}),
-            ),
+        OAuthScopeRequirement(
+            capability_id="invitations.list_mine",
+            required_scopes=frozenset({"invitation:read"}),
         ),
+        *[
+            OAuthScopeRequirement(
+                capability_id=capability_id,
+                required_scopes=frozenset({"invitation:write"}),
+            )
+            for capability_id in (
+                "invitations.accept",
+                "invitations.decline",
+                "invitations.create",
+                "invitations.revoke",
+            )
+        ],
         *[
             OAuthScopeRequirement(
                 capability_id=capability_id,
@@ -150,14 +144,12 @@ def build_unified_eathub_oauth_scope_policy() -> OAuthScopePolicy:
             )
             for capability_id, _version in RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST.values()
         ],
-    requirements.append(
         OAuthScopeRequirement(
             capability_id="menu.search_items",
             required_scopes=frozenset({"eathub:menu:search"}),
-        )
-    )
+        ),
+    ]
     return OAuthScopePolicy(tuple(requirements))
-
 
 def build_unified_eathub_mcp_capability_adapter(
     *,
