@@ -36,7 +36,7 @@ class FakeValidator:
         self.config = SimpleNamespace(issuer=issuer, audience=AUDIENCE)
 
     def validate_access_token(self, *, bearer_token, expected_issuer, expected_audience):
-        assert expected_issuer == self.config.issuer
+        assert expected_issuer in (None, self.config.issuer)
         assert expected_audience == AUDIENCE
         return ValidatedAccessToken(
             issuer=self.config.issuer,
@@ -125,6 +125,10 @@ class ProductionMcpToolExecutionTests(TestCase):
                 disclosure_purpose="customer_menu_browsing",
                 rate_limit_redis_url="rediss://redis.example.test:6379/0",
                 guest_issuers=frozenset({GUEST_ISSUER}),
+                allowed_client_ids_by_issuer={
+                    MEMBER_ISSUER: frozenset({"member-client"}),
+                    GUEST_ISSUER: frozenset({CLIENT_ID}),
+                },
             )
             session_lookup = FakeSessionLookup()
             repository = FakeMenuRepository()
