@@ -18,6 +18,7 @@ from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.composition import build_trusted_mcp_context_factory
+from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import (
     OAuthAccessTokenValidator,
@@ -34,7 +35,8 @@ def build_django_mcp_capability_adapter(
     expected_issuer: str,
     expected_audience: str,
     allowed_client_ids: frozenset[str],
-    disclosure_purpose: str,
+    disclosure_purpose: str | None = None,
+    trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
     oauth_scope_policy: OAuthScopePolicy,
     publication_allowlist: Mapping[str, tuple[str, str]],
     rate_limiter=None,
@@ -48,6 +50,7 @@ def build_django_mcp_capability_adapter(
         expected_audience=expected_audience,
         allowed_client_ids=allowed_client_ids,
         disclosure_purpose=disclosure_purpose,
+        trust_domains=trust_domain_registry,
     )
     dispatcher = build_django_capability_dispatcher(
         registry=registry,

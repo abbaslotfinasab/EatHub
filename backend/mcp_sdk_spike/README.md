@@ -116,3 +116,26 @@ This validator does not issue OAuth tokens, implement Authorization Code + PKCE,
 ### Confirmed restaurant order update
 
 The isolated `orders.update` MCP composition publishes only the versioned update capability. It permits `table`, `order_type`, and `notes`; financial fields, customer changes, line items, payment state, and lifecycle status remain outside this capability. Updates require the live `orders.update` permission and EatHub confirmation.
+
+
+## Capability-scoped trust-domain registry
+
+`trust_domain_registry.py` adds an immutable exact-version map keyed by the
+server-resolved capability ID and version. Each descriptor binds a capability
+to one disclosure purpose, an explicit principal-mode allow-list, and a tenant
+mode. The Django MCP composition can accept this registry instead of a single
+global disclosure purpose.
+
+The adapter resolves the canonical published capability before asking the
+trusted context factory to authenticate. The factory selects the descriptor
+from the server-owned registry, routes the descriptor's disclosure purpose
+through the existing OAuth authenticator, and rejects actor/tenant shapes that
+do not match the descriptor. Descriptor definitions are checked against the
+canonical capability contract at adapter construction. No tool argument,
+MCP metadata field, or caller-selected parameter can choose a trust domain.
+
+The existing member and guest resolver implementations remain separate. This
+change does not mount or enable an ASGI route, provision OAuth clients or
+secrets, or activate Staging/Production. Existing single-purpose compositions
+remain supported for compatibility; unified compositions should inject the
+explicit registry and must not use a permissive fallback descriptor.
