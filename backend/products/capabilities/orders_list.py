@@ -161,7 +161,7 @@ def build_restaurant_orders_list_capability(
         effect=Effect.READ,
         risk=Risk.LOW,
         required_scopes=frozenset({"orders.view"}),
-        allowed_disclosure_purposes=frozenset({"restaurant_service"}),
+        allowed_disclosure_purposes=frozenset({"restaurant_service", "restaurant_order_management"}),
         data_classification="business_confidential",
         rate_limit_class="restaurant_orders_list",
         availability=Availability.IMPLEMENTED,
