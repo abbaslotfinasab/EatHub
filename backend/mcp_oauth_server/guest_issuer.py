@@ -124,3 +124,74 @@ def issue_guest_access_token(
         raise GuestOAuthExchangeError(
             "Guest authorization exchange is unavailable. Start a new QR session."
         ) from exc
+
+
+
+def _redeem_authorization_code(
+    raw_authorization_code: str, *, client_id: str, redirect_uri: str, code_verifier: str,
+):
+    from table_context.services import redeem_guest_oauth_authorization_code
+    return redeem_guest_oauth_authorization_code(
+        raw_authorization_code,
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        code_verifier=code_verifier,
+    )
+
+
+def issue_guest_access_token_from_authorization_code(
+    raw_authorization_code: str,
+    *,
+    client_id: str,
+    allowed_client_ids: frozenset[str],
+    redirect_uri: str,
+    code_verifier: str,
+    issuer_config: IssuerConfig,
+    signing_key_loader: Callable[[], SigningKey],
+    authorization_code_redeemer: Callable[..., object] = _redeem_authorization_code,
+    now: datetime | None = None,
+) -> GuestTokenResponse:
+    """Exchange the separate OAuth authorization code, never the QR handoff."""
+    if (
+        not isinstance(raw_authorization_code, str)
+        or not 43 <= len(raw_authorization_code) <= 128
+        or not raw_authorization_code.isascii()
+        or not raw_authorization_code.replace("-", "").replace("_", "").isalnum()
+        or not isinstance(client_id, str)
+        or not client_id
+        or client_id != client_id.strip()
+        or not isinstance(allowed_client_ids, frozenset)
+        or client_id not in allowed_client_ids
+        or not _valid_pkce_exchange_inputs(redirect_uri, code_verifier)
+        or not callable(signing_key_loader)
+        or not isinstance(issuer_config, IssuerConfig)
+        or not callable(authorization_code_redeemer)
+    ):
+        raise GuestOAuthExchangeError("Guest authorization exchange is unavailable.")
+
+    try:
+        binding = authorization_code_redeemer(
+            raw_authorization_code,
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            code_verifier=code_verifier,
+        )
+        current_time = now or datetime.now(timezone.utc)
+        claims = build_guest_access_token_claims(
+            binding,
+            issuer=issuer_config.issuer,
+            audience=issuer_config.resource_audience,
+            client_id=client_id,
+            now=current_time,
+            max_lifetime_seconds=issuer_config.access_token_lifetime_seconds,
+        )
+        signing_key = signing_key_loader()
+        token = sign_guest_access_token(claims, signing_key=signing_key)
+        expires_in = int((claims.expires_at - claims.issued_at).total_seconds())
+        if expires_in <= 0:
+            raise GuestTokenIssuanceError("Guest token lifetime is empty.")
+        return GuestTokenResponse(access_token=token, token_type="Bearer", expires_in=expires_in)
+    except Exception as exc:
+        raise GuestOAuthExchangeError(
+            "Guest authorization exchange is unavailable. Start a new QR session."
+        ) from exc
