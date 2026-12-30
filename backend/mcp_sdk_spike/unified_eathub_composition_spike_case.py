@@ -89,7 +89,7 @@ class UnifiedEatHubCompositionTests(unittest.TestCase):
                 capability_id="menu.search_items",
                 granted_scopes=frozenset(),
             )
-        with self.assertRaises(Exception):
+        with self.assertRaises(OAuthScopeDeniedError):
             policy.authorize(
                 capability_id="unknown.capability",
                 granted_scopes=frozenset({"*"}),
