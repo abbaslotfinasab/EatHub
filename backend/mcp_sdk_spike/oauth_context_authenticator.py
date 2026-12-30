@@ -4,6 +4,7 @@ Transport middleware is responsible for extracting the bearer token from the
 Authorization header. This class accepts that token explicitly and never reads
 MCP tool arguments or client-supplied actor/tenant metadata.
 """
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -48,7 +49,8 @@ class OAuthMcpContextAuthenticator:
         expected_issuer: str | None = None,
         trusted_issuers: frozenset[str] | None = None,
         expected_audience: str,
-        allowed_client_ids: frozenset[str],
+        allowed_client_ids: frozenset[str] | None = None,
+        allowed_client_ids_by_issuer: Mapping[str, frozenset[str]] | None = None,
         guest_context_resolver: GuestTableSessionContextResolver | None = None,
     ) -> None:
         if not isinstance(expected_audience, str) or not expected_audience.strip():
@@ -81,12 +83,29 @@ class OAuthMcpContextAuthenticator:
             ):
                 raise ValueError("Configure one HTTPS issuer or a non-empty HTTPS issuer allow-list.")
             configured_issuers = trusted_issuers
-        if (
-            not isinstance(allowed_client_ids, frozenset)
-            or not allowed_client_ids
-            or any(not isinstance(value, str) or not value.strip() for value in allowed_client_ids)
-        ):
-            raise ValueError("An explicit non-empty trusted client ID allow-list is required.")
+        if allowed_client_ids_by_issuer is not None:
+            if (
+                not isinstance(allowed_client_ids_by_issuer, Mapping)
+                or set(allowed_client_ids_by_issuer) != set(configured_issuers)
+                or any(
+                    not isinstance(client_ids, frozenset) or not client_ids
+                    or any(not isinstance(value, str) or not value.strip() for value in client_ids)
+                    for client_ids in allowed_client_ids_by_issuer.values()
+                )
+            ):
+                raise ValueError("Every trusted issuer must have its own non-empty client ID allow-list.")
+            client_map = dict(allowed_client_ids_by_issuer)
+            legacy_clients = None
+        else:
+            if len(configured_issuers) != 1:
+                raise ValueError("Multi-issuer authentication requires issuer-specific client ID allow-lists.")
+            if (
+                not isinstance(allowed_client_ids, frozenset) or not allowed_client_ids
+                or any(not isinstance(value, str) or not value.strip() for value in allowed_client_ids)
+            ):
+                raise ValueError("An explicit non-empty trusted client ID allow-list is required.")
+            client_map = {next(iter(configured_issuers)): allowed_client_ids}
+            legacy_clients = allowed_client_ids
         self._token_validator = token_validator
         self._principal_resolver = principal_resolver
         self._guest_context_resolver = guest_context_resolver
@@ -94,7 +113,8 @@ class OAuthMcpContextAuthenticator:
         self._trusted_issuers = configured_issuers
         self._multi_issuer_mode = trusted_issuers is not None
         self._expected_audience = expected_audience
-        self._allowed_client_ids = allowed_client_ids
+        self._allowed_client_ids_by_issuer = client_map
+        self._allowed_client_ids = legacy_clients
 
     def authenticate(
         self,
@@ -121,7 +141,7 @@ class OAuthMcpContextAuthenticator:
         if (
             validated.issuer not in self._trusted_issuers
             or validated.audience != self._expected_audience
-            or validated.client_id not in self._allowed_client_ids
+            or validated.client_id not in self._allowed_client_ids_by_issuer.get(validated.issuer, frozenset())
         ):
             raise PermissionError("The MCP access token is not trusted.")
 

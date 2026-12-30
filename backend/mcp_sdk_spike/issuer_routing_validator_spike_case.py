@@ -170,7 +170,10 @@ class MultiIssuerRoutingTests(unittest.TestCase):
             guest_context_resolver=guest_resolver,
             trusted_issuers=frozenset({MEMBER, GUEST}),
             expected_audience=AUDIENCE,
-            allowed_client_ids=frozenset({"mcp-client"}),
+            allowed_client_ids_by_issuer={
+                MEMBER: frozenset({"mcp-client"}),
+                GUEST: frozenset({"mcp-client"}),
+            },
         )
         common = {
             "business_selector": "business-1",

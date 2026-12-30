@@ -11,7 +11,10 @@ class McpRuntimeConfigTests(SimpleTestCase):
             "EATHUB_MCP_OAUTH_ISSUER": "https://auth.example.test/o",
             "EATHUB_MCP_GUEST_OAUTH_ISSUERS": "https://guest.example.test/o",
             "EATHUB_MCP_RESOURCE_AUDIENCE": "https://mcp.example.test/",
-            "EATHUB_MCP_ALLOWED_CLIENT_IDS": "chatgpt-client, staging-client",
+            "EATHUB_MCP_ALLOWED_CLIENT_IDS_BY_ISSUER": (
+                '{"https://auth.example.test/o":["member-client"],'
+                '"https://guest.example.test/o":["guest-client"]}'
+            ),
             "EATHUB_MCP_DISCLOSURE_PURPOSE": "customer_menu_browsing",
             "CAPABILITY_RATE_LIMIT_REDIS_URL": "rediss://redis.example.test:6379/0",
         }
@@ -61,9 +64,23 @@ class McpRuntimeConfigTests(SimpleTestCase):
                 )
             )
 
-    def test_enabled_runtime_requires_registered_clients_and_redis(self):
+    def test_enabled_runtime_requires_complete_issuer_specific_client_allow_lists(self):
         with self.assertRaises(ImproperlyConfigured):
-            load_mcp_runtime_config(self._enabled_env(EATHUB_MCP_ALLOWED_CLIENT_IDS=" , "))
+            load_mcp_runtime_config(self._enabled_env(EATHUB_MCP_ALLOWED_CLIENT_IDS_BY_ISSUER="{}"))
+        with self.assertRaises(ImproperlyConfigured):
+            load_mcp_runtime_config(self._enabled_env(
+                EATHUB_MCP_ALLOWED_CLIENT_IDS_BY_ISSUER=(
+                    '{"https://auth.example.test/o":["member-client"],'
+                    '"https://guest.example.test/o":[]}'
+                )
+            ))
+        with self.assertRaises(ImproperlyConfigured):
+            load_mcp_runtime_config(self._enabled_env(
+                EATHUB_MCP_ALLOWED_CLIENT_IDS_BY_ISSUER=(
+                    '{"https://auth.example.test/o":["member-client"],'
+                    '"https://guest.example.test/o":["guest-client","guest-client"]}'
+                )
+            ))
 
     def test_valid_enabled_configuration_preserves_exact_oauth_identifiers(self):
         config = load_mcp_runtime_config(self._enabled_env())
@@ -72,7 +89,8 @@ class McpRuntimeConfigTests(SimpleTestCase):
         self.assertEqual(config.guest_issuers, frozenset({"https://guest.example.test/o"}))
         # Issuer and audience are security identifiers: trailing slash is significant.
         self.assertEqual(config.audience, "https://mcp.example.test/")
-        self.assertEqual(config.allowed_client_ids, frozenset({"chatgpt-client", "staging-client"}))
+        self.assertEqual(config.allowed_client_ids_by_issuer["https://auth.example.test/o"], frozenset({"member-client"}))
+        self.assertEqual(config.allowed_client_ids_by_issuer["https://guest.example.test/o"], frozenset({"guest-client"}))
 
     def test_supported_unified_disclosure_purposes_are_accepted(self):
         for purpose in (

@@ -130,7 +130,7 @@ def build_configured_trusted_mcp_context_factory(
         principal_resolver=principal_resolver,
         trusted_issuers=frozenset(validators),
         expected_audience=runtime_config.audience,
-        allowed_client_ids=runtime_config.allowed_client_ids,
+        allowed_client_ids_by_issuer=runtime_config.allowed_client_ids_by_issuer,
         guest_context_resolver=GuestTableSessionContextResolver(
             session_lookup=session_lookup or DjangoTableSessionLookup(),
         ),
