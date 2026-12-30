@@ -96,6 +96,12 @@ class UnifiedEatHubMcpCompositionTests(TestCase):
             disclosure_purposes_by_capability=EATHUB_MCP_DISCLOSURE_PURPOSES,
         )
         self.assertEqual(len(adapter._published), 22)
+        for capability_id, purpose in EATHUB_MCP_DISCLOSURE_PURPOSES.items():
+            definition = self.registry.resolve(
+                capability_id,
+                EATHUB_MCP_PUBLICATION_ALLOWLIST[capability_id][1],
+            )
+            self.assertIn(purpose, definition.allowed_disclosure_purposes)
         with self.assertRaises(ValueError):
             McpCapabilityAdapter(
                 **kwargs,
