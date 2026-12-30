@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -20,12 +21,21 @@ from mcp_runtime.jwks_validator import JwksAccessTokenValidator, JwksValidationC
 from mcp_signing_keys.services import activate_signing_key, stage_signing_key
 from accounts.models import Business
 from table_context.models import Table
-from table_context.services import TableContextInvalid, consume_handoff_for_oauth, issue_qr_credential, resolve_qr_token
+from table_context.services import (
+    TableContextInvalid,
+    bind_handoff_for_guest_oauth,
+    consume_handoff_for_oauth,
+    issue_qr_credential,
+    resolve_qr_token,
+)
 
 
 ISSUER = "https://guest-auth.example.test/oauth/"
 AUDIENCE = "https://mcp.example.test/v1/"
 CLIENT_ID = "chatgpt-guest-client"
+REDIRECT_URI = "https://chatgpt.com/aip/eathub/callback"
+CODE_VERIFIER = "v" * 43
+CODE_CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(CODE_VERIFIER.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
 KEY_ID = "guest-persisted-test-key"
 ROOT_KEY = base64.b64encode(b"guest-test-root-key-material-32b").decode("ascii")
 
@@ -69,7 +79,20 @@ class PersistedGuestIssuerIntegrationTests(TestCase):
     def test_issues_and_validates_token_using_encrypted_postgres_key_and_published_jwks(self):
         qr = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolution = resolve_qr_token(qr.raw_token)
-        result = issue_guest_access_token(resolution.handoff_code, client_id=CLIENT_ID, settings_values=self.settings_values, now=self.now)
+        bind_handoff_for_guest_oauth(
+            resolution.handoff_code,
+            client_id=CLIENT_ID,
+            redirect_uri=REDIRECT_URI,
+            code_challenge=CODE_CHALLENGE,
+        )
+        result = issue_guest_access_token(
+            resolution.handoff_code,
+            client_id=CLIENT_ID,
+            redirect_uri=REDIRECT_URI,
+            code_verifier=CODE_VERIFIER,
+            settings_values=self.settings_values,
+            now=self.now,
+        )
         header = jwt.get_unverified_header(result.access_token)
         self.assertEqual(header["kid"], KEY_ID)
         self.assertEqual(header["typ"], "at+jwt")
@@ -97,26 +120,38 @@ class PersistedGuestIssuerIntegrationTests(TestCase):
         self.assertEqual(principal.scopes, frozenset({GUEST_MENU_SCOPE}))
         self.assertEqual(load_active_signing_key_from_store(key_id=KEY_ID).key_id, KEY_ID)
         with self.assertRaises(TableContextInvalid):
-            consume_handoff_for_oauth(resolution.handoff_code)
+            consume_handoff_for_oauth(
+                resolution.handoff_code,
+                client_id=CLIENT_ID,
+                redirect_uri=REDIRECT_URI,
+                code_verifier=CODE_VERIFIER,
+            )
 
     def test_rejects_disabled_or_unregistered_client_before_consuming_handoff(self):
         consumer = Mock(return_value=Binding(987, self.now + timedelta(minutes=20)))
         disabled = {**self.settings_values, "MCP_OAUTH_GUEST_ISSUER_ENABLED": False}
+        kwargs = {"redirect_uri": REDIRECT_URI, "code_verifier": CODE_VERIFIER}
         with self.assertRaises(GuestTokenIssuanceError):
-            issue_guest_access_token("A" * 32, client_id=CLIENT_ID, settings_values=disabled, handoff_consumer=consumer)
+            issue_guest_access_token("A" * 32, client_id=CLIENT_ID, settings_values=disabled, handoff_consumer=consumer, **kwargs)
         with self.assertRaises(GuestTokenIssuanceError):
-            issue_guest_access_token("A" * 32, client_id="attacker-client", settings_values=self.settings_values, handoff_consumer=consumer)
+            issue_guest_access_token("A" * 32, client_id="attacker-client", settings_values=self.settings_values, handoff_consumer=consumer, **kwargs)
         consumer.assert_not_called()
 
     def test_rejects_missing_persisted_key_before_consuming_handoff(self):
         invalid = {**self.settings_values, "MCP_OAUTH_GUEST_SIGNING_KEY_ID": ""}
         consumer = Mock(return_value=Binding(987, self.now + timedelta(minutes=20)))
         with self.assertRaises(GuestTokenIssuanceError):
-            issue_guest_access_token("A" * 32, client_id=CLIENT_ID, settings_values=invalid, handoff_consumer=consumer)
+            issue_guest_access_token(
+                "A" * 32, client_id=CLIENT_ID, redirect_uri=REDIRECT_URI,
+                code_verifier=CODE_VERIFIER, settings_values=invalid, handoff_consumer=consumer,
+            )
         consumer.assert_not_called()
 
     def test_handoff_failure_does_not_return_token_or_sensitive_error(self):
         consumer = Mock(side_effect=RuntimeError("private database detail and handoff"))
         with self.assertRaisesRegex(GuestTokenIssuanceError, "could not be completed") as raised:
-            issue_guest_access_token("A" * 32, client_id=CLIENT_ID, settings_values=self.settings_values, handoff_consumer=consumer)
+            issue_guest_access_token(
+                "A" * 32, client_id=CLIENT_ID, redirect_uri=REDIRECT_URI,
+                code_verifier=CODE_VERIFIER, settings_values=self.settings_values, handoff_consumer=consumer,
+            )
         self.assertNotIn("private database detail", str(raised.exception))
