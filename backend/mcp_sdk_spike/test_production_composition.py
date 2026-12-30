@@ -2,6 +2,8 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 from mcp_runtime.config import McpRuntimeConfig
+from capabilities.types import ActorType, TenantMode
+from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomain, CapabilityTrustDomainRegistry
 from mcp_sdk_spike.production_composition import (
     build_configured_mcp_capability_adapter,
     build_configured_trusted_mcp_context_factory,
@@ -60,6 +62,35 @@ class ProductionCompositionTests(TestCase):
         self.assertEqual(authenticator._trusted_issuers, frozenset(self.validators))
         self.assertEqual(authenticator._allowed_client_ids, frozenset({"registered-client"}))
         self.assertEqual(authenticator._expected_audience, AUDIENCE)
+
+
+    def test_multi_issuer_factory_accepts_capability_scoped_trust_registry(self):
+        trust_domains = CapabilityTrustDomainRegistry((
+            CapabilityTrustDomain(
+                capability_id="menu.search_items",
+                version="1.0.0",
+                disclosure_purpose="customer_menu_browsing",
+                allowed_actor_types=frozenset({ActorType.ANONYMOUS_CUSTOMER}),
+                tenant_mode=TenantMode.TABLE_SESSION,
+            ),
+        ))
+        factory = self._build(trust_domain_registry=trust_domains)
+        self.assertIs(factory._trust_domains, trust_domains)
+        self.assertIsNone(factory._disclosure_purpose)
+
+    def test_multi_issuer_factory_keeps_fixed_and_capability_scoped_purposes_exclusive(self):
+        trust_domains = CapabilityTrustDomainRegistry((
+            CapabilityTrustDomain(
+                capability_id="menu.search_items",
+                version="1.0.0",
+                disclosure_purpose="customer_menu_browsing",
+                allowed_actor_types=frozenset({ActorType.ANONYMOUS_CUSTOMER}),
+                tenant_mode=TenantMode.TABLE_SESSION,
+            ),
+        ))
+        factory = self._build(trust_domain_registry=trust_domains)
+        with self.assertRaises(PermissionError):
+            factory.resolve(SimpleNamespace())
 
     def test_disabled_runtime_cannot_be_composed(self):
         disabled = McpRuntimeConfig(
