@@ -42,8 +42,9 @@ class GuestOAuthAuthorizationServiceTests(TestCase):
         self.client_id = "guest-chatgpt"
         self.redirect_uri = "https://chatgpt.com/aip/eathub/callback"
         self.browser_secret = "b" * 43
+        self.state = "state"
         self.transaction = GuestOAuthAuthorizationTransaction.objects.create(
-            state_digest=hashlib.sha256(b"state").hexdigest(),
+            state_digest=hashlib.sha256(self.state.encode("utf-8")).hexdigest(),
             browser_binding_digest=hashlib.sha256(
                 self.browser_secret.encode("ascii")
             ).hexdigest(),
@@ -65,6 +66,7 @@ class GuestOAuthAuthorizationServiceTests(TestCase):
         raw_code = issue_guest_oauth_authorization_code(
             self.transaction.pk,
             self.resolved.handoff_code,
+            raw_state=self.state,
             browser_binding_secret=self.browser_secret,
         )
         self.assertEqual(len(raw_code), 43)
@@ -111,6 +113,7 @@ class GuestOAuthAuthorizationServiceTests(TestCase):
         raw_code = issue_guest_oauth_authorization_code(
             self.transaction.pk,
             self.resolved.handoff_code,
+            raw_state=self.state,
             browser_binding_secret=self.browser_secret,
         )
         with self.assertRaises(TableContextInvalid):
@@ -131,11 +134,26 @@ class GuestOAuthAuthorizationServiceTests(TestCase):
         self.assertIsNone(handoff.consumed_at)
         self.assertIsNone(session.session_token_digest)
 
+    def test_wrong_state_cannot_issue_authorization_code(self):
+        with self.assertRaises(TableContextInvalid):
+            issue_guest_oauth_authorization_code(
+                self.transaction.pk,
+                self.resolved.handoff_code,
+                raw_state="attacker-controlled-state",
+                browser_binding_secret=self.browser_secret,
+            )
+        self.assertFalse(
+            GuestOAuthAuthorizationCode.objects.filter(
+                authorization_transaction=self.transaction
+            ).exists()
+        )
+
     def test_wrong_browser_binding_cannot_issue_authorization_code(self):
         with self.assertRaises(TableContextInvalid):
             issue_guest_oauth_authorization_code(
                 self.transaction.pk,
                 self.resolved.handoff_code,
+                raw_state=self.state,
                 browser_binding_secret="z" * 43,
             )
         self.assertFalse(
