@@ -1,0 +1,200 @@
+"""Unified, capability-scoped EatHub MCP composition (local/test only).
+
+One published catalog combines account onboarding, invitations, restaurant
+orders and guest menu search. Trust domain, principal mode, tenant mode,
+disclosure purpose and OAuth scope are selected per canonical capability.
+This module does not mount HTTP, provision OAuth clients, or activate traffic.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from capabilities.confirmation_coordinator import ConfirmationCoordinator
+from capabilities.registry import CapabilityRegistry
+from mcp_sdk_spike.django_adapter_composition import build_django_mcp_capability_adapter
+from mcp_sdk_spike.trust_domain_registry import (
+    CapabilityTrustDomain,
+    CapabilityTrustDomainRegistry,
+)
+from mcp_sdk_spike.token_validation_contract import (
+    OAuthScopePolicy,
+    OAuthScopeRequirement,
+)
+from accounts.capabilities.business_onboarding import (
+    DISCLOSURE_PURPOSE as BUSINESS_ONBOARDING_DISCLOSURE_PURPOSE,
+    build_business_onboarding_capability_registry,
+)
+from accounts.capabilities.invitations import (
+    DISCLOSURE_PURPOSE as INVITATIONS_DISCLOSURE_PURPOSE,
+    INVITATION_PUBLICATION_ALLOWLIST,
+    build_invitation_capability_registry,
+)
+from mcp_sdk_spike.restaurant_member_orders_composition import (
+    RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
+    build_restaurant_member_orders_registry,
+    build_restaurant_member_orders_oauth_scope_policy,
+)
+from products.capabilities.menu_search import build_guest_menu_capability_registry
+
+
+BUSINESS_ONBOARDING_PUBLICATION_ALLOWLIST = {
+    "businesses.create": ("businesses.create", "1.0.0"),
+}
+GUEST_MENU_PUBLICATION_ALLOWLIST = {
+    "menu.search_items": ("menu.search_items", "1.0.0"),
+}
+UNIFIED_EATHUB_PUBLICATION_ALLOWLIST = {
+    **BUSINESS_ONBOARDING_PUBLICATION_ALLOWLIST,
+    **INVITATION_PUBLICATION_ALLOWLIST,
+    **RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST,
+    **GUEST_MENU_PUBLICATION_ALLOWLIST,
+}
+DISCLOSURE_PURPOSE_BY_CAPABILITY = {
+    "businesses.create": BUSINESS_ONBOARDING_DISCLOSURE_PURPOSE,
+    **{
+        capability_id: INVITATIONS_DISCLOSURE_PURPOSE
+        for capability_id, _ in INVITATION_PUBLICATION_ALLOWLIST.values()
+    },
+    **{
+        capability_id: "restaurant_order_management"
+        for capability_id, _ in RESTAURANT_MEMBER_ORDERS_PUBLICATION_ALLOWLIST.values()
+    },
+    "menu.search_items": "customer_menu_browsing",
+}
+
+
+def build_unified_eathub_capability_registry() -> CapabilityRegistry:
+    """Combine the canonical registries without changing any capability contract."""
+    registry = CapabilityRegistry()
+    builders = (
+        build_business_onboarding_capability_registry,
+        build_invitation_capability_registry,
+        build_restaurant_member_orders_registry,
+        build_guest_menu_capability_registry,
+    )
+    for build_registry in builders:
+        for definition in build_registry().definitions():
+            registry.register(definition)
+
+    actual = {
+        (definition.capability_id, definition.version)
+        for definition in registry.definitions()
+    }
+    expected = set(UNIFIED_EATHUB_PUBLICATION_ALLOWLIST.values())
+    if actual != expected:
+        raise RuntimeError(
+            "The unified EatHub registry does not match its exact publication allow-list."
+        )
+    return registry
+
+
+def build_unified_eathub_trust_domain_registry(
+    registry: CapabilityRegistry | None = None,
+) -> CapabilityTrustDomainRegistry:
+    """Bind each exact published contract to its server-owned trust domain."""
+    canonical = registry or build_unified_eathub_capability_registry()
+    descriptors = []
+    for capability_id, version in UNIFIED_EATHUB_PUBLICATION_ALLOWLIST.values():
+        definition = canonical.resolve(capability_id, version)
+        purpose = DISCLOSURE_PURPOSE_BY_CAPABILITY.get(capability_id)
+        if purpose is None:
+            raise RuntimeError("A published capability has no explicit disclosure purpose.")
+        descriptors.append(
+            CapabilityTrustDomain.from_definition(
+                definition,
+                disclosure_purpose=purpose,
+            )
+        )
+    trust_domains = CapabilityTrustDomainRegistry(tuple(descriptors))
+    for definition in canonical.definitions():
+        trust_domains.validate_definition(definition)
+    return trust_domains
+
+
+def build_unified_eathub_oauth_scope_policy() -> OAuthScopePolicy:
+    """Combine OAuth grants; EatHub RBAC remains an independent authorization gate."""
+    requirements = [
+        OAuthScopeRequirement(
+            capability_id="businesses.create",
+            required_scopes=frozenset({"business:create"}),
+        ),
+        *(
+            OAuthScopeRequirement(
+                capability_id="invitations.list_mine",
+                required_scopes=frozenset({"invitation:read"}),
+            ),
+            OAuthScopeRequirement(
+                capability_id="invitations.accept",
+                required_scopes=frozenset({"invitation:write"}),
+            ),
+            OAuthScopeRequirement(
+                capability_id="invitations.decline",
+                required_scopes=frozenset({"invitation:write"}),
+            ),
+            OAuthScopeRequirement(
+                capability_id="invitations.create",
+                required_scopes=frozenset({"invitation:write"}),
+            ),
+            OAuthScopeRequirement(
+                capability_id="invitations.revoke",
+                required_scopes=frozenset({"invitation:write"}),
+            ),
+        ),
+        *build_restaurant_member_orders_oauth_scope_policy()._requirements.items(),
+    ]
+    # Expand the order policy's immutable-by-convention mapping into typed requirements.
+    requirements[-9:] = [
+        OAuthScopeRequirement(capability_id=capability_id, required_scopes=scopes)
+        for capability_id, scopes in build_restaurant_member_orders_oauth_scope_policy()._requirements.items()
+    ]
+    requirements.append(
+        OAuthScopeRequirement(
+            capability_id="menu.search_items",
+            required_scopes=frozenset({"eathub:menu:search"}),
+        )
+    )
+    return OAuthScopePolicy(tuple(requirements))
+
+
+def build_unified_eathub_mcp_capability_adapter(
+    *,
+    token_validator,
+    principal_resolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    confirmation_public_base_url: str,
+    rate_limiter=None,
+    registry: CapabilityRegistry | None = None,
+):
+    """Build one local/test MCP adapter for all current account, member and guest tools.
+
+    The same canonical registry is shared by the adapter and Dispatcher. One
+    confirmation coordinator is shared by all confirmation-gated order writes.
+    No route, OAuth client, secret, Staging or Production setting is changed.
+    """
+    canonical = registry or build_unified_eathub_capability_registry()
+    allowlist: Mapping[str, tuple[str, str]] = UNIFIED_EATHUB_PUBLICATION_ALLOWLIST
+    expected = set(allowlist.values())
+    actual = {
+        (definition.capability_id, definition.version)
+        for definition in canonical.definitions()
+    }
+    if actual != expected:
+        raise ValueError("A supplied unified registry must match the exact publication contract.")
+
+    trust_domains = build_unified_eathub_trust_domain_registry(canonical)
+    coordinator = ConfirmationCoordinator(public_base_url=confirmation_public_base_url)
+    return build_django_mcp_capability_adapter(
+        registry=canonical,
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        trust_domain_registry=trust_domains,
+        oauth_scope_policy=build_unified_eathub_oauth_scope_policy(),
+        publication_allowlist=allowlist,
+        rate_limiter=rate_limiter,
+        confirmation_coordinator=coordinator,
+    )
