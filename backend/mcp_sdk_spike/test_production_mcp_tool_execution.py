@@ -124,6 +124,7 @@ class ProductionMcpToolExecutionTests(TestCase):
                 allowed_client_ids=frozenset({CLIENT_ID}),
                 disclosure_purpose="customer_menu_browsing",
                 rate_limit_redis_url="rediss://redis.example.test:6379/0",
+                guest_issuers=frozenset({GUEST_ISSUER}),
             )
             session_lookup = FakeSessionLookup()
             repository = FakeMenuRepository()
@@ -145,7 +146,7 @@ class ProductionMcpToolExecutionTests(TestCase):
                     GUEST_ISSUER: FakeValidator(GUEST_ISSUER),
                 },
                 guest_issuers=frozenset({GUEST_ISSUER}),
-                principal_resolver=object(),  # guest mode must not consult member identity
+                principal_resolver=object(),
                 registry=registry,
                 dispatcher=dispatcher,
                 schema_validator=JsonSchema202012Validator(),
@@ -165,7 +166,6 @@ class ProductionMcpToolExecutionTests(TestCase):
             bearer = jwt.encode({"iss": GUEST_ISSUER}, "local-test-key-material-at-least-32-bytes-long", algorithm="HS256")
             request_context = SimpleNamespace(request=SimpleNamespace(headers={
                 "authorization": f"Bearer {bearer}",
-                # A forged tenant selector must be ignored for a guest principal.
                 "x-business-id": "999999",
             }))
             result = await adapter.call_tool(

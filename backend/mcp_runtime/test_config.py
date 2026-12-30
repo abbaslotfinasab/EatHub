@@ -9,6 +9,7 @@ class McpRuntimeConfigTests(SimpleTestCase):
         env = {
             "EATHUB_MCP_ENABLED": "true",
             "EATHUB_MCP_OAUTH_ISSUER": "https://auth.example.test/o",
+            "EATHUB_MCP_GUEST_OAUTH_ISSUERS": "https://guest.example.test/o",
             "EATHUB_MCP_RESOURCE_AUDIENCE": "https://mcp.example.test/",
             "EATHUB_MCP_ALLOWED_CLIENT_IDS": "chatgpt-client, staging-client",
             "EATHUB_MCP_DISCLOSURE_PURPOSE": "customer_menu_browsing",
@@ -22,6 +23,7 @@ class McpRuntimeConfigTests(SimpleTestCase):
         self.assertFalse(config.enabled)
         self.assertEqual(config.path, "/mcp/v1")
         self.assertEqual(config.allowed_client_ids, frozenset())
+        self.assertEqual(config.guest_issuers, frozenset())
 
     def test_invalid_enable_flag_is_rejected_instead_of_silently_disabling(self):
         with self.assertRaises(ImproperlyConfigured):
@@ -31,13 +33,33 @@ class McpRuntimeConfigTests(SimpleTestCase):
         config = load_mcp_runtime_config({"EATHUB_MCP_ENABLED": "false"})
         self.assertFalse(config.enabled)
 
-    def test_enabled_runtime_requires_https_issuer_and_audience(self):
+    def test_enabled_runtime_requires_https_member_guest_issuers_and_audience(self):
         with self.assertRaises(ImproperlyConfigured):
             load_mcp_runtime_config({"EATHUB_MCP_ENABLED": "true"})
+        with self.assertRaises(ImproperlyConfigured):
+            load_mcp_runtime_config(self._enabled_env(EATHUB_MCP_GUEST_OAUTH_ISSUERS=""))
 
-    def test_enabled_runtime_rejects_http_issuer(self):
+    def test_enabled_runtime_rejects_http_member_or_guest_issuer(self):
         with self.assertRaises(ImproperlyConfigured):
             load_mcp_runtime_config(self._enabled_env(EATHUB_MCP_OAUTH_ISSUER="http://auth.example.test"))
+        with self.assertRaises(ImproperlyConfigured):
+            load_mcp_runtime_config(self._enabled_env(EATHUB_MCP_GUEST_OAUTH_ISSUERS="http://guest.example.test"))
+
+    def test_member_issuer_cannot_be_repeated_as_guest_issuer(self):
+        with self.assertRaises(ImproperlyConfigured):
+            load_mcp_runtime_config(
+                self._enabled_env(EATHUB_MCP_GUEST_OAUTH_ISSUERS="https://auth.example.test/o")
+            )
+
+    def test_duplicate_guest_issuers_are_rejected(self):
+        with self.assertRaises(ImproperlyConfigured):
+            load_mcp_runtime_config(
+                self._enabled_env(
+                    EATHUB_MCP_GUEST_OAUTH_ISSUERS=(
+                        "https://guest.example.test/o,https://guest.example.test/o"
+                    )
+                )
+            )
 
     def test_enabled_runtime_requires_registered_clients_and_redis(self):
         with self.assertRaises(ImproperlyConfigured):
@@ -47,13 +69,29 @@ class McpRuntimeConfigTests(SimpleTestCase):
         config = load_mcp_runtime_config(self._enabled_env())
         self.assertTrue(config.enabled)
         self.assertEqual(config.issuer, "https://auth.example.test/o")
+        self.assertEqual(config.guest_issuers, frozenset({"https://guest.example.test/o"}))
         # Issuer and audience are security identifiers: trailing slash is significant.
         self.assertEqual(config.audience, "https://mcp.example.test/")
         self.assertEqual(config.allowed_client_ids, frozenset({"chatgpt-client", "staging-client"}))
 
-    def test_non_menu_disclosure_purpose_is_rejected(self):
+    def test_supported_unified_disclosure_purposes_are_accepted(self):
+        for purpose in (
+            "business_onboarding",
+            "account_access_management",
+            "restaurant_order_management",
+            "customer_menu_browsing",
+        ):
+            with self.subTest(purpose=purpose):
+                config = load_mcp_runtime_config(
+                    self._enabled_env(EATHUB_MCP_DISCLOSURE_PURPOSE=purpose)
+                )
+                self.assertEqual(config.disclosure_purpose, purpose)
+
+    def test_unknown_disclosure_purpose_is_rejected(self):
         with self.assertRaises(ImproperlyConfigured):
-            load_mcp_runtime_config(self._enabled_env(EATHUB_MCP_DISCLOSURE_PURPOSE="order_submission"))
+            load_mcp_runtime_config(
+                self._enabled_env(EATHUB_MCP_DISCLOSURE_PURPOSE="order_submission")
+            )
 
     def test_invalid_url_authority_and_redis_port_are_rejected(self):
         with self.assertRaises(ImproperlyConfigured):
