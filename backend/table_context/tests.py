@@ -130,7 +130,20 @@ class TableContextLifecycleTests(TestCase):
         issued = issue_qr_credential(business_id=self.business.pk, table_id=self.table.pk)
         resolved = resolve_qr_token(issued.raw_token)
 
-        binding = consume_handoff_for_oauth(resolved.handoff_code)
+        verifier = "v" * 43
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        client_id = "chatgpt-guest-client"
+        redirect_uri = "https://chatgpt.com/aip/eathub/callback"
+        bind_handoff_for_guest_oauth(
+            resolved.handoff_code, client_id=client_id,
+            redirect_uri=redirect_uri, code_challenge=challenge,
+        )
+        binding = consume_handoff_for_oauth(
+            resolved.handoff_code, client_id=client_id,
+            redirect_uri=redirect_uri, code_verifier=verifier,
+        )
 
         self.assertEqual(binding.table_session_id, resolved.table_session_id)
         self.assertEqual(binding.expires_at, resolved.session_expires_at)
