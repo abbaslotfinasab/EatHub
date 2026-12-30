@@ -2,6 +2,7 @@
 import unittest
 
 from capabilities.types import ActorType, TenantMode
+from mcp_sdk_spike.token_validation_contract import OAuthScopeDeniedError
 from mcp_sdk_spike.unified_eathub_composition import (
     DISCLOSURE_PURPOSE_BY_CAPABILITY,
     UNIFIED_EATHUB_PUBLICATION_ALLOWLIST,
@@ -83,7 +84,7 @@ class UnifiedEatHubCompositionTests(unittest.TestCase):
             capability_id="orders.refund",
             granted_scopes=frozenset({"eathub:orders:write"}),
         )
-        with self.assertRaises(Exception):
+        with self.assertRaises(OAuthScopeDeniedError):
             policy.authorize(
                 capability_id="menu.search_items",
                 granted_scopes=frozenset(),
