@@ -5,10 +5,12 @@ bootstrap operations resolve tenant context only from opaque high-entropy
 credentials; callers must never provide authority-bearing tenant data.
 """
 from dataclasses import dataclass
+from datetime import timedelta
 import base64
 import hashlib
 import hmac
 import re
+import secrets
 from urllib.parse import urlsplit
 
 from django.db import transaction
@@ -27,7 +29,14 @@ from table_context.infrastructure.runtime import (
     build_revoke_table_session,
 )
 from table_context.infrastructure.session_lookup_runtime import build_resolve_active_table_session
-from table_context.models import Table, TableHandoffCode, TableQrCredential, TableSession
+from table_context.models import (
+    GuestOAuthAuthorizationCode,
+    GuestOAuthAuthorizationTransaction,
+    Table,
+    TableHandoffCode,
+    TableQrCredential,
+    TableSession,
+)
 
 
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -307,3 +316,220 @@ def deactivate_table(*, business_id, table_id):
     return _translate_unavailable(lambda: build_deactivate_table().execute(
         business_id=business_id, table_id=table_id
     ))
+
+
+
+def _locked_handoff_by_id(handoff_id):
+    """Lock a handoff's live authority chain without ever needing its raw secret."""
+    now = timezone.now()
+    locator = TableHandoffCode.objects.filter(
+        pk=handoff_id, consumed_at__isnull=True, expires_at__gt=now,
+    ).values(
+        "pk", "table_session_id", "table_session__qr_credential__table_id",
+        "table_session__qr_credential__table__business_id",
+    ).first()
+    if locator is None:
+        raise TableContextInvalid("Guest authorization is unavailable.")
+
+    business_id = locator["table_session__qr_credential__table__business_id"]
+    table_id = locator["table_session__qr_credential__table_id"]
+    session_id = locator["table_session_id"]
+    business = Business.objects.select_for_update(of=("self",)).filter(
+        pk=business_id, is_active=True,
+    ).first()
+    if business is None:
+        raise TableContextInvalid("Guest authorization is unavailable.")
+    table = Table.objects.select_for_update(of=("self",)).filter(
+        pk=table_id, business_id=business_id, is_active=True,
+    ).first()
+    if table is None:
+        raise TableContextInvalid("Guest authorization is unavailable.")
+    credential = TableQrCredential.objects.select_for_update(of=("self",)).filter(
+        table_id=table_id, table__business_id=business_id, revoked_at__isnull=True,
+    ).first()
+    if credential is None:
+        raise TableContextInvalid("Guest authorization is unavailable.")
+    session = TableSession.objects.select_for_update(of=("self",)).filter(
+        pk=session_id, qr_credential_id=credential.pk, expires_at__gt=now,
+        revoked_at__isnull=True, session_token_digest__isnull=True,
+    ).first()
+    if session is None:
+        raise TableContextInvalid("Guest authorization is unavailable.")
+    handoff = TableHandoffCode.objects.select_for_update(of=("self",)).filter(
+        pk=locator["pk"], table_session_id=session_id,
+        consumed_at__isnull=True, expires_at__gt=now,
+    ).first()
+    if handoff is None:
+        raise TableContextInvalid("Guest authorization is unavailable.")
+    return handoff, session, now
+
+
+
+
+def issue_guest_oauth_authorization_code(
+    transaction_id, raw_handoff_code, *, browser_binding_secret,
+):
+    """Approve a browser-bound transaction and mint a distinct one-time code.
+
+    The raw QR handoff is accepted only on this same-origin approval step.
+    It is never copied into the OAuth authorization code or redirect.
+    """
+    if (
+        isinstance(transaction_id, bool)
+        or not isinstance(transaction_id, int) or transaction_id <= 0
+        or not isinstance(browser_binding_secret, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", browser_binding_secret)
+    ):
+        raise TableContextInvalid("Guest authorization is unavailable.")
+
+    try:
+        with transaction.atomic():
+            # Resolve and lock the live QR authority chain before locking the
+            # OAuth transaction, avoiding reverse-order lock acquisition.
+            handoff, _session, now = _locked_handoff(raw_handoff_code)
+            auth_transaction = GuestOAuthAuthorizationTransaction.objects.select_for_update(
+                of=("self",)
+            ).filter(
+                pk=transaction_id,
+                expires_at__gt=now,
+                approved_at__isnull=True,
+                completed_at__isnull=True,
+            ).first()
+            binding_digest = hashlib.sha256(
+                browser_binding_secret.encode("ascii")
+            ).hexdigest()
+            if (
+                auth_transaction is None
+                or not hmac.compare_digest(
+                    auth_transaction.browser_binding_digest, binding_digest,
+                )
+                or handoff.oauth_bound_at is None
+                or handoff.oauth_client_id != auth_transaction.client_id
+                or handoff.oauth_redirect_uri != auth_transaction.redirect_uri
+                or handoff.oauth_code_challenge != auth_transaction.code_challenge
+                or hasattr(handoff, "guest_oauth_authorization_code")
+            ):
+                raise TableContextInvalid("Guest authorization is unavailable.")
+
+            raw_code, code_digest, code_key_version = DjangoSecretMaterial().issue("oauth_code")
+            code_expiry = min(auth_transaction.expires_at, handoff.expires_at, now + timedelta(minutes=2))
+            if code_expiry <= now:
+                raise TableContextInvalid("Guest authorization is unavailable.")
+
+            auth_transaction.approved_at = now
+            auth_transaction.save(update_fields=("approved_at", "updated_at"))
+            GuestOAuthAuthorizationCode.objects.create(
+                authorization_transaction=auth_transaction,
+                handoff_code=handoff,
+                code_digest=code_digest,
+                code_key_version=code_key_version,
+                client_id=auth_transaction.client_id,
+                redirect_uri=auth_transaction.redirect_uri,
+                code_challenge=auth_transaction.code_challenge,
+                scope=auth_transaction.scope,
+                resource=auth_transaction.resource,
+                expires_at=code_expiry,
+            )
+            return raw_code
+    except TableContextInvalid:
+        raise
+    except Exception as exc:
+        raise TableContextInvalid("Guest authorization is unavailable.") from exc
+
+
+def redeem_guest_oauth_authorization_code(
+    raw_authorization_code, *, client_id, redirect_uri, code_verifier,
+):
+    """Atomically redeem a separate OAuth code and its referenced QR handoff.
+
+    The QR handoff is addressed only by its trusted database FK. Its raw value
+    is neither stored in the OAuth records nor needed at token exchange time.
+    """
+    if (
+        not isinstance(raw_authorization_code, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", raw_authorization_code)
+        or not isinstance(client_id, str) or not client_id
+        or not isinstance(redirect_uri, str) or not redirect_uri
+        or not isinstance(code_verifier, str) or not _PKCE_VERIFIER_RE.fullmatch(code_verifier)
+    ):
+        raise TableContextInvalid("Guest authorization is unavailable.")
+
+    # Resolve the opaque code using the same versioned HMAC keyring used by table credentials.
+    code_digests = DjangoSecretMaterial().candidates("oauth_code", raw_authorization_code)
+    # RFC 7636 requires S256 for PKCE; replacing this with a password hash would break the protocol.
+    # lgtm[py/weak-sensitive-data-hashing] -- this is protocol-mandated PKCE S256, not password storage.
+    verifier_digest = base64.urlsafe_b64encode(
+        hashlib.sha256(code_verifier.encode("ascii")).digest()
+    ).rstrip(b"=").decode("ascii")
+
+    try:
+        with transaction.atomic():
+            code_locator = GuestOAuthAuthorizationCode.objects.filter(
+                code_digest__in=code_digests, consumed_at__isnull=True,
+                expires_at__gt=timezone.now(),
+            ).values("pk", "handoff_code_id").first()
+            if code_locator is None:
+                raise TableContextInvalid("Guest authorization is unavailable.")
+
+            handoff, session, now = _locked_handoff_by_id(code_locator["handoff_code_id"])
+
+            # Lock OAuth rows only after the authority chain, preserving the
+            # Business → Table → QR → Session → Handoff lock order.
+            code = GuestOAuthAuthorizationCode.objects.select_for_update(of=("self",)).filter(
+                pk=code_locator["pk"], code_digest__in=code_digests,
+                handoff_code_id=handoff.pk, consumed_at__isnull=True,
+                expires_at__gt=now,
+            ).first()
+            if code is None:
+                raise TableContextInvalid("Guest authorization is unavailable.")
+            auth_transaction = GuestOAuthAuthorizationTransaction.objects.select_for_update(
+                of=("self",)
+            ).filter(
+                pk=code.authorization_transaction_id,
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                expires_at__gt=now,
+                approved_at__isnull=False,
+                completed_at__isnull=True,
+            ).first()
+            if auth_transaction is None:
+                raise TableContextInvalid("Guest authorization is unavailable.")
+
+            if (
+                code.client_id != client_id
+                or code.redirect_uri != redirect_uri
+                or code.code_challenge != verifier_digest
+                or code.scope != auth_transaction.scope
+                or code.resource != auth_transaction.resource
+                or code.code_challenge != auth_transaction.code_challenge
+                or handoff.oauth_bound_at is None
+                or handoff.oauth_client_id != client_id
+                or handoff.oauth_redirect_uri != redirect_uri
+                or handoff.oauth_code_challenge != verifier_digest
+            ):
+                raise TableContextInvalid("Guest authorization is unavailable.")
+
+            # Issue only a server-side session digest. The raw bearer never
+            # leaves this service and is not included in the OAuth token result.
+            _raw_session, session_digest, key_version = DjangoSecretMaterial().issue("session")
+            handoff.consumed_at = now
+            handoff.save(update_fields=("consumed_at", "updated_at"))
+            session.session_token_digest = session_digest
+            session.session_key_version = key_version
+            session.token_issued_at = now
+            session.save(update_fields=(
+                "session_token_digest", "session_key_version", "token_issued_at", "updated_at",
+            ))
+            code.consumed_at = now
+            code.save(update_fields=("consumed_at", "updated_at"))
+            auth_transaction.completed_at = now
+            auth_transaction.save(update_fields=("completed_at", "updated_at"))
+
+            return OAuthGuestSessionBinding(
+                table_session_id=session.pk,
+                expires_at=session.expires_at,
+            )
+    except TableContextInvalid:
+        raise
+    except Exception as exc:
+        raise TableContextInvalid("Guest authorization is unavailable.") from exc

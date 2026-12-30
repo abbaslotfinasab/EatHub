@@ -111,3 +111,55 @@ class TableHandoffCode(BaseModel):
         indexes = [
             models.Index(fields=("expires_at", "consumed_at"), name="table_ctx_handoff_exp_ix"),
         ]
+
+
+
+class GuestOAuthAuthorizationTransaction(BaseModel):
+    """Short-lived server-side OAuth request; raw state/browser secrets are never stored."""
+
+    state_digest = models.CharField(max_length=64, unique=True)
+    browser_binding_digest = models.CharField(max_length=64)
+    client_id = models.CharField(max_length=128)
+    redirect_uri = models.TextField()
+    code_challenge = models.CharField(max_length=43)
+    scope = models.CharField(max_length=160)
+    resource = models.TextField()
+    expires_at = models.DateTimeField()
+    approved_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "table_context_guest_oauth_txn"
+        indexes = [
+            models.Index(fields=("expires_at", "completed_at"), name="table_ctx_guest_txn_exp_ix"),
+        ]
+
+
+class GuestOAuthAuthorizationCode(BaseModel):
+    """Opaque one-time OAuth code; only its digest and trusted handoff FK persist."""
+
+    authorization_transaction = models.OneToOneField(
+        GuestOAuthAuthorizationTransaction,
+        on_delete=models.PROTECT,
+        related_name="authorization_code",
+    )
+    handoff_code = models.OneToOneField(
+        TableHandoffCode,
+        on_delete=models.PROTECT,
+        related_name="guest_oauth_authorization_code",
+    )
+    code_digest = models.CharField(max_length=64, unique=True)
+    code_key_version = models.CharField(max_length=32)
+    client_id = models.CharField(max_length=128)
+    redirect_uri = models.TextField()
+    code_challenge = models.CharField(max_length=43)
+    scope = models.CharField(max_length=160)
+    resource = models.TextField()
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "table_context_guest_oauth_code"
+        indexes = [
+            models.Index(fields=("expires_at", "consumed_at"), name="table_ctx_guest_code_exp_ix"),
+        ]
