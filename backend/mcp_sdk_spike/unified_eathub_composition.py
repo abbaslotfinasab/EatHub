@@ -161,23 +161,27 @@ def build_unified_eathub_oauth_scope_policy() -> OAuthScopePolicy:
 
 def build_unified_eathub_mcp_capability_adapter(
     *,
-    token_validator,
+    runtime_config,
+    validators_by_issuer,
+    guest_issuers: frozenset[str],
     principal_resolver,
-    expected_issuer: str,
-    expected_audience: str,
-    allowed_client_ids: frozenset[str],
+    dispatcher,
+    schema_validator,
     confirmation_public_base_url: str,
     rate_limiter=None,
+    dot_activity_checker=None,
+    session_lookup=None,
     registry: CapabilityRegistry | None = None,
 ):
-    """Build one local/test MCP adapter for all current account, member and guest tools.
+    """Build the unified adapter over the production multi-issuer trust boundary.
 
-    The same canonical registry is shared by the adapter and Dispatcher. One
-    confirmation coordinator is shared by all confirmation-gated order writes.
-    No route, OAuth client, secret, Staging or Production setting is changed.
+    Member and guest issuers are explicitly classified and validated separately.
+    The canonical dispatcher, registry, rate limiter, audit sink and guest
+    invocation guard remain explicit dependencies. This factory does not create
+    an ASGI application, mount a route, or provision OAuth clients or secrets.
     """
     from capabilities.confirmation_coordinator import ConfirmationCoordinator
-    from mcp_sdk_spike.django_adapter_composition import build_django_mcp_capability_adapter
+    from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
 
     canonical = registry or build_unified_eathub_capability_registry()
     allowlist: Mapping[str, tuple[str, str]] = UNIFIED_EATHUB_PUBLICATION_ALLOWLIST
@@ -191,16 +195,18 @@ def build_unified_eathub_mcp_capability_adapter(
 
     trust_domains = build_unified_eathub_trust_domain_registry(canonical)
     coordinator = ConfirmationCoordinator(public_base_url=confirmation_public_base_url)
-    return build_django_mcp_capability_adapter(
-        registry=canonical,
-        token_validator=token_validator,
+    return build_configured_mcp_capability_adapter(
+        runtime_config=runtime_config,
+        validators_by_issuer=validators_by_issuer,
+        guest_issuers=guest_issuers,
         principal_resolver=principal_resolver,
-        expected_issuer=expected_issuer,
-        expected_audience=expected_audience,
-        allowed_client_ids=allowed_client_ids,
-        trust_domain_registry=trust_domains,
+        registry=canonical,
+        dispatcher=dispatcher,
+        schema_validator=schema_validator,
         oauth_scope_policy=build_unified_eathub_oauth_scope_policy(),
         publication_allowlist=allowlist,
-        rate_limiter=rate_limiter,
+        dot_activity_checker=dot_activity_checker,
+        session_lookup=session_lookup,
+        trust_domain_registry=trust_domains,
         confirmation_coordinator=coordinator,
     )

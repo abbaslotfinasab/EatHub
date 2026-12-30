@@ -30,6 +30,7 @@ from mcp_sdk_spike.token_validation_contract import (
     ValidatedAccessToken as SdkValidatedAccessToken,
 )
 from mcp_sdk_spike.trusted_context_factory import McpOAuthTrustedContextFactory
+from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
 
 
 class _McpSdkTokenValidatorAdapter:
@@ -87,6 +88,7 @@ def build_configured_trusted_mcp_context_factory(
     principal_resolver: McpPrincipalContextResolver,
     dot_activity_checker: Any | None = None,
     session_lookup: ActiveTableSessionLookup | None = None,
+    trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
 ) -> McpOAuthTrustedContextFactory:
     """Compose the complete token-to-principal trust boundary from trusted inputs."""
     if not isinstance(runtime_config, McpRuntimeConfig) or runtime_config.enabled is not True:
@@ -131,6 +133,11 @@ def build_configured_trusted_mcp_context_factory(
             session_lookup=session_lookup or DjangoTableSessionLookup(),
         ),
     )
+    if trust_domain_registry is not None:
+        return McpOAuthTrustedContextFactory(
+            authenticator=authenticator,
+            trust_domains=trust_domain_registry,
+        )
     return McpOAuthTrustedContextFactory(
         authenticator=authenticator,
         disclosure_purpose=runtime_config.disclosure_purpose,
@@ -150,6 +157,8 @@ def build_configured_mcp_capability_adapter(
     publication_allowlist: Mapping[str, tuple[str, str]],
     dot_activity_checker: Any | None = None,
     session_lookup: ActiveTableSessionLookup | None = None,
+    trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
+    confirmation_coordinator=None,
 ) -> McpCapabilityAdapter:
     """Compose the trusted auth boundary with the canonical MCP Dispatcher adapter.
 
@@ -169,6 +178,7 @@ def build_configured_mcp_capability_adapter(
         principal_resolver=principal_resolver,
         dot_activity_checker=dot_activity_checker,
         session_lookup=session_lookup,
+        trust_domain_registry=trust_domain_registry,
     )
     return McpCapabilityAdapter(
         registry=registry,
@@ -177,4 +187,5 @@ def build_configured_mcp_capability_adapter(
         schema_validator=schema_validator,
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=publication_allowlist,
+        confirmation_coordinator=confirmation_coordinator,
     )
