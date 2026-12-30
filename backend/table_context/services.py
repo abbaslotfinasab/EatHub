@@ -5,6 +5,7 @@ bootstrap operations resolve tenant context only from opaque high-entropy
 credentials; callers must never provide authority-bearing tenant data.
 """
 from dataclasses import dataclass
+from datetime import timedelta
 import base64
 import hashlib
 import hmac
@@ -412,7 +413,7 @@ def issue_guest_oauth_authorization_code(
 
             raw_code = secrets.token_urlsafe(32)
             code_digest = hashlib.sha256(raw_code.encode("ascii")).hexdigest()
-            code_expiry = min(auth_transaction.expires_at, handoff.expires_at, now + timezone.timedelta(minutes=2))
+            code_expiry = min(auth_transaction.expires_at, handoff.expires_at, now + timedelta(minutes=2))
             if code_expiry <= now:
                 raise TableContextInvalid("Guest authorization is unavailable.")
 
