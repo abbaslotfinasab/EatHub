@@ -54,15 +54,22 @@ class McpOAuthTrustedContextFactory:
         return self._resolve(request_context, self._disclosure_purpose)
 
     def validate_definition(self, definition) -> None:
-        if self._trust_domains is None:
-            raise ValueError("No capability trust-domain registry is configured.")
-        self._trust_domains.validate_definition(definition)
+        if self._trust_domains is not None:
+            self._trust_domains.validate_definition(definition)
+            return
+        # Preserve existing fixed-purpose compositions while still ensuring
+        # their server-selected purpose is allowed by the canonical contract.
+        allowed = getattr(definition, "allowed_disclosure_purposes", ())
+        if self._disclosure_purpose not in allowed:
+            raise ValueError("The configured disclosure purpose is not allowed for this capability.")
 
     def resolve_for_capability(
         self, request_context, *, capability_id: str, version: str, definition=None
     ):
         if self._trust_domains is None:
-            raise PermissionError("No capability trust-domain registry is configured.")
+            if definition is not None:
+                self.validate_definition(definition)
+            return self._resolve(request_context, self._disclosure_purpose)
         descriptor = self._trust_domains.resolve(capability_id, version)
         if definition is not None:
             self._trust_domains.validate_definition(definition)
