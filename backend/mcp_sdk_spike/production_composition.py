@@ -97,6 +97,8 @@ def build_configured_trusted_mcp_context_factory(
         raise ValueError("A non-empty fixed issuer-validator mapping is required.")
     if not isinstance(guest_issuers, frozenset):
         raise ValueError("Guest issuers must be supplied as an explicit frozenset.")
+    if guest_issuers != runtime_config.guest_issuers:
+        raise ValueError("Guest issuer validators must exactly match the runtime-configured guest issuer allow-list.")
 
     validators = dict(validators_by_issuer)
     if runtime_config.issuer not in validators:
@@ -166,8 +168,6 @@ def build_configured_mcp_capability_adapter(
     are explicit dependencies. This function never silently supplies permissive
     infrastructure or activates an HTTP transport.
     """
-    # Published and dispatched definitions must come from the exact same registry.
-    # Otherwise list_tools could advertise one capability while Dispatcher resolves another.
     if getattr(dispatcher, "_registry", None) is not registry:
         raise ValueError("The MCP adapter and Dispatcher must share the exact capability registry.")
 
