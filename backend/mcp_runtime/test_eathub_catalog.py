@@ -15,7 +15,7 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
         }
         published = dict(self.catalog.publication_allowlist)
 
-        self.assertEqual(len(published), 10)
+        self.assertEqual(len(published), 22)
         self.assertEqual(set(published), {
             "businesses.create",
             "businesses.get_profile",
@@ -27,6 +27,11 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
             "orders.list",
             "orders.get",
             "menu.search_items",
+            "menus.create", "menus.update", "menus.delete",
+            "menus.create_item", "menus.update_item", "menus.delete_item",
+            "orders.create_for_business", "orders.update",
+            "orders.record_actual_consumption", "orders.record_payment",
+            "orders.cancel", "orders.refund",
         })
         for tool_name, capability_ref in published.items():
             definition = definitions[capability_ref]
@@ -45,6 +50,18 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
             "orders.list": "restaurant_order_management",
             "orders.get": "restaurant_order_management",
             "menu.search_items": "customer_menu_browsing",
+            "menus.create": "business_menu_management",
+            "menus.update": "business_menu_management",
+            "menus.delete": "business_menu_management",
+            "menus.create_item": "business_menu_management",
+            "menus.update_item": "business_menu_management",
+            "menus.delete_item": "business_menu_management",
+            "orders.create_for_business": "restaurant_order_management",
+            "orders.update": "restaurant_order_management",
+            "orders.record_actual_consumption": "restaurant_order_management",
+            "orders.record_payment": "restaurant_order_management",
+            "orders.cancel": "restaurant_order_management",
+            "orders.refund": "restaurant_order_management",
         }
         expected_scopes = {
             "businesses.create": frozenset({"business:create"}),
@@ -56,7 +73,19 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
             "invitations.revoke": frozenset({"invitation:write"}),
             "orders.list": frozenset({"eathub:orders:read"}),
             "orders.get": frozenset({"eathub:orders:read"}),
-            "menu.search_items": frozenset({"eathub:menu:search"}),
+            "menu.search_items": frozenset({"guest.menu.read"}),
+            "menus.create": frozenset({"menu:write"}),
+            "menus.update": frozenset({"menu:write"}),
+            "menus.delete": frozenset({"menu:write"}),
+            "menus.create_item": frozenset({"menu:write"}),
+            "menus.update_item": frozenset({"menu:write"}),
+            "menus.delete_item": frozenset({"menu:write"}),
+            "orders.create_for_business": frozenset({"orders.create"}),
+            "orders.update": frozenset({"orders.update"}),
+            "orders.record_actual_consumption": frozenset({"orders.update"}),
+            "orders.record_payment": frozenset({"orders.update", "payments.manage"}),
+            "orders.cancel": frozenset({"orders.cancel"}),
+            "orders.refund": frozenset({"payments.manage"}),
         }
         for tool_name, (capability_id, version) in self.catalog.publication_allowlist.items():
             descriptor = self.catalog.trust_domain_registry.resolve(capability_id, version)
