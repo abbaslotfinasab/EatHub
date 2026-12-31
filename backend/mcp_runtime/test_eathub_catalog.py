@@ -56,7 +56,7 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
             "invitations.revoke": frozenset({"invitation:write"}),
             "orders.list": frozenset({"eathub:orders:read"}),
             "orders.get": frozenset({"eathub:orders:read"}),
-            "menu.search_items": frozenset({"guest:menu:read"}),
+            "menu.search_items": frozenset({"eathub:menu:search"}),
         }
         for tool_name, (capability_id, version) in self.catalog.publication_allowlist.items():
             descriptor = self.catalog.trust_domain_registry.resolve(capability_id, version)
