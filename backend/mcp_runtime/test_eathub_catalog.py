@@ -47,8 +47,8 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
             "menu.search_items": "customer_menu_browsing",
         }
         expected_scopes = {
-            "businesses.create": frozenset({"eathub:business:create"}),
-            "businesses.get_profile": frozenset({"eathub:business:read"}),
+            "businesses.create": frozenset({"business:create"}),
+            "businesses.get_profile": frozenset({"eathub:mcp:read"}),
             "invitations.list_mine": frozenset({"invitation:read"}),
             "invitations.accept": frozenset({"invitation:write"}),
             "invitations.decline": frozenset({"invitation:write"}),
