@@ -18,6 +18,7 @@ from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
 from mcp_sdk_spike.guest_session_context import ActiveTableSessionLookup
+from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
 
 
 _REQUIRED_DISPATCHER_PORTS = (
@@ -52,6 +53,7 @@ def build_production_mcp_asgi_app(
     publication_allowlist: Mapping[str, tuple[str, str]],
     dot_activity_checker: Any,
     session_lookup: ActiveTableSessionLookup,
+    trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
     server_factory: Callable[[Any], Any] | None = None,
 ) -> Any:
     """Build the authenticated SDK ASGI app from explicit, trusted dependencies.
@@ -114,8 +116,16 @@ def build_production_mcp_asgi_app(
         definition = registry.resolve(capability_id, version)
         if definition.availability != Availability.IMPLEMENTED:
             raise ValueError("Only independently implemented capabilities may be published.")
-        if runtime_config.disclosure_purpose not in definition.allowed_disclosure_purposes:
-            raise ValueError("Every published capability must explicitly allow the configured disclosure purpose.")
+        if trust_domain_registry is None:
+            if runtime_config.disclosure_purpose not in definition.allowed_disclosure_purposes:
+                raise ValueError("Every published capability must explicitly allow the configured disclosure purpose.")
+        else:
+            trust_domain_registry.validate_definition(definition)
+
+    if trust_domain_registry is not None:
+        expected_trust_keys = frozenset(publication_allowlist.values())
+        if trust_domain_registry.keys() != expected_trust_keys:
+            raise ValueError("Trust-domain descriptors must exactly match the published capability contracts.")
 
     _validate_dispatcher(dispatcher, registry)
     # Keep the optional MCP SDK import behind the explicit enabled factory call.
@@ -133,6 +143,7 @@ def build_production_mcp_asgi_app(
         publication_allowlist=publication_allowlist,
         dot_activity_checker=dot_activity_checker,
         session_lookup=session_lookup,
+        trust_domain_registry=trust_domain_registry,
     )
     return build_mcp_sdk_asgi_app(
         capability_adapter=adapter,
