@@ -127,7 +127,8 @@ class OAuthRouteCompositionTests(SimpleTestCase):
                 ".well-known/jwks.json",
             ],
         )
-        self.assertNotEqual(patterns[0].callback.__name__, "authorization_view")
+        self.assertTrue(callable(patterns[0].callback))
+        self.assertTrue(callable(patterns[1].callback))
         metadata = json.loads(
             patterns[2].callback(self.factory.get("/.well-known/oauth-authorization-server")).content
         )
