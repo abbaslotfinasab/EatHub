@@ -150,13 +150,14 @@ class GuestOAuthHttpViewTests(TestCase):
         )
         response = view(self.factory.post(
             "/oauth/token/",
-            data={
+            data=urlencode({
                 "grant_type": "authorization_code",
                 "code": "C" * 43,
                 "client_id": self.client_id,
                 "redirect_uri": self.redirect_uri,
                 "code_verifier": "V" * 43,
-            },
+            }),
+            content_type="application/x-www-form-urlencoded",
         ))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {
