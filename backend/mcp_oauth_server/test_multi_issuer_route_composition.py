@@ -12,7 +12,7 @@ from mcp_oauth_server.multi_issuer_route_composition import (
 )
 
 
-def _issuer(issuer: str, key_id: str):
+def _issuer(issuer: str, key_id: str, audience: str = "https://mcp.eathub.ir"):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = key.private_bytes(
         serialization.Encoding.PEM,
@@ -21,7 +21,7 @@ def _issuer(issuer: str, key_id: str):
     )
     return load_issuer_config({
         "MCP_OAUTH_ISSUER": issuer,
-        "MCP_OAUTH_RESOURCE_AUDIENCE": "https://mcp.eathub.ir",
+        "MCP_OAUTH_RESOURCE_AUDIENCE": audience,
         "MCP_OAUTH_SIGNING_PRIVATE_KEY": pem,
         "MCP_OAUTH_SIGNING_KEY_ID": key_id,
         "MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": 300,
@@ -85,12 +85,8 @@ class MultiIssuerRouteCompositionTests(SimpleTestCase):
         self.assertEqual(member_metadata["authorization_endpoint"], "https://auth.eathub.ir/member/oauth/authorize/")
         self.assertEqual(guest_metadata["authorization_endpoint"], "https://auth.eathub.ir/guest/oauth/authorize/")
 
-    def test_guest_authorization_cookie_is_scoped_to_guest_route(self):
+    def test_guest_authorization_route_is_disjoint_from_member_adapter(self):
         patterns = self.build()
-        response = patterns[4].callback(self.factory.get("/guest/oauth/authorize/"))
-        # The adapter's cookie is only set once a valid browser transaction is
-        # started; this assertion instead verifies the composed route is the
-        # Guest adapter and never aliases the Member endpoint.
         self.assertIsNot(patterns[4].callback, self.member_authorize)
         self.assertEqual(patterns[4].pattern._route, "guest/oauth/authorize/")
 
@@ -99,7 +95,19 @@ class MultiIssuerRouteCompositionTests(SimpleTestCase):
             self.build(guest_issuer_config=self.member)
 
     def test_rejects_a_different_resource_audience(self):
-        other = _issuer("https://auth.eathub.ir/guest-other", "guest-other-key")
-        object.__setattr__(other, "resource_audience", "https://other.eathub.ir")
+        other = _issuer(
+            "https://auth.eathub.ir/guest-other",
+            "guest-other-key",
+            audience="https://other.eathub.ir",
+        )
         with self.assertRaisesRegex(ValueError, "same MCP resource audience"):
             self.build(guest_issuer_config=other)
+
+    def test_rejects_endpoint_origin_with_path_or_credentials(self):
+        for origin in (
+            "https://auth.eathub.ir/member",
+            "https://user:pass@auth.eathub.ir",
+            "http://auth.eathub.ir",
+        ):
+            with self.subTest(origin=origin), self.assertRaises(ValueError):
+                self.build(authorization_endpoint_origin=origin)
