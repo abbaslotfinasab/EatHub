@@ -156,7 +156,7 @@ def create_guest_authorization_view(
                 return _no_store(HttpResponse("Authorization request unavailable.", status=400))
             values = _single_values(
                 request.POST,
-                allowed=_APPROVAL_FIELDS,
+                allowed=_APPROVAL_FIELDS | frozenset({"csrfmiddlewaretoken"}),
                 required=_APPROVAL_FIELDS,
             )
             if values is None or not values["transaction_id"].isascii() or not values["transaction_id"].isdigit():
