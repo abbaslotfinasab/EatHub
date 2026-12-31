@@ -75,9 +75,9 @@ def _domain_for(definition: CapabilityDefinition) -> str:
 def _scope_for(definition: CapabilityDefinition) -> frozenset[str]:
     capability_id = definition.capability_id
     if capability_id == "businesses.create":
-        return frozenset({"eathub:business:create"})
+        return frozenset({"business:create"})
     if capability_id == "businesses.get_profile":
-        return frozenset({"eathub:business:read"})
+        return frozenset({"eathub:mcp:read"})
     if capability_id == "invitations.list_mine":
         return frozenset({"invitation:read"})
     if capability_id in {
