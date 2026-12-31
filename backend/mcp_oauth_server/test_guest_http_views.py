@@ -68,7 +68,7 @@ class GuestOAuthHttpViewTests(TestCase):
         self.assertTrue(cookie["secure"])
         self.assertTrue(cookie["httponly"])
         self.assertEqual(cookie["samesite"], "Strict")
-        self.assertEqual(cookie["max-age"], "300")
+        self.assertEqual(cookie["max-age"], 300)
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
 
