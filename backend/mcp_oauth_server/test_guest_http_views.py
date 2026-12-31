@@ -112,6 +112,7 @@ class GuestOAuthHttpViewTests(TestCase):
             registered_clients=self.registry,
             issuer_config=self.issuer_config,
             rate_limit_check=lambda _request, _action: True,
+            rate_limit_check=lambda _request, _action: True,
         )
         self.assertTrue(getattr(view, "csrf_exempt", False))
         response = view(self.factory.get("/oauth/token/"))
@@ -123,6 +124,7 @@ class GuestOAuthHttpViewTests(TestCase):
         view = create_guest_token_view(
             registered_clients=self.registry,
             issuer_config=self.issuer_config,
+            rate_limit_check=lambda _request, _action: True,
         )
         body = urlencode([
             ("grant_type", "authorization_code"),
@@ -150,6 +152,7 @@ class GuestOAuthHttpViewTests(TestCase):
         view = create_guest_token_view(
             registered_clients=self.registry,
             issuer_config=self.issuer_config,
+            rate_limit_check=lambda _request, _action: True,
         )
         response = view(self.factory.post(
             "/oauth/token/",
@@ -171,3 +174,32 @@ class GuestOAuthHttpViewTests(TestCase):
         issue.assert_called_once()
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Pragma"], "no-cache")
+
+    def test_rate_limiter_blocks_authorize_and_token_requests(self):
+        authorize = create_guest_authorization_view(
+            registered_clients=self.registry,
+            expected_resource=self.resource,
+            rate_limit_check=lambda _request, _action: False,
+        )
+        response = authorize(self.factory.get("/oauth/authorize/"))
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response["Retry-After"], "60")
+        self.assertEqual(GuestOAuthAuthorizationTransaction.objects.count(), 0)
+
+        token = create_guest_token_view(
+            registered_clients=self.registry,
+            issuer_config=self.issuer_config,
+            rate_limit_check=lambda _request, _action: False,
+        )
+        response = token(self.factory.post("/oauth/token/"))
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response["Retry-After"], "60")
+
+    def test_rate_limiter_exception_fails_closed(self):
+        view = create_guest_token_view(
+            registered_clients=self.registry,
+            issuer_config=self.issuer_config,
+            rate_limit_check=lambda _request, _action: (_ for _ in ()).throw(RuntimeError("limiter unavailable")),
+        )
+        response = view(self.factory.post("/oauth/token/"))
+        self.assertEqual(response.status_code, 429)
