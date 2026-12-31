@@ -183,8 +183,6 @@ def create_guest_authorization_view(
             return response
 
         if request.method == "POST":
-            if _request_body_too_large(request):
-                return _no_store(HttpResponse("Authorization request unavailable.", status=400))
             if request.content_type != "application/x-www-form-urlencoded":
                 return _no_store(HttpResponse("Authorization request unavailable.", status=400))
             values = _single_values(
@@ -247,6 +245,8 @@ def create_guest_authorization_view(
         return response
 
     def authorization_view(request: HttpRequest) -> HttpResponse:
+        if request.method == "POST" and _request_body_too_large(request):
+            return _no_store(HttpResponse("Authorization request unavailable.", status=400))
         if request.method in {"GET", "POST"} and not _rate_limit_allows(
             rate_limit_check, request, "guest_oauth_authorize" if request.method == "GET" else "guest_oauth_approve",
         ):
