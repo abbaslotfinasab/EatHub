@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
 
-from django.db import connection, connections
+from django.db import connections
 from django.test import TransactionTestCase, skipUnlessDBFeature, override_settings
 from django.utils import timezone
 
