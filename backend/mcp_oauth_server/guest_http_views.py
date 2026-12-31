@@ -126,11 +126,7 @@ def create_guest_authorization_view(
         raise ValueError("Trusted Guest OAuth authorization dependencies are invalid.")
 
     @csrf_protect
-    def authorization_view(request: HttpRequest) -> HttpResponse:
-        if request.method in {"GET", "POST"} and not _rate_limit_allows(
-            rate_limit_check, request, "guest_oauth_authorize" if request.method == "GET" else "guest_oauth_approve",
-        ):
-            return _rate_limited_response()
+    def protected_authorization_view(request: HttpRequest) -> HttpResponse:
         if request.method == "GET":
             if len(request.META.get("QUERY_STRING", "")) > _MAX_REQUEST_BYTES:
                 return _no_store(HttpResponse("Authorization request unavailable.", status=400))
@@ -249,6 +245,13 @@ def create_guest_authorization_view(
         response = _no_store(HttpResponse("Method not allowed.", status=405))
         response["Allow"] = "GET, POST"
         return response
+
+    def authorization_view(request: HttpRequest) -> HttpResponse:
+        if request.method in {"GET", "POST"} and not _rate_limit_allows(
+            rate_limit_check, request, "guest_oauth_authorize" if request.method == "GET" else "guest_oauth_approve",
+        ):
+            return _rate_limited_response()
+        return _no_store(protected_authorization_view(request))
 
     return authorization_view
 
