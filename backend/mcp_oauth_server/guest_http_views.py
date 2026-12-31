@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from html import escape
 from typing import Any
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.db import transaction as db_transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
@@ -68,6 +68,9 @@ def _single_values(data, *, allowed: frozenset[str], required: frozenset[str]) -
 
 def _append_authorization_response(redirect_uri: str, *, code: str, state: str) -> str:
     parsed = urlsplit(redirect_uri)
+    existing = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=False)
+    if any(key in {"code", "state", "error"} for key, _value in existing):
+        raise ValueError("Registered redirect URI contains a reserved OAuth response parameter.")
     query = parsed.query
     addition = urlencode({"code": code, "state": state})
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, f"{query}&{addition}" if query else addition, ""))
