@@ -54,6 +54,7 @@ def build_production_mcp_asgi_app(
     dot_activity_checker: Any,
     session_lookup: ActiveTableSessionLookup,
     trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
+    confirmation_coordinator: Any | None = None,
     server_factory: Callable[[Any], Any] | None = None,
 ) -> Any:
     """Build the authenticated SDK ASGI app from explicit, trusted dependencies.
@@ -114,8 +115,15 @@ def build_production_mcp_asgi_app(
         if tool_name != capability_id:
             raise ValueError("MCP tool names must preserve the canonical capability ID.")
         definition = registry.resolve(capability_id, version)
-        if definition.availability != Availability.IMPLEMENTED:
-            raise ValueError("Only independently implemented capabilities may be published.")
+        if definition.availability == Availability.CONFIRMATION_ONLY:
+            if (
+                confirmation_coordinator is None
+                or definition.effect.value != "write"
+                or definition.preflight_handler is None
+            ):
+                raise ValueError("Confirmation-only capabilities require an explicit durable confirmation coordinator and preflight.")
+        elif definition.availability != Availability.IMPLEMENTED:
+            raise ValueError("Only implemented or explicitly confirmation-gated capabilities may be published.")
         if trust_domain_registry is None:
             if runtime_config.disclosure_purpose not in definition.allowed_disclosure_purposes:
                 raise ValueError("Every published capability must explicitly allow the configured disclosure purpose.")
@@ -144,6 +152,7 @@ def build_production_mcp_asgi_app(
         dot_activity_checker=dot_activity_checker,
         session_lookup=session_lookup,
         trust_domain_registry=trust_domain_registry,
+        confirmation_coordinator=confirmation_coordinator,
     )
     return build_mcp_sdk_asgi_app(
         capability_adapter=adapter,
