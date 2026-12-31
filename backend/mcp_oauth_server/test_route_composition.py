@@ -7,7 +7,10 @@ from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase
 
 from mcp_oauth_server.config import load_issuer_config
-from mcp_oauth_server.route_composition import build_oauth_urlpatterns
+from mcp_oauth_server.route_composition import (
+    build_guest_oauth_urlpatterns,
+    build_oauth_urlpatterns,
+)
 
 
 class OAuthRouteCompositionTests(SimpleTestCase):
@@ -96,3 +99,50 @@ class OAuthRouteCompositionTests(SimpleTestCase):
         for name in ("authorization_view", "token_view", "signing_keys_provider"):
             with self.subTest(name=name), self.assertRaises(TypeError):
                 self.build(**{name: None})
+
+    def test_composes_guest_http_adapters_and_public_metadata_without_mounting(self):
+        patterns = build_guest_oauth_urlpatterns(
+            issuer_config=self.config,
+            registered_clients={"chatgpt-client": {"https://chatgpt.com/aip/g-123/oauth/callback"}},
+            rate_limit_check=lambda request, action: True,
+            authorization_endpoint="https://auth.eathub.ir/oauth/authorize/",
+            token_endpoint="https://auth.eathub.ir/oauth/token/",
+            jwks_uri="https://auth.eathub.ir/.well-known/jwks.json",
+        )
+        self.assertEqual(
+            [pattern.name for pattern in patterns],
+            [
+                "eathub-oauth-authorize",
+                "eathub-oauth-token",
+                "eathub-oauth-discovery",
+                "eathub-oauth-jwks",
+            ],
+        )
+        self.assertEqual(
+            [pattern.pattern._route for pattern in patterns],
+            [
+                "oauth/authorize/",
+                "oauth/token/",
+                ".well-known/oauth-authorization-server",
+                ".well-known/jwks.json",
+            ],
+        )
+        self.assertTrue(callable(patterns[0].callback))
+        self.assertTrue(callable(patterns[1].callback))
+        metadata = json.loads(
+            patterns[2].callback(self.factory.get("/.well-known/oauth-authorization-server")).content
+        )
+        self.assertEqual(metadata["issuer"], self.config.issuer)
+        self.assertEqual(metadata["authorization_endpoint"], "https://auth.eathub.ir/oauth/authorize/")
+
+    def test_guest_composition_rejects_a_resource_other_than_the_issuer_audience(self):
+        with self.assertRaisesRegex(ValueError, "match the configured issuer audience"):
+            build_guest_oauth_urlpatterns(
+                issuer_config=self.config,
+                registered_clients={"chatgpt-client": {"https://chatgpt.com/callback"}},
+                rate_limit_check=lambda request, action: True,
+                expected_resource="https://attacker.example",
+                authorization_endpoint="https://auth.eathub.ir/oauth/authorize/",
+                token_endpoint="https://auth.eathub.ir/oauth/token/",
+                jwks_uri="https://auth.eathub.ir/.well-known/jwks.json",
+            )
