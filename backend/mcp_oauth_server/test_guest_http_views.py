@@ -9,7 +9,6 @@ from urllib.parse import urlencode
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.test import RequestFactory, TestCase, override_settings
-from django.utils import timezone
 
 from mcp_oauth_server.config import load_issuer_config
 from mcp_oauth_server.guest_http_views import (
