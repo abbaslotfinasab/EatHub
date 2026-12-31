@@ -112,7 +112,6 @@ class GuestOAuthHttpViewTests(TestCase):
             registered_clients=self.registry,
             issuer_config=self.issuer_config,
             rate_limit_check=lambda _request, _action: True,
-            rate_limit_check=lambda _request, _action: True,
         )
         self.assertTrue(getattr(view, "csrf_exempt", False))
         response = view(self.factory.get("/oauth/token/"))
