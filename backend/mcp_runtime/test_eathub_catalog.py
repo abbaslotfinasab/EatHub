@@ -36,7 +36,11 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
         for tool_name, capability_ref in published.items():
             definition = definitions[capability_ref]
             self.assertEqual(tool_name, definition.capability_id)
-            self.assertEqual(definition.availability, Availability.IMPLEMENTED)
+            self.assertIn(definition.availability, {Availability.IMPLEMENTED, Availability.CONFIRMATION_ONLY})
+            if definition.availability == Availability.CONFIRMATION_ONLY:
+                self.assertIsNotNone(definition.preflight_handler)
+                self.assertEqual(definition.confirmation.value, "explicit_user")
+                self.assertEqual(definition.effect.value, "write")
 
     def test_each_published_capability_has_exact_scope_and_trust_domain(self):
         expected_purposes = {
@@ -73,13 +77,13 @@ class EatHubUnifiedMcpCatalogTests(TestCase):
             "invitations.revoke": frozenset({"invitation:write"}),
             "orders.list": frozenset({"eathub:orders:read"}),
             "orders.get": frozenset({"eathub:orders:read"}),
-            "menu.search_items": frozenset({"guest.menu.read"}),
-            "menus.create": frozenset({"menu:write"}),
-            "menus.update": frozenset({"menu:write"}),
-            "menus.delete": frozenset({"menu:write"}),
-            "menus.create_item": frozenset({"menu:write"}),
-            "menus.update_item": frozenset({"menu:write"}),
-            "menus.delete_item": frozenset({"menu:write"}),
+            "menu.search_items": frozenset({"eathub:menu:search"}),
+            "menus.create": frozenset({"products.create"}),
+            "menus.update": frozenset({"products.update"}),
+            "menus.delete": frozenset({"products.delete"}),
+            "menus.create_item": frozenset({"products.create"}),
+            "menus.update_item": frozenset({"products.update"}),
+            "menus.delete_item": frozenset({"products.delete"}),
             "orders.create_for_business": frozenset({"orders.create"}),
             "orders.update": frozenset({"orders.update"}),
             "orders.record_actual_consumption": frozenset({"orders.update"}),
