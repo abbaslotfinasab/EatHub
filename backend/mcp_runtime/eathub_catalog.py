@@ -19,6 +19,10 @@ from accounts.capabilities.business_profile import (
     DISCLOSURE_PURPOSE as BUSINESS_PROFILE_PURPOSE,
     build_business_profile_capability_registry,
 )
+from accounts.capabilities.business_menu_mutations import (
+    DISCLOSURE_PURPOSE as BUSINESS_MENU_PURPOSE,
+    build_business_menu_mutation_capability_registry,
+)
 from accounts.capabilities.invitations import (
     DISCLOSURE_PURPOSE as INVITATIONS_PURPOSE,
     INVITATION_PUBLICATION_ALLOWLIST,
@@ -27,7 +31,7 @@ from accounts.capabilities.invitations import (
     build_invitation_capability_registry,
 )
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
-from capabilities.types import Availability
+from capabilities.types import Availability, ConfirmationMode
 from mcp_runtime.guest_issuance import GUEST_MENU_SCOPE
 from mcp_sdk_spike.token_validation_contract import (
     OAuthScopePolicy,
@@ -39,6 +43,12 @@ from mcp_sdk_spike.trust_domain_registry import (
 )
 from products.capabilities.menu_search import build_guest_menu_capability_registry
 from products.capabilities.orders_get import build_restaurant_member_order_detail_registry
+from products.capabilities.orders_create import build_restaurant_member_order_create_registry
+from products.capabilities.orders_update import build_restaurant_member_order_update_registry
+from products.capabilities.orders_actual_consumption import build_restaurant_member_actual_consumption_registry
+from products.capabilities.orders_record_payment import build_restaurant_member_record_payment_registry
+from products.capabilities.orders_cancel import build_restaurant_member_order_cancel_registry
+from products.capabilities.orders_refund import build_restaurant_member_order_refund_registry
 from products.capabilities.orders_list import build_restaurant_member_orders_capability_registry
 
 
@@ -65,6 +75,8 @@ def _domain_for(definition: CapabilityDefinition) -> str:
         return BUSINESS_PROFILE_PURPOSE
     if capability_id.startswith("invitations."):
         return INVITATIONS_PURPOSE
+    if capability_id.startswith("menus."):
+        return BUSINESS_MENU_PURPOSE
     if capability_id.startswith("orders."):
         return "restaurant_order_management"
     if capability_id == "menu.search_items":
@@ -73,25 +85,10 @@ def _domain_for(definition: CapabilityDefinition) -> str:
 
 
 def _scope_for(definition: CapabilityDefinition) -> frozenset[str]:
-    capability_id = definition.capability_id
-    if capability_id == "businesses.create":
-        return frozenset({"business:create"})
-    if capability_id == "businesses.get_profile":
-        return frozenset({"eathub:mcp:read"})
-    if capability_id == "invitations.list_mine":
-        return frozenset({"invitation:read"})
-    if capability_id in {
-        "invitations.accept",
-        "invitations.decline",
-        "invitations.create",
-        "invitations.revoke",
-    }:
-        return frozenset({"invitation:write"})
-    if capability_id in {"orders.list", "orders.get"}:
-        return frozenset({"eathub:orders:read"})
-    if capability_id == "menu.search_items":
-        return frozenset({GUEST_MENU_SCOPE})
-    raise ValueError(f"No explicit OAuth scope mapping for {capability_id}.")
+    scopes = definition.required_scopes
+    if not isinstance(scopes, frozenset) or not scopes:
+        raise ValueError(f"No canonical OAuth scopes declared for {definition.capability_id}.")
+    return scopes
 
 
 def build_eathub_mcp_catalog(
@@ -128,6 +125,15 @@ def build_eathub_mcp_catalog(
         registry,
         build_guest_menu_capability_registry(repository=menu_repository),
     )
+    # Write capabilities are published as confirmation requests, never executed
+    # directly by the model. The adapter requires an explicit durable coordinator.
+    _merge_registry(registry, build_business_menu_mutation_capability_registry())
+    _merge_registry(registry, build_restaurant_member_order_create_registry())
+    _merge_registry(registry, build_restaurant_member_order_update_registry())
+    _merge_registry(registry, build_restaurant_member_actual_consumption_registry())
+    _merge_registry(registry, build_restaurant_member_record_payment_registry())
+    _merge_registry(registry, build_restaurant_member_order_cancel_registry())
+    _merge_registry(registry, build_restaurant_member_order_refund_registry())
 
     definitions = registry.definitions()
     if not definitions:
@@ -137,8 +143,14 @@ def build_eathub_mcp_catalog(
     requirements: list[OAuthScopeRequirement] = []
     trust_domains: list[CapabilityTrustDomain] = []
     for definition in definitions:
-        if definition.availability != Availability.IMPLEMENTED:
+        if definition.availability not in {Availability.IMPLEMENTED, Availability.CONFIRMATION_ONLY}:
             continue
+        if definition.availability == Availability.CONFIRMATION_ONLY and (
+            definition.effect.value != "write"
+            or definition.confirmation != ConfirmationMode.EXPLICIT_USER
+            or definition.preflight_handler is None
+        ):
+            raise ValueError(f"Confirmation-only capability is missing its safe approval contract: {definition.capability_id}.")
         capability_ref = (definition.capability_id, definition.version)
         if definition.capability_id in publication:
             raise ValueError("Duplicate canonical MCP tool name.")
@@ -186,6 +198,7 @@ def build_eathub_mcp_asgi_app(
     order_reader=None,
     order_detail_reader=None,
     server_factory=None,
+    confirmation_coordinator=None,
 ):
     """The single public composition root for the authenticated EatHub MCP app.
 
@@ -216,5 +229,6 @@ def build_eathub_mcp_asgi_app(
         dot_activity_checker=dot_activity_checker,
         session_lookup=session_lookup,
         trust_domain_registry=catalog.trust_domain_registry,
+        confirmation_coordinator=confirmation_coordinator,
         server_factory=server_factory,
     )
