@@ -10,6 +10,7 @@ from collections.abc import Callable, Collection, Mapping
 from html import escape
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from django.core.exceptions import RequestDataTooBig
 from django.db import transaction as db_transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
@@ -33,6 +34,17 @@ _AUTH_QUERY_FIELDS = frozenset({
 })
 _APPROVAL_FIELDS = frozenset({"transaction_id", "state", "handoff_code"})
 _TOKEN_FIELDS = frozenset({"grant_type", "code", "client_id", "redirect_uri", "code_verifier"})
+
+
+def _request_body_too_large(request: HttpRequest) -> bool:
+    """Enforce the endpoint body cap even when Content-Length is absent or invalid."""
+    try:
+        declared_length = request.META.get("CONTENT_LENGTH")
+        if declared_length not in (None, "") and int(declared_length) > _MAX_REQUEST_BYTES:
+            return True
+        return len(request.body) > _MAX_REQUEST_BYTES
+    except (RequestDataTooBig, TypeError, ValueError):
+        return True
 
 
 def _rate_limit_allows(check: Callable, request: HttpRequest, action: str) -> bool:
@@ -95,7 +107,11 @@ def create_guest_authorization_view(
     rate_limit_check: Callable[[HttpRequest, str], bool],
     cookie_path: str = "/oauth/authorize/",
 ):
-    """Create an isolated same-origin authorize/approval view from trusted inputs."""
+    """Create an isolated same-origin authorize/approval view from trusted inputs.
+
+    rate_limit_check must use a trusted client-identity source and return
+    literal True to allow a request. Do not trust unconfigured forwarding headers.
+    """
     if (
         not isinstance(registered_clients, Mapping)
         or not registered_clients
@@ -171,7 +187,7 @@ def create_guest_authorization_view(
             return response
 
         if request.method == "POST":
-            if int(request.META.get("CONTENT_LENGTH") or 0) > _MAX_REQUEST_BYTES:
+            if _request_body_too_large(request):
                 return _no_store(HttpResponse("Authorization request unavailable.", status=400))
             if request.content_type != "application/x-www-form-urlencoded":
                 return _no_store(HttpResponse("Authorization request unavailable.", status=400))
@@ -243,7 +259,11 @@ def create_guest_token_view(
     issuer_config: IssuerConfig,
     rate_limit_check: Callable[[HttpRequest, str], bool],
 ):
-    """Create a POST-only public-client token endpoint with explicit dependencies."""
+    """Create a POST-only public-client token endpoint with explicit dependencies.
+
+    rate_limit_check must use a trusted client-identity source and return
+    literal True to allow a request. Do not trust unconfigured forwarding headers.
+    """
     if (
         not isinstance(registered_clients, Mapping)
         or not registered_clients
@@ -263,7 +283,7 @@ def create_guest_token_view(
             return response
         if (
             request.content_type != "application/x-www-form-urlencoded"
-            or int(request.META.get("CONTENT_LENGTH") or 0) > _MAX_REQUEST_BYTES
+            or _request_body_too_large(request)
         ):
             return _no_store(JsonResponse({"error": "invalid_request"}, status=400))
         values = _single_values(
