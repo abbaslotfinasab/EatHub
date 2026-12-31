@@ -44,6 +44,7 @@ class GuestOAuthHttpViewTests(TestCase):
         return create_guest_authorization_view(
             registered_clients=self.registry,
             expected_resource=self.resource,
+            rate_limit_check=lambda _request, _action: True,
         )
 
     def test_authorize_get_creates_short_lived_transaction_and_secure_browser_cookie(self):
@@ -110,6 +111,7 @@ class GuestOAuthHttpViewTests(TestCase):
         view = create_guest_token_view(
             registered_clients=self.registry,
             issuer_config=self.issuer_config,
+            rate_limit_check=lambda _request, _action: True,
         )
         self.assertTrue(getattr(view, "csrf_exempt", False))
         response = view(self.factory.get("/oauth/token/"))
