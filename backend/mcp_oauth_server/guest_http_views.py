@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from html import escape
-from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.db import transaction as db_transaction
@@ -23,7 +22,6 @@ from mcp_oauth_server.guest_issuer import (
     issue_guest_access_token_from_authorization_code,
 )
 from table_context.guest_oauth_transactions import (
-    GUEST_MENU_READ_SCOPE,
     GuestOAuthTransactionError,
     create_guest_oauth_authorization_transaction,
 )
