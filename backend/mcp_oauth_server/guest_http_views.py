@@ -11,9 +11,11 @@ from html import escape
 from typing import Any
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
+from django.db import transaction as db_transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
-from django.views.decorators.csrf import csrf_protect
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 
 from mcp_oauth_server.config import IssuerConfig
 from mcp_oauth_server.guest_issuer import (
@@ -174,31 +176,32 @@ def create_guest_authorization_view(
                     issue_guest_oauth_authorization_code,
                 )
 
-                transaction_record = GuestOAuthAuthorizationTransaction.objects.filter(
-                    pk=transaction_id,
-                    expires_at__gt=__import__("django.utils.timezone", fromlist=["now"]).now(),
-                    approved_at__isnull=True,
-                    completed_at__isnull=True,
-                ).first()
-                if transaction_record is None:
-                    raise GuestOAuthTransactionError("Unavailable")
-                bind_handoff_for_guest_oauth(
-                    values["handoff_code"],
-                    client_id=transaction_record.client_id,
-                    redirect_uri=transaction_record.redirect_uri,
-                    code_challenge=transaction_record.code_challenge,
-                )
-                code = issue_guest_oauth_authorization_code(
-                    transaction_id,
-                    values["handoff_code"],
-                    raw_state=values["state"],
-                    browser_binding_secret=browser_secret,
-                )
-                location = _append_authorization_response(
-                    transaction_record.redirect_uri,
-                    code=code,
-                    state=values["state"],
-                )
+                with db_transaction.atomic():
+                    transaction_record = GuestOAuthAuthorizationTransaction.objects.filter(
+                        pk=transaction_id,
+                        expires_at__gt=timezone.now(),
+                        approved_at__isnull=True,
+                        completed_at__isnull=True,
+                    ).first()
+                    if transaction_record is None:
+                        raise GuestOAuthTransactionError("Unavailable")
+                    bind_handoff_for_guest_oauth(
+                        values["handoff_code"],
+                        client_id=transaction_record.client_id,
+                        redirect_uri=transaction_record.redirect_uri,
+                        code_challenge=transaction_record.code_challenge,
+                    )
+                    code = issue_guest_oauth_authorization_code(
+                        transaction_id,
+                        values["handoff_code"],
+                        raw_state=values["state"],
+                        browser_binding_secret=browser_secret,
+                    )
+                    location = _append_authorization_response(
+                        transaction_record.redirect_uri,
+                        code=code,
+                        state=values["state"],
+                    )
             except Exception:
                 return _no_store(HttpResponse("Authorization request unavailable.", status=400))
 
@@ -227,6 +230,7 @@ def create_guest_token_view(
         raise ValueError("Trusted Guest OAuth token dependencies are invalid.")
     allowed_client_ids = frozenset(registered_clients.keys())
 
+    @csrf_exempt
     def token_view(request: HttpRequest) -> HttpResponse:
         if request.method != "POST":
             response = _no_store(JsonResponse({"error": "invalid_request"}, status=405))
