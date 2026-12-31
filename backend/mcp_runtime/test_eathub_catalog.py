@@ -1,0 +1,79 @@
+from unittest import TestCase
+
+from capabilities.types import Availability
+from mcp_runtime.eathub_catalog import build_eathub_mcp_catalog
+
+
+class EatHubUnifiedMcpCatalogTests(TestCase):
+    def setUp(self):
+        self.catalog = build_eathub_mcp_catalog()
+
+    def test_all_implemented_domains_share_one_registry_and_publication_map(self):
+        definitions = {
+            (item.capability_id, item.version): item
+            for item in self.catalog.registry.definitions()
+        }
+        published = dict(self.catalog.publication_allowlist)
+
+        self.assertEqual(len(published), 10)
+        self.assertEqual(set(published), {
+            "businesses.create",
+            "businesses.get_profile",
+            "invitations.list_mine",
+            "invitations.accept",
+            "invitations.decline",
+            "invitations.create",
+            "invitations.revoke",
+            "orders.list",
+            "orders.get",
+            "menu.search_items",
+        })
+        for tool_name, capability_ref in published.items():
+            definition = definitions[capability_ref]
+            self.assertEqual(tool_name, definition.capability_id)
+            self.assertEqual(definition.availability, Availability.IMPLEMENTED)
+
+    def test_each_published_capability_has_exact_scope_and_trust_domain(self):
+        expected_purposes = {
+            "businesses.create": "business_onboarding",
+            "businesses.get_profile": "business_profile_management",
+            "invitations.list_mine": "account_access_management",
+            "invitations.accept": "account_access_management",
+            "invitations.decline": "account_access_management",
+            "invitations.create": "account_access_management",
+            "invitations.revoke": "account_access_management",
+            "orders.list": "restaurant_order_management",
+            "orders.get": "restaurant_order_management",
+            "menu.search_items": "customer_menu_browsing",
+        }
+        expected_scopes = {
+            "businesses.create": frozenset({"eathub:business:create"}),
+            "businesses.get_profile": frozenset({"eathub:business:read"}),
+            "invitations.list_mine": frozenset({"invitation:read"}),
+            "invitations.accept": frozenset({"invitation:write"}),
+            "invitations.decline": frozenset({"invitation:write"}),
+            "invitations.create": frozenset({"invitation:write"}),
+            "invitations.revoke": frozenset({"invitation:write"}),
+            "orders.list": frozenset({"eathub:orders:read"}),
+            "orders.get": frozenset({"eathub:orders:read"}),
+            "menu.search_items": frozenset({"guest:menu:read"}),
+        }
+        for tool_name, (capability_id, version) in self.catalog.publication_allowlist.items():
+            descriptor = self.catalog.trust_domain_registry.resolve(capability_id, version)
+            self.assertEqual(descriptor.disclosure_purpose, expected_purposes[tool_name])
+            self.assertEqual(
+                descriptor.allowed_actor_types,
+                self.catalog.registry.resolve(capability_id, version).allowed_actor_types,
+            )
+            self.assertEqual(
+                descriptor.tenant_mode,
+                self.catalog.registry.resolve(capability_id, version).tenant_mode,
+            )
+            self.assertEqual(
+                self.catalog.oauth_scope_policy._requirements[tool_name],
+                expected_scopes[tool_name],
+            )
+
+    def test_trust_domains_cover_exactly_the_published_contracts(self):
+        expected = frozenset(self.catalog.publication_allowlist.values())
+        self.assertEqual(self.catalog.trust_domain_registry.keys(), expected)
