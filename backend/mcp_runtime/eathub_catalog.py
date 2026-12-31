@@ -168,3 +168,53 @@ def build_eathub_mcp_catalog(
         oauth_scope_policy=OAuthScopePolicy(tuple(requirements)),
         trust_domain_registry=CapabilityTrustDomainRegistry(trust_domains),
     )
+
+
+
+def build_eathub_mcp_asgi_app(
+    *,
+    runtime_config,
+    validators_by_issuer,
+    guest_issuers,
+    principal_resolver,
+    dispatcher_factory,
+    schema_validator,
+    dot_activity_checker,
+    session_lookup,
+    invitation_lifecycle=None,
+    menu_repository=None,
+    order_reader=None,
+    order_detail_reader=None,
+    server_factory=None,
+):
+    """The single public composition root for the authenticated EatHub MCP app.
+
+    Infrastructure dependencies are injected by the host. The canonical
+    catalog is built once, then its exact registry instance is passed to the
+    Dispatcher factory and production adapter. No per-domain MCP servers,
+    endpoints, OAuth clients or permissive infrastructure are created here.
+    """
+    from mcp_runtime.production_composition import build_production_mcp_asgi_app
+
+    catalog = build_eathub_mcp_catalog(
+        invitation_lifecycle=invitation_lifecycle,
+        menu_repository=menu_repository,
+        order_reader=order_reader,
+        order_detail_reader=order_detail_reader,
+    )
+    dispatcher = dispatcher_factory(catalog.registry)
+    return build_production_mcp_asgi_app(
+        runtime_config=runtime_config,
+        validators_by_issuer=validators_by_issuer,
+        guest_issuers=guest_issuers,
+        principal_resolver=principal_resolver,
+        registry=catalog.registry,
+        dispatcher=dispatcher,
+        schema_validator=schema_validator,
+        oauth_scope_policy=catalog.oauth_scope_policy,
+        publication_allowlist=catalog.publication_allowlist,
+        dot_activity_checker=dot_activity_checker,
+        session_lookup=session_lookup,
+        trust_domain_registry=catalog.trust_domain_registry,
+        server_factory=server_factory,
+    )
