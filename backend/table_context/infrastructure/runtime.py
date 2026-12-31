@@ -97,7 +97,12 @@ def _active_key() -> tuple[str, bytes]:
 
 
 def _digest(purpose: str, raw_value: str, key: bytes) -> str:
+    # These inputs are cryptographically random bearer tokens (secrets.token_urlsafe),
+    # not user-chosen passwords. A keyed HMAC-SHA256 digest prevents offline token
+    # verification after a database-only compromise while retaining deterministic
+    # lookup and key rotation. Password KDFs are not appropriate for these tokens.
     message = f"eathub:table-context:{purpose}:v1:{raw_value}".encode("utf-8")
+    # codeql[py/weak-sensitive-data-hashing] HMAC-SHA256 over high-entropy random tokens is intentional.
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
