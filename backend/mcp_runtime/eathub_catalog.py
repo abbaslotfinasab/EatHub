@@ -85,10 +85,34 @@ def _domain_for(definition: CapabilityDefinition) -> str:
 
 
 def _scope_for(definition: CapabilityDefinition) -> frozenset[str]:
-    scopes = definition.required_scopes
-    if not isinstance(scopes, frozenset) or not scopes:
-        raise ValueError(f"No canonical OAuth scopes declared for {definition.capability_id}.")
-    return scopes
+    capability_id = definition.capability_id
+    if capability_id == "businesses.create":
+        return frozenset({"business:create"})
+    if capability_id == "businesses.get_profile":
+        return frozenset({"eathub:mcp:read"})
+    if capability_id == "invitations.list_mine":
+        return frozenset({"invitation:read"})
+    if capability_id in {
+        "invitations.accept", "invitations.decline",
+        "invitations.create", "invitations.revoke",
+    }:
+        return frozenset({"invitation:write"})
+    if capability_id in {"orders.list", "orders.get"}:
+        return frozenset({"eathub:orders:read"})
+    if capability_id == "menu.search_items":
+        return frozenset({GUEST_MENU_SCOPE})
+    if capability_id.startswith("menus."):
+        return frozenset({"eathub:menu:write"})
+    if capability_id in {
+        "orders.create_for_business", "orders.update",
+        "orders.record_actual_consumption", "orders.cancel",
+    }:
+        return frozenset({"eathub:orders:write"})
+    if capability_id == "orders.record_payment":
+        return frozenset({"eathub:orders:write", "eathub:payments:write"})
+    if capability_id == "orders.refund":
+        return frozenset({"eathub:payments:write"})
+    raise ValueError(f"No explicit OAuth scope mapping for {capability_id}.")
 
 
 def build_eathub_mcp_catalog(
