@@ -1,20 +1,36 @@
+import base64
+import hashlib
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlencode
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
+from django.utils import timezone
 
 from mcp_oauth_server.config import load_issuer_config
 from mcp_oauth_server.guest_http_views import (
     create_guest_authorization_view,
     create_guest_token_view,
 )
-from table_context.models import GuestOAuthAuthorizationTransaction
+from accounts.models import Business
+from table_context.models import (
+    GuestOAuthAuthorizationCode,
+    GuestOAuthAuthorizationTransaction,
+    Table,
+    TableHandoffCode,
+    TableSession,
+)
+from table_context.services import issue_qr_credential, resolve_qr_token
 
 
+@override_settings(
+    TABLE_CONTEXT_HMAC_KEYS={"v1": "k" * 32},
+    TABLE_CONTEXT_ACTIVE_HMAC_KEY_VERSION="v1",
+)
 class GuestOAuthHttpViewTests(TestCase):
     @classmethod
     def setUpClass(cls):
@@ -202,3 +218,103 @@ class GuestOAuthHttpViewTests(TestCase):
         )
         response = view(self.factory.post("/oauth/token/"))
         self.assertEqual(response.status_code, 429)
+
+    def test_guest_authorize_approval_and_token_exchange_end_to_end(self):
+        business = Business.objects.create(name="Guest OAuth HTTP Integration")
+        table = Table.objects.create(business=business, label="HTTP-OAUTH")
+        qr = issue_qr_credential(business_id=business.pk, table_id=table.pk)
+        resolved = resolve_qr_token(qr.raw_token)
+
+        verifier = "v" * 43
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        state = "integration-state-value"
+
+        authorize = self.authorization_view()
+        params = {
+            "response_type": "code",
+            "client_id": self.client_id,
+            "redirect_uri": self.redirect_uri,
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "scope": "guest.menu.read",
+            "resource": self.resource,
+        }
+        get_request = self.factory.get(
+            "/oauth/authorize/?" + urlencode(params),
+            secure=True,
+            HTTP_HOST="testserver",
+        )
+        get_response = authorize(get_request)
+        self.assertEqual(get_response.status_code, 200)
+
+        transaction_record = GuestOAuthAuthorizationTransaction.objects.get()
+        binding_cookie_name = f"eathub_guest_oauth_binding_{transaction_record.pk}"
+        binding_cookie = get_response.cookies[binding_cookie_name].value
+        csrf_cookie = get_response.cookies["csrftoken"].value
+        csrf_token = re.search(
+            r'name="csrfmiddlewaretoken" value="([^"]+)"',
+            get_response.content.decode("utf-8"),
+        ).group(1)
+
+        approval_request = self.factory.post(
+            "/oauth/authorize/",
+            data=urlencode({
+                "transaction_id": str(transaction_record.pk),
+                "state": state,
+                "handoff_code": resolved.handoff_code,
+                "csrfmiddlewaretoken": csrf_token,
+            }),
+            content_type="application/x-www-form-urlencoded",
+            secure=True,
+            HTTP_HOST="testserver",
+            HTTP_REFERER="https://testserver/oauth/authorize/",
+        )
+        approval_request.COOKIES[binding_cookie_name] = binding_cookie
+        approval_request.COOKIES["csrftoken"] = csrf_cookie
+        approval_response = authorize(approval_request)
+
+        self.assertEqual(approval_response.status_code, 302)
+        self.assertNotIn(resolved.handoff_code, approval_response["Location"])
+        self.assertIn("existing=value", approval_response["Location"])
+        self.assertIn("state=" + state, approval_response["Location"])
+
+        code_record = GuestOAuthAuthorizationCode.objects.get(
+            authorization_transaction=transaction_record
+        )
+        self.assertIsNotNone(transaction_record.__class__.objects.get(
+            pk=transaction_record.pk
+        ).approved_at)
+
+        token_view = create_guest_token_view(
+            registered_clients=self.registry,
+            issuer_config=self.issuer_config,
+            rate_limit_check=lambda _request, _action: True,
+        )
+        token_response = token_view(self.factory.post(
+            "/oauth/token/",
+            data=urlencode({
+                "grant_type": "authorization_code",
+                "code": re.search(r"[?&]code=([^&]+)", approval_response["Location"]).group(1),
+                "client_id": self.client_id,
+                "redirect_uri": self.redirect_uri,
+                "code_verifier": verifier,
+            }),
+            content_type="application/x-www-form-urlencoded",
+        ))
+        self.assertEqual(token_response.status_code, 200)
+        token_payload = json.loads(token_response.content)
+        self.assertEqual(set(token_payload), {"access_token", "token_type", "expires_in"})
+        self.assertEqual(token_payload["token_type"], "Bearer")
+        self.assertTrue(token_payload["access_token"])
+
+        code_record.refresh_from_db()
+        session = TableSession.objects.get(pk=resolved.table_session_id)
+        handoff = TableHandoffCode.objects.get(table_session=session)
+        transaction_record.refresh_from_db()
+        self.assertIsNotNone(code_record.consumed_at)
+        self.assertIsNotNone(transaction_record.completed_at)
+        self.assertIsNotNone(handoff.consumed_at)
+        self.assertIsNotNone(session.session_token_digest)
