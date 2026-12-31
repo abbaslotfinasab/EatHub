@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -67,7 +68,7 @@ class GuestOAuthHttpViewTests(TestCase):
         self.assertTrue(cookie["secure"])
         self.assertTrue(cookie["httponly"])
         self.assertEqual(cookie["samesite"], "Strict")
-        self.assertEqual(cookie["max-age"], 300)
+        self.assertEqual(cookie["max-age"], "300")
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
 
@@ -135,7 +136,7 @@ class GuestOAuthHttpViewTests(TestCase):
             content_type="application/x-www-form-urlencoded",
         ))
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json(), {"error": "invalid_grant"})
+        self.assertEqual(json.loads(response.content), {"error": "invalid_grant"})
 
     @patch("mcp_oauth_server.guest_http_views.issue_guest_access_token_from_authorization_code")
     def test_token_endpoint_returns_only_access_token_fields(self, issue):
