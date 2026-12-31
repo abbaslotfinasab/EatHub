@@ -161,7 +161,7 @@ class GuestOAuthHttpViewTests(TestCase):
             content_type="application/x-www-form-urlencoded",
         ))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {
+        self.assertEqual(json.loads(response.content), {
             "access_token": "signed-guest-jwt",
             "token_type": "Bearer",
             "expires_in": 180,
