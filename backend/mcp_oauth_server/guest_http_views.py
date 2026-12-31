@@ -6,7 +6,7 @@ authorization code and never returns a table-session bearer or refresh token.
 """
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from html import escape
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -33,6 +33,20 @@ _AUTH_QUERY_FIELDS = frozenset({
 })
 _APPROVAL_FIELDS = frozenset({"transaction_id", "state", "handoff_code"})
 _TOKEN_FIELDS = frozenset({"grant_type", "code", "client_id", "redirect_uri", "code_verifier"})
+
+
+def _rate_limit_allows(check: Callable, request: HttpRequest, action: str) -> bool:
+    """Fail closed if the explicitly injected host rate limiter errors or blocks."""
+    try:
+        return check(request, action) is True
+    except Exception:
+        return False
+
+
+def _rate_limited_response() -> HttpResponse:
+    response = _no_store(HttpResponse("Request temporarily unavailable.", status=429))
+    response["Retry-After"] = "60"
+    return response
 
 
 def _no_store(response: HttpResponse) -> HttpResponse:
@@ -78,6 +92,7 @@ def create_guest_authorization_view(
     *,
     registered_clients: Mapping[str, Collection[str]],
     expected_resource: str,
+    rate_limit_check: Callable[[HttpRequest, str], bool],
     cookie_path: str = "/oauth/authorize/",
 ):
     """Create an isolated same-origin authorize/approval view from trusted inputs."""
@@ -86,6 +101,7 @@ def create_guest_authorization_view(
         or not registered_clients
         or not isinstance(expected_resource, str)
         or not expected_resource.startswith("https://")
+        or not callable(rate_limit_check)
         or not isinstance(cookie_path, str)
         or not cookie_path.startswith("/")
         or "?" in cookie_path
@@ -95,6 +111,10 @@ def create_guest_authorization_view(
 
     @csrf_protect
     def authorization_view(request: HttpRequest) -> HttpResponse:
+        if request.method in {"GET", "POST"} and not _rate_limit_allows(
+            rate_limit_check, request, "guest_oauth_authorize" if request.method == "GET" else "guest_oauth_approve",
+        ):
+            return _rate_limited_response()
         if request.method == "GET":
             if len(request.META.get("QUERY_STRING", "")) > _MAX_REQUEST_BYTES:
                 return _no_store(HttpResponse("Authorization request unavailable.", status=400))
@@ -221,18 +241,22 @@ def create_guest_token_view(
     *,
     registered_clients: Mapping[str, Collection[str]],
     issuer_config: IssuerConfig,
+    rate_limit_check: Callable[[HttpRequest, str], bool],
 ):
     """Create a POST-only public-client token endpoint with explicit dependencies."""
     if (
         not isinstance(registered_clients, Mapping)
         or not registered_clients
         or not isinstance(issuer_config, IssuerConfig)
+        or not callable(rate_limit_check)
     ):
         raise ValueError("Trusted Guest OAuth token dependencies are invalid.")
     allowed_client_ids = frozenset(registered_clients.keys())
 
     @csrf_exempt
     def token_view(request: HttpRequest) -> HttpResponse:
+        if not _rate_limit_allows(rate_limit_check, request, "guest_oauth_token"):
+            return _rate_limited_response()
         if request.method != "POST":
             response = _no_store(JsonResponse({"error": "invalid_request"}, status=405))
             response["Allow"] = "POST"
