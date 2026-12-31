@@ -7,7 +7,7 @@ factory only returns URLPattern objects; the host must explicitly mount them.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
-from typing import Any
+from urllib.parse import urlsplit
 
 from django.urls import URLPattern
 
@@ -45,11 +45,24 @@ def build_eathub_multi_issuer_oauth_urlpatterns(
     Guest continues to use the first-party browser-bound adapters.
     """
     _require_distinct_issuers(member_issuer_config, guest_issuer_config)
-    if not isinstance(authorization_endpoint_origin, str):
+    if not isinstance(authorization_endpoint_origin, str) or authorization_endpoint_origin != authorization_endpoint_origin.strip():
         raise TypeError("An explicit HTTPS authorization endpoint origin is required.")
-    origin = authorization_endpoint_origin.rstrip("/")
-    if not origin.startswith("https://") or "?" in origin or "#" in origin:
-        raise ValueError("The OAuth endpoint origin must be an absolute HTTPS origin.")
+    parsed_origin = urlsplit(authorization_endpoint_origin)
+    try:
+        port = parsed_origin.port
+    except ValueError as exc:
+        raise ValueError("The OAuth endpoint origin contains an invalid port.") from exc
+    if (
+        parsed_origin.scheme != "https"
+        or not parsed_origin.hostname
+        or parsed_origin.username is not None
+        or parsed_origin.password is not None
+        or parsed_origin.path not in ("", "/")
+        or parsed_origin.query
+        or parsed_origin.fragment
+    ):
+        raise ValueError("The OAuth endpoint origin must be an absolute HTTPS origin without a path.")
+    origin = f"https://{parsed_origin.netloc}"
 
     member_prefix = "member"
     guest_prefix = "guest"
