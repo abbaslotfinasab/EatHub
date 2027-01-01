@@ -1,4 +1,4 @@
-"""Single EatHub MCP capability catalog and trust-domain composition.
+""""Single EatHub MCP capability catalog and trust-domain composition.
 
 This is the only catalog composition root for the implemented account,
 business, membership, order-read and guest-menu capabilities. Domain modules
@@ -33,11 +33,8 @@ from accounts.capabilities.invitations import (
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import Availability, ConfirmationMode
 from mcp_runtime.guest_issuance import GUEST_MENU_SCOPE
-from mcp_sdk_spike.token_validation_contract import (
-    OAuthScopePolicy,
-    OAuthScopeRequirement,
-)
-from mcp_sdk_spike.trust_domain_registry import (
+from mcp_runtime.token_contract import OAuthScopePolicy, OAuthScopeRequirement
+from mcp_runtime.trust_domain_registry import (
     CapabilityTrustDomain,
     CapabilityTrustDomainRegistry,
 )
