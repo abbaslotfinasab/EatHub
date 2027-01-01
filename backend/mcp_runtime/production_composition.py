@@ -15,10 +15,10 @@ from capabilities.schema_validation import SchemaValidator
 from capabilities.types import Availability
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
-from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
+from mcp_runtime.principal_context import McpPrincipalContextResolver
 from mcp_runtime.token_contract import OAuthScopePolicy
-from mcp_sdk_spike.guest_session_context import ActiveTableSessionLookup
-from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
+from mcp_runtime.guest_session_context import ActiveTableSessionLookup
+from mcp_runtime.trust_domain_registry import CapabilityTrustDomainRegistry
 
 
 _REQUIRED_DISPATCHER_PORTS = (
