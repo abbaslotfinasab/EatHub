@@ -118,6 +118,51 @@ AUTHENTICATION_BACKENDS = [
     "accounts.backends.EmailOrPhoneBackend",
 ]
 
+# First-party Member OAuth Toolkit configuration. Credentials, client policy and
+# signing-key identifiers are supplied by the deployment secret/config manager.
+# Empty client policy and disabled signing make this safe by default.
+def _json_object_env(name):
+    try:
+        value = json.loads(os.getenv(name, "{}"))
+    except json.JSONDecodeError as exc:
+        from django.core.exceptions import ImproperlyConfigured
+        raise ImproperlyConfigured(f"{name} must contain valid JSON.") from exc
+    if not isinstance(value, dict):
+        from django.core.exceptions import ImproperlyConfigured
+        raise ImproperlyConfigured(f"{name} must contain a JSON object.")
+    return value
+
+
+MCP_OAUTH_CLIENT_ENABLED = _json_object_env("MCP_OAUTH_CLIENT_ENABLED_JSON")
+MCP_OAUTH_CLIENT_SCOPE_POLICY = _json_object_env("MCP_OAUTH_CLIENT_SCOPE_POLICY_JSON")
+MCP_OAUTH_JWT_ISSUER = os.getenv("MCP_OAUTH_JWT_ISSUER", "")
+MCP_OAUTH_JWT_RESOURCE_AUDIENCE = os.getenv("MCP_OAUTH_JWT_RESOURCE_AUDIENCE", "")
+MCP_OAUTH_JWT_KEY_ID = os.getenv("MCP_OAUTH_JWT_KEY_ID", "")
+MCP_OAUTH_PERSISTED_SIGNING_ENABLED = _env_bool("MCP_OAUTH_PERSISTED_SIGNING_ENABLED", default=False)
+
+OAUTH2_PROVIDER = {
+    "SCOPES": {
+        "eathub:mcp:read": "Read public EatHub restaurant and menu information.",
+        "business:create": "Create a business owned by the authenticated account.",
+        "business:profile:update": "Update the authenticated tenant's business profile.",
+        "employees:deactivate": "Deactivate an employee membership in the authenticated business.",
+    },
+    "SCOPES_BACKEND_CLASS": "mcp_oauth_server.member_scopes.EatHubClientScopes",
+    "OAUTH2_VALIDATOR_CLASS": "mcp_oauth_server.member_oauth.EatHubMemberJWTValidator",
+    "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
+    "ALLOW_URI_WILDCARDS": False,
+    "PKCE_REQUIRED": True,
+    "COMPLIANT_BCP_RFC9700_PKCE_METHOD": True,
+    "COMPLIANT_BCP_RFC9700_PKCE_REQUIRED": True,
+    "ROTATE_REFRESH_TOKEN": True,
+    "REFRESH_TOKEN_REUSE_PROTECTION": True,
+    "COMPLIANT_BCP_RFC9700_REFRESH_TOKEN": True,
+    "COMPLIANT_BCP_RFC9700_TOKEN_STORAGE": True,
+    "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
+    "ACCESS_TOKEN_EXPIRE_SECONDS": 900,
+}
+
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
