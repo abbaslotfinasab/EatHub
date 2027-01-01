@@ -25,11 +25,8 @@ from mcp.types import (
 from capabilities.dispatcher import CapabilityDispatcher
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
-from mcp_sdk_spike.token_validation_contract import (
-    AccessTokenValidationError,
-    OAuthScopeDeniedError,
-    OAuthScopePolicy,
-)
+from mcp_sdk_spike.token_validation_contract import AccessTokenValidationError
+from mcp_runtime.token_contract import OAuthScopeDeniedError, OAuthScopePolicy
 
 if TYPE_CHECKING:
     from capabilities.confirmation_coordinator import ConfirmationCoordinator
