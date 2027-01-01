@@ -1,4 +1,4 @@
-""""Single EatHub MCP capability catalog and trust-domain composition.
+"""Single EatHub MCP capability catalog and trust-domain composition.
 
 This is the only catalog composition root for the implemented account,
 business, membership, order-read and guest-menu capabilities. Domain modules
