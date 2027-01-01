@@ -29,7 +29,11 @@ from mcp_sdk_spike.token_validation_contract import (
     AccessTokenValidationError,
     OAuthScopeDeniedError as LegacyOAuthScopeDeniedError,
 )
-from mcp_runtime.token_contract import OAuthScopeDeniedError, OAuthScopePolicy
+from mcp_runtime.token_contract import (
+    AccessTokenValidationError as RuntimeAccessTokenValidationError,
+    OAuthScopeDeniedError,
+    OAuthScopePolicy,
+)
 
 if TYPE_CHECKING:
     from capabilities.confirmation_coordinator import ConfirmationCoordinator
@@ -396,7 +400,7 @@ class McpCapabilityAdapter:
                 structured_content=dict(result.data),
                 is_error=False,
             )
-        except (PermissionError, AccessTokenValidationError):
+        except (PermissionError, AccessTokenValidationError, RuntimeAccessTokenValidationError):
             correlation_id = (
                 execution_context.correlation_id
                 if "execution_context" in locals()
