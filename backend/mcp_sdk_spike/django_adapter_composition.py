@@ -18,6 +18,7 @@ from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_sdk_spike.capability_adapter import McpCapabilityAdapter
 from mcp_sdk_spike.composition import build_trusted_mcp_context_factory
+from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
 from mcp_sdk_spike.token_validation_contract import (
     OAuthAccessTokenValidator,
@@ -34,7 +35,8 @@ def build_django_mcp_capability_adapter(
     expected_issuer: str,
     expected_audience: str,
     allowed_client_ids: frozenset[str],
-    disclosure_purpose: str,
+    disclosure_purpose: str | None = None,
+    trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
     oauth_scope_policy: OAuthScopePolicy,
     publication_allowlist: Mapping[str, tuple[str, str]],
     rate_limiter=None,
@@ -48,6 +50,7 @@ def build_django_mcp_capability_adapter(
         expected_audience=expected_audience,
         allowed_client_ids=allowed_client_ids,
         disclosure_purpose=disclosure_purpose,
+        trust_domains=trust_domain_registry,
     )
     dispatcher = build_django_capability_dispatcher(
         registry=registry,
@@ -242,6 +245,89 @@ def build_restaurant_member_order_status_update_mcp_capability_adapter(
         disclosure_purpose="restaurant_order_management",
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=RESTAURANT_MEMBER_ORDER_STATUS_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+        confirmation_coordinator=coordinator,
+    )
+
+
+RESTAURANT_MEMBER_ORDER_CANCEL_PUBLICATION_ALLOWLIST = {
+    "orders.cancel": ("orders.cancel", "1.0.0"),
+}
+
+
+def build_restaurant_member_order_cancel_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    oauth_scope_policy: OAuthScopePolicy,
+    confirmation_public_base_url: str,
+    rate_limiter=None,
+):
+    """Compose the dedicated unpaid-order cancellation tool for test/staging use."""
+    from products.capabilities.orders_cancel import (
+        build_restaurant_member_order_cancel_registry,
+    )
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
+
+    coordinator = ConfirmationCoordinator(public_base_url=confirmation_public_base_url)
+    return build_django_mcp_capability_adapter(
+        registry=build_restaurant_member_order_cancel_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose="restaurant_order_management",
+        oauth_scope_policy=oauth_scope_policy,
+        publication_allowlist=RESTAURANT_MEMBER_ORDER_CANCEL_PUBLICATION_ALLOWLIST,
+        rate_limiter=rate_limiter,
+        confirmation_coordinator=coordinator,
+    )
+
+
+RESTAURANT_MEMBER_ORDER_REFUND_PUBLICATION_ALLOWLIST = {
+    "orders.refund": ("orders.refund", "1.0.0"),
+}
+
+
+def build_restaurant_member_order_refund_mcp_capability_adapter(
+    *,
+    token_validator: OAuthAccessTokenValidator,
+    principal_resolver: McpPrincipalContextResolver,
+    expected_issuer: str,
+    expected_audience: str,
+    allowed_client_ids: frozenset[str],
+    confirmation_public_base_url: str,
+    rate_limiter=None,
+):
+    """Compose the full-refund capability for an explicitly configured MCP boundary."""
+    from products.capabilities.orders_refund import (
+        build_restaurant_member_order_refund_registry,
+    )
+    from capabilities.confirmation_coordinator import ConfirmationCoordinator
+
+    scope_policy = OAuthScopePolicy((
+        OAuthScopeRequirement(
+            capability_id="orders.refund",
+            required_scopes=frozenset({"eathub:orders:write"}),
+        ),
+    ))
+    coordinator = ConfirmationCoordinator(
+        public_base_url=confirmation_public_base_url,
+    )
+    return build_django_mcp_capability_adapter(
+        registry=build_restaurant_member_order_refund_registry(),
+        token_validator=token_validator,
+        principal_resolver=principal_resolver,
+        expected_issuer=expected_issuer,
+        expected_audience=expected_audience,
+        allowed_client_ids=allowed_client_ids,
+        disclosure_purpose="restaurant_order_management",
+        oauth_scope_policy=scope_policy,
+        publication_allowlist=RESTAURANT_MEMBER_ORDER_REFUND_PUBLICATION_ALLOWLIST,
         rate_limiter=rate_limiter,
         confirmation_coordinator=coordinator,
     )

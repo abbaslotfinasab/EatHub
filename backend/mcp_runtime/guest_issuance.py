@@ -1,9 +1,8 @@
-"""Provider-neutral claims contract for short-lived TableSession guest tokens.
+"""Constrained TableSession guest-token claims and canonical signing primitive.
 
-This module never signs tokens, consumes handoffs, imports an OAuth provider,
-or exposes an HTTP endpoint. It turns the minimal trusted handoff binding into
-a constrained claims value that a separately reviewed provider adapter may
-sign.
+This module does not consume handoffs, import an OAuth provider, or expose an
+HTTP endpoint. Callers must supply the trusted handoff binding and an active
+persisted SigningKey resolved by the application composition layer.
 """
 from __future__ import annotations
 
@@ -13,7 +12,12 @@ from typing import Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-import jwt
+from mcp_oauth_server.signing import (
+    SigningConfigurationError,
+    SigningKey,
+    build_jwks,
+    sign_access_token,
+)
 
 
 GUEST_MENU_SCOPE = "eathub:menu:search"
@@ -184,27 +188,18 @@ def build_guest_access_token_claims(
 def sign_guest_access_token(
     claims: GuestAccessTokenClaims,
     *,
-    private_key_pem: str,
-    key_id: str,
+    signing_key: SigningKey,
 ) -> str:
-    """Sign only the constrained guest claims using an explicitly identified RS256 key.
+    """Sign constrained guest claims with the canonical first-party key type.
 
-    This is a provider-neutral signing primitive, not an endpoint or key
-    management system. Callers must load the private key from a secret store;
-    the key ID must identify the matching public key in the issuer's JWKS.
+    The caller must resolve the active key through the persisted signing-key
+    adapter. This function accepts no PEM, environment value, or client input;
+    it is a signing primitive, not an endpoint or key-management system.
     """
     if not isinstance(claims, GuestAccessTokenClaims):
         raise GuestTokenIssuanceError("A validated guest claims object is required.")
-    if not isinstance(private_key_pem, str) or not private_key_pem.strip():
-        raise GuestTokenIssuanceError("Guest token signing key is unavailable.")
-    if (
-        not isinstance(key_id, str)
-        or not key_id
-        or key_id != key_id.strip()
-        or len(key_id) > 256
-        or any(character.isspace() or ord(character) < 32 for character in key_id)
-    ):
-        raise GuestTokenIssuanceError("Guest token signing key ID is invalid.")
+    if not isinstance(signing_key, SigningKey):
+        raise GuestTokenIssuanceError("A validated persisted signing key is required.")
 
     issued_at = int(claims.issued_at.timestamp())
     expires_at = int(claims.expires_at.timestamp())
@@ -224,11 +219,15 @@ def sign_guest_access_token(
         "scope": " ".join(sorted(claims.scopes)),
     }
     try:
-        return jwt.encode(
+        # Validate key ID and public projection before allowing it to sign.
+        build_jwks((signing_key,))
+        return sign_access_token(
             payload,
-            private_key_pem,
-            algorithm="RS256",
-            headers={"typ": "at+jwt", "kid": key_id},
+            signing_key,
+            issuer=claims.issuer,
+            resource_audience=claims.audience,
+            max_lifetime_seconds=MAX_ALLOWED_LIFETIME_SECONDS,
+            now=issued_at,
         )
-    except (jwt.PyJWTError, TypeError, ValueError) as exc:
-        raise GuestTokenIssuanceError("Guest token signing failed.") from exc
+    except SigningConfigurationError as exc:
+        raise GuestTokenIssuanceError("Guest token signing policy rejected the key or claims.") from exc

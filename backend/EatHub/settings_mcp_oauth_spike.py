@@ -6,16 +6,19 @@ register OAuth routes in the deployed application.
 
 from .settings import *  # noqa: F403
 
-INSTALLED_APPS = [*INSTALLED_APPS, "oauth2_provider"]  # noqa: F405
+# oauth2_provider is registered by the shared settings module so the isolated
+# compatibility environment exercises the same installed application set.
 ROOT_URLCONF = "EatHub.urls_mcp_oauth_spike"
 ALLOWED_HOSTS = [*ALLOWED_HOSTS, "testserver"]  # noqa: F405
 
 OAUTH2_PROVIDER = {
-    # This issuer serves restaurant-member principals only. Guest menu
-    # access is minted by the separate TableSession-bound guest issuer, and
-    # write scopes stay unavailable until a reviewed write capability exists.
+    # Member write grants are capability-specific and separately constrained
+    # by each client's trusted scope policy. Guest menu access uses its own issuer.
     "SCOPES": {
         "eathub:mcp:read": "Read public EatHub restaurant and menu information.",
+        "business:create": "Create a business owned by the authenticated account.",
+        "business:profile:update": "Update the authenticated tenant's business profile.",
+        "employees:deactivate": "Deactivate an employee membership in the authenticated business.",
     },
     "SCOPES_BACKEND_CLASS": "mcp_oauth_spike.scopes.EatHubClientScopes",
     "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],

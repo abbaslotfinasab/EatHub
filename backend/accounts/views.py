@@ -20,7 +20,10 @@ from accounts.application.me_read_model import MeBusinessAccessDeniedError
 from accounts.application.select_business import SelectedBusinessNotFoundError
 from accounts.application.business_inventory_settings import BusinessInventoryBusinessNotFoundError
 from accounts.application.get_business_profile import BusinessProfileNotFoundError as BusinessProfileReadNotFoundError
-from accounts.application.update_business_profile import BusinessProfileNotFoundError
+from accounts.application.update_business_profile import (
+    BusinessProfileAccessDeniedError,
+    BusinessProfileNotFoundError,
+)
 from accounts.application.update_user_profile import (
     UserProfileNotFoundError,
     UserProfileNumberAlreadyInUseError,
@@ -251,13 +254,16 @@ class BusinessCreateAPIView(APIView):
             number=serializer.validated_data.get("number", ""),
             address=serializer.validated_data.get("address", ""),
             logo=serializer.validated_data.get("logo"),
+            default_currency=serializer.validated_data["default_currency"],
         )
         return Response({
             "id": business.business_id,
             "name": business.business_name,
+            "default_currency": serializer.validated_data["default_currency"],
             "active_business": {
                 "id": business.business_id,
                 "name": business.business_name,
+                "default_currency": serializer.validated_data["default_currency"],
                 "role": "owner",
             },
         })
@@ -293,13 +299,18 @@ class BusinessProfileAPIView(ApplicationTenantAPIView):
             update_kwargs["number"] = changes["number"]
         if "address" in changes:
             update_kwargs["address"] = changes["address"]
+        if "default_currency" in changes:
+            update_kwargs["default_currency"] = changes["default_currency"]
         if "logo" in changes:
             update_kwargs["logo_path"] = changes["logo"] or None
         try:
             update_business_profile().execute(
+                actor_id=request.user.pk,
                 business_id=request.business_id,
                 **update_kwargs,
             )
+        except BusinessProfileAccessDeniedError:
+            raise PermissionDenied("Only an active business owner can update business details.")
         except BusinessProfileNotFoundError:
             raise NotFound("Business not found.")
 

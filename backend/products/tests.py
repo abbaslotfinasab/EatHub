@@ -45,7 +45,7 @@ class OrderListPaginationTests(APITestCase):
             name="Other Orders Pagination User",
             number="7002",
         )
-        self.business = Business.objects.create(name="Orders Business")
+        self.business = Business.objects.create(name="Orders Business", default_currency="GBP")
         self.other_business = Business.objects.create(name="Other Orders Business")
         role = Role.objects.create(
             business=self.business,
@@ -454,6 +454,7 @@ class OrderFinancialAuthorizationAndRefundApiTests(APITestCase):
             order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
             total_amount=Decimal("25.50"),
+            currency="USD",
         )
 
     def user_for(self, role_code, business=None):
@@ -620,6 +621,7 @@ class OrderFinancialAuthorizationAndRefundApiTests(APITestCase):
                     payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
                     payment_status=Order.PaymentStatus.PENDING,
                     total_amount=Decimal("25.50"),
+                    currency="USD",
                 )
                 self.client.force_authenticate(user)
                 paid = self.client.patch(
@@ -1130,6 +1132,7 @@ class OrderRefundPostgresConcurrencyTests(TransactionTestCase):
             payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
             payment_status=Order.PaymentStatus.PENDING,
             total_amount=Decimal("25.50"),
+            currency="USD",
         )
         self.user = User.objects.create_user(
             email="concurrent-refund@example.com",
@@ -1206,6 +1209,7 @@ class OrderWalletPaymentTests(TestCase):
             order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CUSTOMER_ACCOUNT,
             total_amount=Decimal("25.50"),
+            currency="USD",
         )
 
     def update(self, status=None, **kwargs):
@@ -1823,12 +1827,18 @@ class OrderWalletPaymentTests(TestCase):
             initial_activity_count,
         )
 
-    def test_cancelling_paid_wallet_order_preserves_settlement_until_refunded(self):
+    def test_cancelling_paid_wallet_order_is_blocked_until_refunded(self):
         self.update(payment_status=Order.PaymentStatus.PAID)
-        self.update(status=Order.Status.CANCELLED)
+        original_status = self.order.status
+        with self.assertRaisesRegex(
+            ValidationError,
+            "Paid orders cannot be cancelled until a valid refund",
+        ):
+            self.update(status=Order.Status.CANCELLED)
         self.order.refresh_from_db()
         self.account.refresh_from_db()
-        self.assertEqual(self.order.status, Order.Status.CANCELLED)
+        self.assertEqual(self.order.status, original_status)
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.PAID)
         self.assertEqual(self.account.balance, Decimal("74.50"))
         self.assertEqual(CustomerTransaction.objects.filter(order=self.order).count(), 1)
 
@@ -2284,18 +2294,19 @@ class OrderWalletPaymentTests(TestCase):
             )
             order.status = Order.Status.READY
             order.save(update_fields=("status",))
-            OrderService.update_status(
-                business=self.business,
-                order_id=order.id,
-                payment_status=Order.PaymentStatus.PAID,
-            )
+            with self.assertRaises(ValidationError):
+                OrderService.update_status(
+                    business=self.business,
+                    order_id=order.id,
+                    payment_status=Order.PaymentStatus.PAID,
+                )
             OrderService.update_status(
                 business=self.business,
                 order_id=order.id,
                 status=Order.Status.COMPLETED,
             )
             order.refresh_from_db()
-            self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
+            self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
             self.assertFalse(CustomerTransaction.objects.filter(order=order).exists())
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, Decimal("100.00"))
@@ -2472,7 +2483,7 @@ class WalletRefundMigrationTests(TestCase):
 
 class OrderCreationValidationRegressionTests(TestCase):
     def setUp(self):
-        self.business = Business.objects.create(name="Order Creation Validation Business")
+        self.business = Business.objects.create(name="Order Creation Validation Business", default_currency="GBP")
         self.menu = Menu.objects.create(
             business=self.business,
             name="Regression Menu",
@@ -2548,7 +2559,7 @@ class OrderCreationPostgresConcurrencyTests(TransactionTestCase):
     """Verify concurrent retries for one create intent persist one order."""
 
     def setUp(self):
-        self.business = Business.objects.create(name="Concurrent Order Creation Business")
+        self.business = Business.objects.create(name="Concurrent Order Creation Business", default_currency="GBP")
         self.menu = Menu.objects.create(
             business=self.business, name="Concurrent Menu", category="Test"
         )
@@ -3210,7 +3221,7 @@ class OrderCatalogProductSnapshotTests(TestCase):
     def setUp(self):
         from catalog.models import Product
 
-        self.business = Business.objects.create(name="Order Catalog Snapshot Business")
+        self.business = Business.objects.create(name="Order Catalog Snapshot Business", default_currency="GBP")
         self.menu = Menu.objects.create(
             business=self.business,
             name="Snapshot Menu",

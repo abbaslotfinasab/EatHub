@@ -30,6 +30,7 @@ from mcp_sdk_spike.token_validation_contract import (
     ValidatedAccessToken as SdkValidatedAccessToken,
 )
 from mcp_sdk_spike.trusted_context_factory import McpOAuthTrustedContextFactory
+from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
 
 
 class _McpSdkTokenValidatorAdapter:
@@ -87,6 +88,7 @@ def build_configured_trusted_mcp_context_factory(
     principal_resolver: McpPrincipalContextResolver,
     dot_activity_checker: Any | None = None,
     session_lookup: ActiveTableSessionLookup | None = None,
+    trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
 ) -> McpOAuthTrustedContextFactory:
     """Compose the complete token-to-principal trust boundary from trusted inputs."""
     if not isinstance(runtime_config, McpRuntimeConfig) or runtime_config.enabled is not True:
@@ -95,6 +97,8 @@ def build_configured_trusted_mcp_context_factory(
         raise ValueError("A non-empty fixed issuer-validator mapping is required.")
     if not isinstance(guest_issuers, frozenset):
         raise ValueError("Guest issuers must be supplied as an explicit frozenset.")
+    if guest_issuers != runtime_config.guest_issuers:
+        raise ValueError("Guest issuer validators must exactly match the runtime-configured guest issuer allow-list.")
 
     validators = dict(validators_by_issuer)
     if runtime_config.issuer not in validators:
@@ -126,11 +130,16 @@ def build_configured_trusted_mcp_context_factory(
         principal_resolver=principal_resolver,
         trusted_issuers=frozenset(validators),
         expected_audience=runtime_config.audience,
-        allowed_client_ids=runtime_config.allowed_client_ids,
+        allowed_client_ids_by_issuer=runtime_config.allowed_client_ids_by_issuer,
         guest_context_resolver=GuestTableSessionContextResolver(
             session_lookup=session_lookup or DjangoTableSessionLookup(),
         ),
     )
+    if trust_domain_registry is not None:
+        return McpOAuthTrustedContextFactory(
+            authenticator=authenticator,
+            trust_domains=trust_domain_registry,
+        )
     return McpOAuthTrustedContextFactory(
         authenticator=authenticator,
         disclosure_purpose=runtime_config.disclosure_purpose,
@@ -150,6 +159,8 @@ def build_configured_mcp_capability_adapter(
     publication_allowlist: Mapping[str, tuple[str, str]],
     dot_activity_checker: Any | None = None,
     session_lookup: ActiveTableSessionLookup | None = None,
+    trust_domain_registry: CapabilityTrustDomainRegistry | None = None,
+    confirmation_coordinator=None,
 ) -> McpCapabilityAdapter:
     """Compose the trusted auth boundary with the canonical MCP Dispatcher adapter.
 
@@ -157,8 +168,6 @@ def build_configured_mcp_capability_adapter(
     are explicit dependencies. This function never silently supplies permissive
     infrastructure or activates an HTTP transport.
     """
-    # Published and dispatched definitions must come from the exact same registry.
-    # Otherwise list_tools could advertise one capability while Dispatcher resolves another.
     if getattr(dispatcher, "_registry", None) is not registry:
         raise ValueError("The MCP adapter and Dispatcher must share the exact capability registry.")
 
@@ -169,6 +178,7 @@ def build_configured_mcp_capability_adapter(
         principal_resolver=principal_resolver,
         dot_activity_checker=dot_activity_checker,
         session_lookup=session_lookup,
+        trust_domain_registry=trust_domain_registry,
     )
     return McpCapabilityAdapter(
         registry=registry,
@@ -177,4 +187,5 @@ def build_configured_mcp_capability_adapter(
         schema_validator=schema_validator,
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=publication_allowlist,
+        confirmation_coordinator=confirmation_coordinator,
     )

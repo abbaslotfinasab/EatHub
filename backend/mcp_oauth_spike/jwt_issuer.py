@@ -5,6 +5,7 @@ checksum-only persistence, refresh rotation, and revocation. Signing is routed
 through the shared first-party issuer's strict claim-validation boundary.
 This module is deliberately not imported by production settings.
 """
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -13,6 +14,7 @@ from django.conf import settings
 from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauthlib.oauth2.rfc6749.errors import FatalClientError
 
+from mcp_oauth_server.config import IssuerConfigurationError, load_persisted_issuer_config
 from mcp_oauth_server.signing import (
     SigningConfigurationError,
     build_jwks,
@@ -24,9 +26,15 @@ from mcp_oauth_server.persisted_keys import (
 )
 
 
-# This issuer is intentionally member-only. Guest TableSession tokens use
-# their separate constrained issuer; no write capability is currently approved.
-MEMBER_ALLOWED_SCOPES = frozenset({"eathub:mcp:read"})
+# This issuer is intentionally member-only. Each write scope is capability-
+# specific and still requires explicit per-client provisioning; generic write
+# and guest scopes remain forbidden.
+MEMBER_ALLOWED_SCOPES = frozenset({
+    "eathub:mcp:read",
+    "business:create",
+    "business:profile:update",
+    "employees:deactivate",
+})
 
 
 def _https_uri(value, label):
@@ -88,9 +96,9 @@ def issue_member_access_token(token, request, *, now=None):
     if (
         not isinstance(scope, str)
         or len(scope.split()) != 1
-        or frozenset(scope.split()) != MEMBER_ALLOWED_SCOPES
+        or scope not in MEMBER_ALLOWED_SCOPES
     ):
-        raise FatalClientError("The approved OAuth scope set is not permitted for a member.")
+        raise FatalClientError("The requested member OAuth scope is not permitted.")
 
     # Re-check the current client policy at signing time, including refresh.
     # A scope removed from a client must not survive merely because an older
@@ -109,10 +117,31 @@ def issue_member_access_token(token, request, *, now=None):
     )
     if audience != configured_audience:
         raise FatalClientError("The requested resource is not an approved EatHub audience.")
+    oauth2_provider_settings = getattr(settings, "OAUTH2_PROVIDER", {})
+    configured_lifetime = (
+        oauth2_provider_settings.get("ACCESS_TOKEN_EXPIRE_SECONDS", 900)
+        if isinstance(oauth2_provider_settings, Mapping)
+        else 900
+    )
+    try:
+        issuer_config = load_persisted_issuer_config(
+            {
+                "MCP_OAUTH_ISSUER": issuer,
+                "MCP_OAUTH_RESOURCE_AUDIENCE": configured_audience,
+                "MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS": configured_lifetime,
+                "MCP_OAUTH_SIGNING_KEY_ID": key_id,
+            },
+            key_loader=load_active_signing_key_from_store,
+        )
+    except IssuerConfigurationError as exc:
+        raise FatalClientError("The configured persisted OAuth issuer is unavailable.") from exc
+    if expires_in > issuer_config.access_token_lifetime_seconds:
+        raise FatalClientError("Access-token lifetime exceeds the configured issuer maximum.")
+
     issued_at = int((now or datetime.now(timezone.utc)).timestamp())
     claims = {
-        "iss": issuer,
-        "aud": audience,
+        "iss": issuer_config.issuer,
+        "aud": issuer_config.resource_audience,
         "sub": str(user.pk),
         "client_id": client.client_id,
         "principal_kind": "restaurant_member",
@@ -123,10 +152,13 @@ def issue_member_access_token(token, request, *, now=None):
         "token_use": "access",
     }
     try:
-        signing_key = load_active_signing_key_from_store(key_id=key_id)
         return sign_access_token(
-            claims, signing_key, issuer=issuer, resource_audience=audience,
-            max_lifetime_seconds=900, now=issued_at,
+            claims,
+            issuer_config.signing_key,
+            issuer=issuer_config.issuer,
+            resource_audience=issuer_config.resource_audience,
+            max_lifetime_seconds=issuer_config.access_token_lifetime_seconds,
+            now=issued_at,
         )
     except SigningConfigurationError as exc:
         raise FatalClientError("The configured access-token signing policy rejected issuance.") from exc

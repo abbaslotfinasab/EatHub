@@ -4,10 +4,12 @@ from django.conf import settings
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.core.validators import RegexValidator
 
 from core.models import BaseModel
 
 from accounts.models import Business, User
+from accounts.currency import validate_iso_4217_currency
 from customer.models import Customer
 
 
@@ -90,6 +92,11 @@ class Order(BaseModel):
         CUSTOMER_ACCOUNT = "customer_account"
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE)
+    # Null is reserved for historical orders; new orders snapshot Business.default_currency.
+    currency = models.CharField(
+        max_length=3, null=True, blank=True,
+        validators=[validate_iso_4217_currency],
+    )
     # Null means legacy order; otherwise this freezes inventory mode at confirmation.
     inventory_tracking_enabled = models.BooleanField(null=True, blank=True, default=None)
 
@@ -132,6 +139,13 @@ class Order(BaseModel):
     notes = models.TextField(null=True, blank=True)
     idempotency_key = models.UUIDField(null=True, blank=True)
     payload_fingerprint = models.CharField(max_length=64, null=True, blank=True)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous_currency = type(self).objects.filter(pk=self.pk).values_list("currency", flat=True).first()
+            if previous_currency != self.currency:
+                raise ValidationError("An order currency snapshot is immutable.")
+        return super().save(*args, **kwargs)
 
     class Meta:
         constraints = [
@@ -208,6 +222,13 @@ class OrderPaymentEvent(models.Model):
     from_total_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     to_total_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
+    # Typed, append-only in-person receipt evidence; null for non-receipt audit events.
+    amount_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    currency = models.CharField(max_length=3, null=True, blank=True)
+    source = models.CharField(max_length=16, null=True, blank=True)
+    reference = models.CharField(max_length=128, blank=True, default="")
+    idempotency_key = models.UUIDField(null=True, blank=True)
+    payload_fingerprint = models.CharField(max_length=64, null=True, blank=True)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="order_payment_events")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -215,6 +236,13 @@ class OrderPaymentEvent(models.Model):
         db_table = "order_payment_event"
         ordering = ("created_at", "pk")
         indexes = [models.Index(fields=("business", "order_id_snapshot", "created_at"), name="order_payment_evt_scope_ix")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("business", "idempotency_key"),
+                condition=models.Q(idempotency_key__isnull=False),
+                name="order_payment_evt_idem_uq",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         if self.pk:

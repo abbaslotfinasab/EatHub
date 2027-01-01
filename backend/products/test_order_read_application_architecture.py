@@ -63,7 +63,7 @@ class OrderReadApplicationTests(SimpleTestCase):
         dto = OrderRead(
             id=1, customer=None, table=None,
             business=BusinessRead(1, "Cafe", "cafe", None, None, ""),
-            order_type="takeaway", status="pending",
+            order_type="takeaway", currency="GBP", status="pending",
             inventory_tracking_enabled=None, payment_method="cash",
             payment_status="pending", subtotal=Decimal("1"),
             discount=Decimal("0"), tax=Decimal("0"),

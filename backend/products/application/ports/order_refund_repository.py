@@ -19,4 +19,7 @@ class OrderRefundRepository(Protocol):
         reference: str = "",
         amount: Decimal | None = None,
         confirm_external_refund: bool = False,
+        expected_refund_amount_minor: int | None = None,
+        expected_refund_currency: str | None = None,
+        expected_original_payment_event_id: int | None = None,
     ) -> OrderRefundResult: ...

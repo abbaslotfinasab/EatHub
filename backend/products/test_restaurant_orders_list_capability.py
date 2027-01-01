@@ -75,6 +75,7 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
         self.order = SimpleNamespace(
             id=77,
             order_type="dine_in",
+            currency="GBP",
             status="preparing",
             created_at=self.created,
             updated_at=self.updated,
@@ -115,6 +116,7 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
         self.assertEqual(result["results"][0], {
             "id": 77,
             "order_type": "dine_in",
+            "currency": "GBP",
             "status": "preparing",
             "created_at": self.created.isoformat(),
             "updated_at": self.updated.isoformat(),
@@ -136,6 +138,7 @@ class RestaurantOrdersListCapabilityUnitTests(SimpleTestCase):
         order = SimpleNamespace(
             id=78,
             order_type="takeaway",
+            currency=None,
             status="pending",
             created_at=self.created,
             updated_at=self.updated,

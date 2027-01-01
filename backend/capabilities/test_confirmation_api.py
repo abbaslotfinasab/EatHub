@@ -8,7 +8,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from accounts.tenant_context import BusinessAccessDenied
 from capabilities.models import ConfirmationChallenge
-from capabilities.types import ActorType, CapabilityError
+from capabilities.types import ActorType, CapabilityError, payload_digest
 
 
 LOCATOR = "a" * 43
@@ -30,6 +30,7 @@ class ConfirmationChallengeAPIViewTests(APITestCase):
             capability_version="1.0.0",
             operation_summary={"title": "Update order", "status": "ready"},
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             approved_at=timezone.now(),
         )
@@ -149,6 +150,7 @@ class ConfirmedChallengeExecutionCompositionTests(APITestCase):
         self.tenant = TenantContext(business_id="7")
         self.challenge = SimpleNamespace(
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             capability_id="orders.update_status",
             capability_version="1.0.0",
@@ -188,6 +190,40 @@ class ConfirmedChallengeExecutionCompositionTests(APITestCase):
         self.assertEqual(kwargs["context"].tenant, self.tenant)
         self.assertEqual(kwargs["context"].disclosure_purpose, "restaurant_order_management")
 
+    @patch("capabilities.confirmation_execution.DjangoConfirmationExecutor")
+    @patch("capabilities.django_composition.build_django_capability_dispatcher")
+    @patch("accounts.capabilities.business_menu_mutations.build_business_menu_mutation_capability_registry")
+    def test_menu_mutation_uses_exact_registry_and_menu_disclosure_purpose(
+        self, registry_builder, dispatcher_builder, executor_class,
+    ):
+        self.challenge.capability_id = "menus.create"
+        self.challenge.execution_payload = {
+            "name": "Lunch",
+            "category": "Food",
+            "items": [{"name": "Soup", "price": 8.5}],
+        }
+        self.challenge.capability_version = "1.0.0"
+        registry = object()
+        dispatcher = object()
+        registry_builder.return_value = registry
+        dispatcher_builder.return_value = dispatcher
+        executor_class.return_value.execute.return_value = SimpleNamespace(data={"status": "created", "id": 71})
+
+        result = self.execute(
+            locator=LOCATOR,
+            challenge=self.challenge,
+            actor=self.actor,
+            tenant=self.tenant,
+        )
+
+        self.assertEqual(result.data, {"status": "created", "id": 71})
+        registry_builder.assert_called_once_with()
+        dispatcher_builder.assert_called_once_with(registry=registry)
+        kwargs = executor_class.return_value.execute.call_args.kwargs
+        self.assertEqual(kwargs["capability_id"], "menus.create")
+        self.assertEqual(kwargs["input_data"], self.challenge.execution_payload)
+        self.assertEqual(kwargs["context"].disclosure_purpose, "business_menu_management")
+
     @patch("capabilities.django_composition.build_django_capability_dispatcher")
     def test_unsupported_or_missing_server_payload_fails_closed(self, dispatcher_builder):
         self.challenge.execution_payload = None
@@ -215,7 +251,7 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         self.url = f"/api/capability-confirmations/{self.locator}/result/"
         self.challenge = SimpleNamespace(
             actor_id="42",
-            business_id="business-7",
+            business_id="7",
             table_session_id=None,
             status=ConfirmationChallenge.Status.CONSUMED,
             approved_by_actor_id="42",
@@ -224,6 +260,7 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
             capability_id="orders.update_status",
             capability_version="1.0.0",
             execution_payload={"order_id": 17, "status": "ready"},
+            input_digest=payload_digest({"order_id": 17, "status": "ready"}),
             idempotency_key="confirmation:17:server-generated-key",
             idempotency_digest=hashlib.sha256(
                 b"confirmation:17:server-generated-key"
@@ -267,6 +304,126 @@ class ConfirmationCompletedResultAPIViewTests(APITestCase):
         )
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
+
+    @patch("products.models.Order.objects.filter")
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_reads_only_canonical_committed_order_create_result(self, record_get, order_filter):
+        import hashlib
+        from uuid import uuid4
+
+        key = str(uuid4())
+        self.challenge.capability_id = "orders.create_for_business"
+        self.challenge.execution_payload = {
+            "idempotency_key": key,
+            "order_type": "takeaway",
+            "items": [{"menu_item_id": 12, "quantity": 2}],
+        }
+        self.challenge.idempotency_key = key
+        self.challenge.idempotency_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+        record_get.return_value = SimpleNamespace(
+            fingerprint=self.challenge.input_digest,
+            completed_at=timezone.now(),
+            result={"id": 91, "status": "pending"},
+        )
+        order_filter.return_value.exists.return_value = True
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["result"], {"id": 91, "status": "pending"})
+        record_get.assert_called_once_with(
+            scope="orders.create_for_business@1.0.0:42:7:no-session",
+            key=key,
+        )
+        order_filter.assert_called_once_with(
+            pk=91,
+            business_id="7",
+            idempotency_key=key,
+            status="pending",
+        )
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_order_create_readback_rejects_noncanonical_payload(self, record_get):
+        import hashlib
+        from uuid import uuid4
+
+        key = str(uuid4())
+        self.challenge.capability_id = "orders.create_for_business"
+        self.challenge.execution_payload = {
+            "idempotency_key": key,
+            "order_type": "takeaway",
+            "items": [{"menu_item_id": 12, "quantity": 2}],
+            "unexpected": "tampered",
+        }
+        self.challenge.idempotency_key = key
+        self.challenge.idempotency_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+        record_get.assert_not_called()
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_order_create_readback_fails_closed_on_malformed_order_type(self, record_get):
+        import hashlib
+        from uuid import uuid4
+
+        key = str(uuid4())
+        self.challenge.capability_id = "orders.create_for_business"
+        self.challenge.execution_payload = {
+            "idempotency_key": key,
+            "order_type": [],
+            "items": [{"menu_item_id": 12, "quantity": 2}],
+        }
+        self.challenge.idempotency_key = key
+        self.challenge.idempotency_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
+        record_get.assert_not_called()
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_reads_exact_committed_menu_create_item_result(self, record_get):
+        self.challenge.capability_id = "menus.create_item"
+        self.challenge.execution_payload = {
+            "menu_id": 7,
+            "name": "Soup",
+            "price": 8.5,
+        }
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+        record_get.return_value = SimpleNamespace(
+            fingerprint=self.challenge.input_digest,
+            completed_at=timezone.now(),
+            result={"status": "created", "id": 71},
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["result"], {"status": "created", "id": 71})
+        record_get.assert_called_once_with(
+            scope="menus.create_item@1.0.0:42:7:no-session",
+            key=self.challenge.idempotency_key,
+        )
+
+    @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
+    def test_menu_update_readback_rejects_result_for_another_menu(self, record_get):
+        self.challenge.capability_id = "menus.update"
+        self.challenge.execution_payload = {"menu_id": 17, "name": "Dinner"}
+        self.challenge.input_digest = payload_digest(self.challenge.execution_payload)
+        record_get.return_value = SimpleNamespace(
+            fingerprint=self.challenge.input_digest,
+            completed_at=timezone.now(),
+            result={"status": "updated", "id": 18},
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 409)
 
     @patch("capabilities.presentation.confirmation_api.IdempotencyRecord.objects.get")
     def test_pending_or_unconsumed_challenge_never_reads_result(self, record_get):

@@ -54,6 +54,7 @@ class OrderSerializer(serializers.Serializer):
     table = serializers.IntegerField(required=False, allow_null=True)
     business = BusinessSerializer(read_only=True)
     order_type = serializers.CharField()
+    currency = serializers.CharField(allow_null=True, read_only=True)
     status = serializers.CharField()
     inventory_tracking_enabled = serializers.BooleanField(
         allow_null=True, read_only=True
@@ -99,7 +100,7 @@ class OrderStatusUpdateSerializer(serializers.Serializer):
 class OrderRefundInputSerializer(serializers.Serializer):
     idempotency_key = serializers.UUIDField()
     reason = serializers.CharField(required=True, allow_blank=False, trim_whitespace=True)
-    reference = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    reference = serializers.CharField(required=False, allow_blank=True, max_length=128)
     amount = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, min_value=0
     )

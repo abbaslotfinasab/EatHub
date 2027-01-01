@@ -155,6 +155,7 @@ class DjangoOrderApplicationReadRepository:
                         address=business.address,
                     ),
                     order_type=order.order_type,
+                    currency=order.currency,
                     status=order.status,
                     inventory_tracking_enabled=order.inventory_tracking_enabled,
                     payment_method=order.payment_method,

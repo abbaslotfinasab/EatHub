@@ -8,7 +8,7 @@
 
 Guest MCP access uses a short-lived, non-refreshable access token whose authority is bound to exactly one live `TableSession`. A new token may be issued only by consuming a fresh, one-time handoff code. Guest tokens do not create or impersonate a Django `User`, do not use DOT's user-bound refresh-token model, and do not inherit member authorization or membership claims.
 
-The handoff exchange is a server-side trust boundary. The only source of the session binding is `table_context.services.consume_handoff_for_oauth(raw_code)`; clients cannot submit a TableSession ID, business ID, table ID, session bearer, or QR credential as token claims.
+The handoff exchange is a server-side trust boundary. The only source of the session binding is `table_context.services.consume_handoff_for_oauth(raw_code, client_id, redirect_uri, code_verifier)`; clients cannot submit a TableSession ID, business ID, table ID, session bearer, or QR credential as token claims.
 
 ## Provider-neutral issuance contract
 
@@ -54,3 +54,21 @@ The provider-neutral boundary must not itself sign JWTs, fetch remote keys, perf
 ## Explicit non-goals
 
 No OAuth provider selection, public HTTP endpoint, production dependency promotion, migration, route mounting, credentials, deployment, or production traffic is authorized by this design.
+
+
+## Guest PKCE binding (implementation slice)
+
+The one-time QR handoff is bound to exactly one registered guest OAuth client,
+its exact HTTPS redirect URI, and an S256 PKCE challenge before token exchange.
+The authorization adapter must validate client registration and redirect URI
+against trusted server-side metadata before calling
+`bind_handoff_for_guest_oauth`. The token adapter supplies the same trusted
+client and redirect transaction values plus the verifier to
+`consume_handoff_for_oauth`. That service compares the S256 challenge and
+consumes the handoff within one transaction while revalidating the
+Business → Table → QR → TableSession → Handoff chain.
+
+PKCE is mandatory; `plain` is unsupported. The handoff can be bound only once,
+and a wrong verifier/client/redirect does not consume it. This slice does not
+create HTTP authorization/token endpoints, a consent page, or a mounted URL
+route. It remains a provider-neutral persistence and exchange boundary.

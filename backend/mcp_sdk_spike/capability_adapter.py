@@ -70,11 +70,103 @@ _PENDING_CONFIRMATION_OUTPUT_SCHEMA = {
         "operation": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["title", "order_id", "target_status"],
+            "required": ["title"],
+            "oneOf": [
+                {
+                    "required": ["order_id", "target_status"],
+                    "not": {"anyOf": [{"required": ["changes"]}, {"required": ["lines"]}]},
+                },
+                {
+                    "required": ["changes"],
+                    "not": {
+                        "anyOf": [
+                            {"required": ["order_id"]},
+                            {"required": ["target_status"]},
+                        ],
+                    },
+                    "properties": {
+                        "changes": {
+                            "type": "object", "minProperties": 1, "additionalProperties": False,
+                            "properties": {
+                                "name": {"type": "string", "maxLength": 255},
+                                "number": {"type": "string", "maxLength": 20},
+                                "address": {"type": "string", "maxLength": 2000},
+                            },
+                        },
+                    },
+                },
+                {
+                    "required": ["order_id", "changes"],
+                    "not": {"required": ["target_status"]},
+                    "properties": {
+                        "changes": {
+                            "type": "object", "minProperties": 1, "additionalProperties": False,
+                            "properties": {
+                                "table": {"type": ["integer", "null"], "minimum": 1},
+                                "order_type": {"type": "string", "enum": ["dine_in", "takeaway", "delivery"]},
+                                "notes": {"type": ["string", "null"], "maxLength": 2000},
+                            },
+                        },
+                    },
+                },
+                {
+                    "required": ["order_id", "lines"],
+                    "not": {"anyOf": [{"required": ["target_status"]}, {"required": ["changes"]}]},
+                    "properties": {
+                        "lines": {
+                            "type": "array", "minItems": 1, "maxItems": 100,
+                            "items": {
+                                "type": "object", "additionalProperties": False,
+                                "required": ["requirement_id", "quantity"],
+                                "properties": {
+                                    "requirement_id": {"type": "integer", "minimum": 1},
+                                    "quantity": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$", "maxLength": 37},
+                                    "unit": {"type": "string", "enum": ["kg", "g", "l", "ml", "pc", "pk"]},
+                                },
+                            },
+                        },
+                    },
+                },
+                {
+                    "required": ["order_id", "target_order_status"],
+                    "not": {"anyOf": [{"required": ["target_status"]}, {"required": ["changes"]}, {"required": ["lines"]}]},
+                    "properties": {
+                        "target_order_status": {"type": "string", "const": "cancelled"},
+                        "payment_method": {"type": "string", "enum": ["cash", "card", "customer_account"]},
+                        "amount": {"type": "string", "minLength": 1},
+                        "amount_minor": {"type": "integer", "minimum": 1},
+                        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                        "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+                        "refund_reference": {"type": "string", "maxLength": 128},
+                        "external_refund_confirmed": {"type": "boolean"},
+                    },
+                },
+            ],
             "properties": {
                 "title": {"type": "string"},
                 "order_id": {"type": "integer", "minimum": 1},
                 "target_status": {"type": "string"},
+                "target_order_status": {"type": "string", "const": "cancelled"},
+                "payment_method": {"type": "string", "enum": ["cash", "card", "customer_account"]},
+                "amount": {"type": "string", "minLength": 1},
+                "amount_minor": {"type": "integer", "minimum": 1},
+                "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+                "refund_reference": {"type": "string", "maxLength": 128},
+                "external_refund_confirmed": {"type": "boolean"},
+                "changes": {"type": "object", "minProperties": 1},
+                "lines": {
+                    "type": "array", "minItems": 1, "maxItems": 100,
+                    "items": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["requirement_id", "quantity"],
+                        "properties": {
+                            "requirement_id": {"type": "integer", "minimum": 1},
+                            "quantity": {"type": "string", "pattern": "^(?:0|[1-9][0-9]{0,23})(?:\\.[0-9]{1,12})?$", "maxLength": 37},
+                            "unit": {"type": "string", "enum": ["kg", "g", "l", "ml", "pc", "pk"]},
+                        },
+                    },
+                },
             },
         },
         "confirmation_url": {"type": "string", "format": "uri"},
@@ -152,6 +244,9 @@ class McpCapabilityAdapter:
                 continue
             if tool_name in self._published:
                 raise ValueError("Duplicate MCP tool publication mapping.")
+            validate_trust_domain = getattr(context_factory, "validate_definition", None)
+            if callable(validate_trust_domain):
+                validate_trust_domain(definition)
             self._published[tool_name] = definition
 
     async def list_tools(
@@ -210,7 +305,18 @@ class McpCapabilityAdapter:
         try:
             # This factory must consume only authenticated transport state.
             # Tool arguments are deliberately not passed to it.
-            authenticated_context = self._context_factory.resolve(ctx)
+            resolve_for_capability = getattr(
+                self._context_factory, "resolve_for_capability", None
+            )
+            if callable(resolve_for_capability):
+                authenticated_context = resolve_for_capability(
+                    ctx,
+                    capability_id=definition.capability_id,
+                    version=definition.version,
+                    definition=definition,
+                )
+            else:
+                authenticated_context = self._context_factory.resolve(ctx)
             execution_context = authenticated_context.execution
             if execution_context.channel != "mcp":
                 raise CapabilityError(

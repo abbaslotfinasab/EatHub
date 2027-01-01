@@ -109,7 +109,7 @@ class DtoTenantBusinessApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             set(response.data),
-            {"id", "name", "slug", "logo", "number", "address"},
+            {"id", "name", "slug", "logo", "number", "address", "default_currency"},
         )
         self.assertEqual(response.data["id"], self.business.pk)
         self.assertEqual(response.data["name"], self.business.name)

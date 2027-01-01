@@ -36,7 +36,7 @@ class DashboardRecentOrdersPaginationTests(APITestCase):
             name="Other Dashboard Pagination User",
             number="8002",
         )
-        self.business = Business.objects.create(name="Dashboard Business")
+        self.business = Business.objects.create(name="Dashboard Business", default_currency="GBP")
         self.other_business = Business.objects.create(
             name="Other Dashboard Business",
         )
@@ -329,14 +329,12 @@ class DashboardRecentOrdersPaginationTests(APITestCase):
             business=self.business,
             order_id=order.id,
             status=Order.Status.COMPLETED,
-            payment_status=Order.PaymentStatus.PAID,
             user=self.user,
         )
         OrderService.update_status(
             business=self.business,
             order_id=order.id,
             status=Order.Status.COMPLETED,
-            payment_status=Order.PaymentStatus.PAID,
             user=self.user,
         )
 

@@ -13,7 +13,7 @@ from products.models import Menu, MenuItem, Order, OrderItem, OrderStatusHistory
 
 class DjangoCreateOrderRepositoryTests(TestCase):
     def setUp(self):
-        self.business = Business.objects.create(name="Create Order Business")
+        self.business = Business.objects.create(name="Create Order Business", default_currency="GBP")
         self.other_business = Business.objects.create(name="Other Create Order Business")
         self.actor = User.objects.create_user(
             email="create-order@example.test", password="test-password", name="Order Actor"

@@ -85,6 +85,7 @@ class OrderInventoryLifecycleTests(TestCase):
         self.order = Order.objects.create(
             business=self.business, order_type=Order.OrderType.TAKEAWAY,
             payment_method=Order.PaymentMethod.CASH, total_amount=Decimal("20"),
+            currency="USD",
         )
         self.order_item = OrderItem.objects.create(
             order=self.order, menu_item=self.menu_item, menu_item_name=self.menu_item.name,
@@ -406,6 +407,33 @@ class OrderInventoryLifecycleTests(TestCase):
         self.assertFalse(InventoryReservation.objects.filter(source_id=self.order.pk, status="active").exists())
         self.stock.refresh_from_db()
         self.assertEqual(self.stock.quantity, Decimal("8.000000000000"))
+
+    def test_paid_orders_cannot_be_cancelled_through_status_updates(self):
+        for method in (
+            Order.PaymentMethod.CASH,
+            Order.PaymentMethod.CARD,
+            Order.PaymentMethod.CUSTOMER_ACCOUNT,
+        ):
+            with self.subTest(payment_method=method):
+                self.order.status = Order.Status.CONFIRMED
+                self.order.payment_method = method
+                self.order.payment_status = Order.PaymentStatus.PAID
+                self.order.save(update_fields=["status", "payment_method", "payment_status"])
+
+                with self.assertRaisesRegex(
+                    APIValidationError,
+                    "Paid orders cannot be cancelled until a valid refund",
+                ):
+                    OrderService.update_status(
+                        business=self.business,
+                        order_id=self.order.pk,
+                        status=Order.Status.CANCELLED,
+                        user=self.actor,
+                    )
+
+                self.order.refresh_from_db()
+                self.assertEqual(self.order.status, Order.Status.CONFIRMED)
+                self.assertEqual(self.order.payment_status, Order.PaymentStatus.PAID)
 
     def test_cancellation_before_consumption_releases_hold_without_stock_movement(self):
         self.confirm()

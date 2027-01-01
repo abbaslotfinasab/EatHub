@@ -4,6 +4,8 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from accounts.application.business_onboarding import CreateBusiness
+from accounts.currency import validate_iso_4217_currency
+from django.core.exceptions import ValidationError as DjangoValidationError
 from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.types import (
     ActorType,
@@ -23,9 +25,10 @@ _INPUT = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["name"],
+    "required": ["name", "default_currency"],
     "properties": {
         "name": {"type": "string", "minLength": 1, "maxLength": 255},
+        "default_currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
         "number": {"type": "string", "maxLength": 20, "default": ""},
         "address": {"type": "string", "maxLength": 1000, "default": ""},
     },
@@ -62,6 +65,11 @@ def build_business_onboarding_capability_registry(
             raise CapabilityError("VALIDATION_ERROR", "Business name cannot be empty.")
         number = payload.get("number", "").strip()
         address = payload.get("address", "").strip()
+        default_currency = payload["default_currency"]
+        try:
+            validate_iso_4217_currency(default_currency)
+        except DjangoValidationError as exc:
+            raise CapabilityError("VALIDATION_ERROR", "A valid ISO 4217 currency code is required.") from exc
 
         nonlocal service
         if service is None:
@@ -75,6 +83,7 @@ def build_business_onboarding_capability_registry(
             number=number,
             address=address,
             logo=None,
+            default_currency=default_currency,
         )
         return {
             "created": True,
