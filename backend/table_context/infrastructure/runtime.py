@@ -102,7 +102,7 @@ def _digest(purpose: str, raw_value: str, key: bytes) -> str:
     # verification after a database-only compromise while retaining deterministic
     # lookup and key rotation. Password KDFs are not appropriate for these tokens.
     message = f"eathub:table-context:{purpose}:v1:{raw_value}".encode("utf-8")
-    # codeql[py/weak-sensitive-data-hashing] HMAC-SHA256 over high-entropy random tokens is intentional.
+    # lgtm[py/weak-sensitive-data-hashing] HMAC-SHA256 over high-entropy random tokens is intentional.
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
