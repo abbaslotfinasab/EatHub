@@ -27,9 +27,9 @@ from capabilities.registry import CapabilityDefinition, CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from mcp_sdk_spike.token_validation_contract import (
     AccessTokenValidationError,
-    OAuthScopeDeniedError,
-    OAuthScopePolicy,
+    OAuthScopeDeniedError as LegacyOAuthScopeDeniedError,
 )
+from mcp_runtime.token_contract import OAuthScopeDeniedError, OAuthScopePolicy
 
 if TYPE_CHECKING:
     from capabilities.confirmation_coordinator import ConfirmationCoordinator
@@ -407,7 +407,7 @@ class McpCapabilityAdapter:
                 message="The MCP request is not authorized.",
                 correlation_id=correlation_id,
             )
-        except OAuthScopeDeniedError:
+        except (OAuthScopeDeniedError, LegacyOAuthScopeDeniedError):
             correlation_id = (
                 execution_context.correlation_id
                 if "execution_context" in locals()

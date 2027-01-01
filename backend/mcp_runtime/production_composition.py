@@ -16,7 +16,7 @@ from capabilities.types import Availability
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
 from mcp_sdk_spike.principal_context import McpPrincipalContextResolver
-from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy
+from mcp_runtime.token_contract import OAuthScopePolicy
 from mcp_sdk_spike.guest_session_context import ActiveTableSessionLookup
 from mcp_sdk_spike.trust_domain_registry import CapabilityTrustDomainRegistry
 

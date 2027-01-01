@@ -7,7 +7,7 @@ from capabilities.policy import CapabilityPolicy
 from capabilities.schema_validation import JsonSchema202012Validator
 from mcp_runtime.config import McpRuntimeConfig
 from mcp_runtime.production_composition import build_production_mcp_asgi_app
-from mcp_sdk_spike.token_validation_contract import OAuthScopePolicy, OAuthScopeRequirement
+from mcp_runtime.token_contract import OAuthScopePolicy, OAuthScopeRequirement
 from products.capabilities.menu_search import build_guest_menu_capability_registry
 from mcp_runtime.guest_issuance import GUEST_MENU_SCOPE
 
