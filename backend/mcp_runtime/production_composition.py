@@ -14,6 +14,7 @@ from capabilities.registry import CapabilityRegistry
 from capabilities.schema_validation import SchemaValidator
 from capabilities.types import Availability
 from mcp_runtime.config import McpRuntimeConfig
+from mcp_runtime.capability_adapter import McpCapabilityAdapter
 from mcp_runtime.sdk_app import build_mcp_sdk_asgi_app
 from mcp_runtime.principal_context import McpPrincipalContextResolver
 from mcp_runtime.token_contract import OAuthScopePolicy
@@ -136,22 +137,46 @@ def build_production_mcp_asgi_app(
             raise ValueError("Trust-domain descriptors must exactly match the published capability contracts.")
 
     _validate_dispatcher(dispatcher, registry)
-    # Keep the optional MCP SDK import behind the explicit enabled factory call.
-    from mcp_sdk_spike.production_composition import build_configured_mcp_capability_adapter
+    # Keep SDK imports behind this explicitly enabled factory call.
+    from mcp_runtime.trusted_context_factory import McpOAuthTrustedContextFactory
+    from mcp_runtime.oauth_context_authenticator import OAuthMcpContextAuthenticator
+    from mcp_runtime.guest_session_context import GuestTableSessionContextResolver
+    from mcp_runtime.composition import build_access_token_validator
 
-    adapter = build_configured_mcp_capability_adapter(
-        runtime_config=runtime_config,
-        validators_by_issuer=validators_by_issuer,
+    token_validator = build_access_token_validator(
+        validators_by_issuer=dict(validators_by_issuer),
+        member_issuer=runtime_config.issuer,
         guest_issuers=guest_issuers,
+        dot_activity_checker=dot_activity_checker,
+    )
+    authenticator = OAuthMcpContextAuthenticator(
+        token_validator=token_validator,
         principal_resolver=principal_resolver,
+        trusted_issuers=frozenset(validators_by_issuer),
+        expected_audience=runtime_config.audience,
+        allowed_client_ids_by_issuer=runtime_config.allowed_client_ids_by_issuer,
+        guest_context_resolver=GuestTableSessionContextResolver(
+            session_lookup=session_lookup,
+        ),
+    )
+    context_factory = (
+        McpOAuthTrustedContextFactory(
+            authenticator=authenticator,
+            trust_domains=trust_domain_registry,
+        )
+        if trust_domain_registry is not None
+        else McpOAuthTrustedContextFactory(
+            authenticator=authenticator,
+            disclosure_purpose=runtime_config.disclosure_purpose,
+        )
+    )
+    adapter = McpCapabilityAdapter(
         registry=registry,
         dispatcher=dispatcher,
+        context_factory=context_factory,
         schema_validator=schema_validator,
         oauth_scope_policy=oauth_scope_policy,
         publication_allowlist=publication_allowlist,
-        dot_activity_checker=dot_activity_checker,
-        session_lookup=session_lookup,
-        trust_domain_registry=trust_domain_registry,
         confirmation_coordinator=confirmation_coordinator,
     )
     return build_mcp_sdk_asgi_app(
