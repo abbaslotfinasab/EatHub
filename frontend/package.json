@@ -27,7 +27,7 @@
     "postcss": "^8.5.34",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
-    "react-hook-form": "^7.75.0",
+    "react-hook-form": "^7.94.0",
     "react-qr-code": "^2.2.0",
     "react-router-dom": "^7.15.0",
     "recharts": "^3.11.3",
